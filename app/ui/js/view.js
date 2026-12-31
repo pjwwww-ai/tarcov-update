@@ -332,8 +332,9 @@ export class LabelLayer {
       if (on) { this.v.set(it.x, it.y + (m.indoor ? V.lift(it.level ?? lv) : 0) + (it.up || 0), it.z).project(V.camera); on = this.v.z < 1 && Math.abs(this.v.x) < 1.02 && Math.abs(this.v.y) < 1.02; x = (this.v.x * 0.5 + 0.5) * W; y = (0.5 - this.v.y * 0.5) * H; }
       if (on) {
         if (!it.bw) { it.el.style.display = ''; it.bw = it.el.offsetWidth || 40; it.bh = it.el.offsetHeight || 18; }
-        const px = it.pin ? 3 : 5, b = [x - it.bw / 2 - px, y - it.bh / 2 - 3, x + it.bw / 2 + px, y + it.bh / 2 + 3];
-        if (!it.force && boxes.some((o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1])) on = false; else { boxes.push(b); n++; }
+        const px = it.pin ? 3 : 5, b = [x - it.bw / 2 - px, y - it.bh / 2 - 3, x + it.bw / 2 + px, y + it.bh / 2 + 3], hit = (o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1];
+        if (it.force) for (let k = 0, up = 0; k < 4; k++) { const o = boxes.find((o) => o.f && hit(o)); if (!o) break; up ||= b[1] + b[3] < o[1] + o[3] ? -1 : 1; const d = up < 0 ? o[1] - b[3] : o[3] - b[1]; y += d; b[1] += d; b[3] += d; } // 꼭 보여야 하는 표시끼리 겹치면 위아래로 비켜 준다
+        if (!it.force && boxes.some(hit)) on = false; else { b.f = it.force; boxes.push(b); n++; }
       }
       if (on !== it.on || !on) { it.el.style.display = on ? '' : 'none'; it.on = on; }
       if (on) it.el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%)`;

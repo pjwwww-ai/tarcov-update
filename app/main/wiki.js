@@ -64,20 +64,20 @@ const small = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !=
 class Wiki {
   // seed: 함께 넣어 둔 것(설명 글은 없다). 인터넷이 안 되어도 보상과 순서는 보인다
   constructor({ dir, seed, fetch: f, gap = 1200 }) { this.file = path.join(dir, 'cache', 'wiki.json.gz'); this.pics = path.join(dir, 'cache', 'wiki'); this.seed = seed; this.fetch = f || fetch; this.gap = gap; this.mem = null; this.urls = new Map(); this.asked = {}; this.flying = {}; this.got = 0; }
-  load() { if (this.mem) return this.mem; for (const f of [this.file, this.seed]) try { const j = JSON.parse(zlib.gunzipSync(fs.readFileSync(f))); if (j.v === V && j.pages) return (this.mem = j); } catch {} return (this.mem = { v: V, at: 0, list: [], pages: {}, to: {}, none: [] }); }
+  load() { if (this.mem) return this.mem; for (const f of [this.file, this.seed]) try { const j = JSON.parse(zlib.gunzipSync(fs.readFileSync(f))); if (j.v === V && j.pages) return (this.mem = f === this.seed ? { ...j, seed: true } : j); } catch {} return (this.mem = { v: V, at: 0, list: [], pages: {}, to: {}, none: [] }); }
   // 영어 이름으로 찾는다. 이름이 바뀐 쪽은 옮겨 간 곳으로
   find(name) { const { pages: P, to } = this.load(); let n = name; for (let i = 0; i < 3 && n && !P[n]; i++) n = to[n]; return P[n] ? { ...P[n], title: n } : null; }
   async ask(q) { const r = await this.fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ action: 'query', format: 'json', formatversion: '2', ...q }).toString(), signal: AbortSignal.timeout(60e3) }); if (!r.ok) throw new Error(`위키 ${r.status}`); return (await r.json()).query || {}; }
-  // 퀘스트 목록 한 쪽과 퀘스트 쪽들. 일주일에 한 번, 쉰 개씩, 사이를 두고 받는다
+  // 퀘스트 목록 한 쪽과 퀘스트 쪽들. 일주일에 한 번, 쉰 개씩, 사이를 두고 받는다. 그사이에 모르는 이름이 나오면(다른 모드로 바꿨을 때) 그것만 더 받는다
   async refresh(names, force) {
-    const cur = this.load(), L = [...new Set(names)].filter(Boolean).sort(); if (!L.length || this.busy || (!force && cur.at && Date.now() - cur.at < WEEK && L.every((n) => cur.pages[n] || cur.to[n] || cur.none?.includes(n)))) return false; this.busy = true;
+    const cur = this.load(), none = new Set(cur.none), L = [...new Set(names)].filter(Boolean).sort(), miss = L.filter((n) => !cur.pages[n] && !cur.to[n] && !none.has(n)), all = force || cur.seed || !(Date.now() - cur.at < WEEK); if (!L.length || this.busy || (!all && !miss.length)) return false; this.busy = true;
     try {
-      const j = { v: V, at: Date.now(), list: [], pages: {}, to: {}, none: [] }, text = (T) => this.ask({ prop: 'revisions', rvprop: 'content|timestamp', rvslots: 'main', redirects: '1', titles: T.join('|') });
+      const j = all ? { v: V, at: Date.now(), list: [], pages: {}, to: {}, none: [] } : { v: V, at: cur.at, rev: (cur.rev || 0) + 1, list: cur.list, pages: { ...cur.pages }, to: { ...cur.to }, none: [...none] }, text = (T) => this.ask({ prop: 'revisions', rvprop: 'content|timestamp', rvslots: 'main', redirects: '1', titles: T.join('|') });
       const get = async (T) => { const odd = []; for (let i = 0; i < T.length; i += 50) { await wait(this.gap); const d = await text(T.slice(i, i + 50)); for (const k of ['normalized', 'redirects']) for (const x of d[k] || []) j.to[x.from] = x.to;
         for (const p of d.pages || []) { const v = p.revisions?.[0], t = v?.slots?.main?.content; if (!t) { j.none.push(p.title); continue; } const o = parse(t); if (o.arena) j.none.push(p.title); else if (!o.by && !o.obj.length) odd.push(p.title); else j.pages[p.title] = small({ ed: v.timestamp?.slice(0, 10), ...o }); } } return odd; };
-      j.list = listing((await text([LIST])).pages?.[0]?.revisions?.[0]?.slots?.main?.content || ''); if (j.list.length < 100) j.list = cur.list || [];
-      const odd = await get([...new Set([...L, ...j.list])]); if (odd.length) { const X = odd.map((t) => `${t} (quest)`); await get(X.filter((t) => !j.pages[t])); odd.forEach((t, i) => (j.pages[X[i]] ? (j.to[t] = X[i]) : j.none.push(t))); } // 같은 이름의 다른 글이 있는 퀘스트
-      if (Object.keys(j.pages).length < L.length * 0.6) throw new Error('위키에서 받은 쪽이 모자랍니다'); fs.mkdirSync(path.dirname(this.file), { recursive: true }); writeSafe(this.file, zlib.gzipSync(JSON.stringify(j))); this.mem = j; this.own = null; return true;
+      if (all) { j.list = listing((await text([LIST])).pages?.[0]?.revisions?.[0]?.slots?.main?.content || ''); if (j.list.length < 100) j.list = cur.list || []; }
+      const odd = await get(all ? [...new Set([...L, ...j.list, ...Object.keys(cur.pages).filter((t) => !/ \(quest\)$/.test(t))])] : miss); if (odd.length) { const X = odd.map((t) => `${t} (quest)`); await get(X.filter((t) => !j.pages[t])); odd.forEach((t, i) => (j.pages[X[i]] ? (j.to[t] = X[i]) : j.none.push(t))); } // 같은 이름의 다른 글이 있는 퀘스트
+      if (all && Object.keys(j.pages).length < L.length * 0.6) throw new Error('위키에서 받은 쪽이 모자랍니다'); fs.mkdirSync(path.dirname(this.file), { recursive: true }); writeSafe(this.file, zlib.gzipSync(JSON.stringify(j))); this.mem = j; this.own = null; return true;
     } finally { this.busy = false; }
   }
   // 자리 사진 한 장(너비 640). 퀘스트 쪽에 있는 그림만, 누를 때만 받아 이 컴퓨터에 둔다. 같은 쪽의 주소는 한 번에 묻는다

@@ -37,8 +37,9 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'navi', privileges: { standard: 
 
 // ── 자료 ──────────────────────────────────────────
 const data = new Data({ dir: DATA, bundled: path.join(ROOT, 'data'), fetch: (u, o) => net.fetch(u, o) }), wiki = new Wiki({ dir: DATA, seed: path.join(ROOT, 'data', 'wiki.json.gz'), fetch: (u, o) => net.fetch(u, o) }), tasks = new Book({ data, wiki, dir: path.join(ROOT, 'data') });
-// 위키의 퀘스트 글은 일주일에 한 번, 레이드가 아닐 때 받는다
-async function wikiUp(force) { if (S.raid) return; try { if (await wiki.refresh(tasks.titles(S.mode), force)) { note('위키', `퀘스트 ${Object.keys(wiki.load().pages).length}쪽을 받음`); set({ data: { ...S.data, v: Date.now() } }); } } catch (e) { note('위키', e); } }
+// 위키의 퀘스트 글은 일주일에 한 번, 레이드가 아닐 때 받는다. 레이드 때문에 미뤘으면 끝나고 받는다
+let owe = false; const pay = () => setTimeout(() => owe && wikiUp(), 15e3);
+async function wikiUp(force) { owe = !!S.raid; if (owe) return; try { if (await wiki.refresh(tasks.titles(S.mode), force)) { note('위키', `퀘스트 ${Object.keys(wiki.load().pages).length}쪽을 받음`); set({ data: { ...S.data, v: Date.now() } }); } } catch (e) { note('위키', e); } }
 async function refresh(force) { if (S.data.busy) return; const mode = S.mode; set({ data: { ...S.data, busy: true, error: null } }); try { await data.refresh(mode, force); set({ data: { at: data.load(mode).at, mode, busy: false, v: Date.now() } }); } catch (e) { note('자료', e); set({ data: { at: data.load(mode).at, mode, busy: false, error: force ? '자료 서버에 닿지 못했습니다. 저장된 자료를 씁니다.' : null, v: S.data.v } }); } await wikiUp(force); }
 function setMode(m) { if (S.mode === m) return; set({ mode: m, quest: qs(m), data: { at: data.load(m).at, mode: m, busy: false, v: Date.now() } }); refresh(); }
 
@@ -54,8 +55,8 @@ tracker.on('change', (c) => { set({ raid: raidView(c) }); if (!quiet && c.state 
 tracker.on('start', (c) => { set({ raid: raidView(c) }); if (!quiet) { keep(c); peek(180e3); chaseOn(c, true); } });
 tracker.on('pos', (p) => position({ ...p, yaw: null, src: 'log' }));
 tracker.on('end', (c) => { list.stop(); chase.stop(); team(); set({ raid: raidView(c) }); keep(c); }); tracker.on('result', (c) => { keep(c); if (!quiet) toast(`${mapName(c.map)} · ${RES[c.result]}${c.by === 'ocr' ? ' (화면 글자로 확인)' : ''}`, ['survived', 'transit', 'run'].includes(c.result) ? 'good' : 'bad', 9000, { raid: c.id }); stopEyes(); });
-tracker.on('done', (c) => { keep(c); stopEyes(); chase.stop(); team(); set({ raid: null }); if (!quiet && !c.result && c.t0) toast(`${mapName(c.map)} · 살았는지 확인하지 못했습니다. 프로그램에서 눌러 주세요.`, 'ask', 15000, { raid: c.id }); });
-tracker.on('drop', () => { list.stop(); chase.stop(); team(); set({ raid: null }); }); tracker.on('watch', (c, why) => { if (!quiet) eyes(c, why); });
+tracker.on('done', (c) => { keep(c); stopEyes(); chase.stop(); team(); set({ raid: null }); pay(); if (!quiet && !c.result && c.t0) toast(`${mapName(c.map)} · 살았는지 확인하지 못했습니다. 프로그램에서 눌러 주세요.`, 'ask', 15000, { raid: c.id }); });
+tracker.on('drop', () => { list.stop(); chase.stop(); team(); set({ raid: null }); pay(); }); tracker.on('watch', (c, why) => { if (!quiet) eyes(c, why); });
 tracker.on('unknown', (id) => note('모르는 맵', id));
 const RES = { survived: '생존', dead: '사망', mia: '실종', left: '이탈', run: '도주', transit: '다른 맵으로 이동' };
 function goMap(k) { if (k && S.map !== k) set({ map: k, pos: null, est: null, trail: [] }); }
