@@ -5,6 +5,7 @@ const D2R = Math.PI / 180, YAW = 0.125; // 감도 1 일 때 마우스 한 칸에
 const BASE = { walk: 3.2, sprint: 5.2 }; // m/s. 배우기 전 처음 값
 const PACE = [0, 1.4, BASE.walk, BASE.sprint]; // 화면으로만 볼 때의 걸음: 멈춤, 천천히, 걷기, 달리기
 const TUNE = { sig: 0.4, floor: 0.35, pri: [0.3, 0.05, 0.42, 0.23], pow: 2.5, swap: 0.7 }; // 가짜 영상 다섯 편으로 맞춘 값
+const SEEN = { known: 0.12, vary: 0.2, own: 0.08, sig: 0.28, pull: 6, low: 0.08 }; // 땅 무늬로 잰 빠르기: 믿을 만큼 겹친 정도, 토막마다·판마다의 어긋남. 벽으로 방향을 고를 때의 세기와, 견줄 만한 벽이 없다고 볼 정도
 const POSE = { stand: 1, crouch: 0.6, prone: 0.22 };
 const rnd = Math.random, gauss = () => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd());
 const wrap = (a) => ((((a + 180) % 360) + 360) % 360) - 180;
@@ -18,15 +19,30 @@ class Grid {
 const FREE = (c) => c > 0 && c < 20; // 걸을 수 있는 칸
 const SOFT = { 20: 0.985, 30: 0.98, 50: 0.95 }; // 바위, 물, 지뢰: 지도가 거칠어서 막지는 않고 덜 그럴듯하게만 본다
 
+// 벽이 뻗은 쪽들. 1 m 칸마다 거기 있는 벽의 방위(2도 단위 1~90, 0 은 벽이 없음)를 적어 두고, 어느 자리에서 둘러볼 때 어느 쪽에 어떤 벽이 보이는지는 그때그때 셈해 둔다
+class Walls {
+  // L: [x1, z1, x2, z2] 게임 좌표의 벽들
+  constructor(L, far = 70) {
+    let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (const s of L) { x0 = Math.min(x0, s[0], s[2]); x1 = Math.max(x1, s[0], s[2]); z0 = Math.min(z0, s[1], s[3]); z1 = Math.max(z1, s[1], s[3]); } this.x0 = x0 - 2; this.z0 = z0 - 2; this.w = Math.max(1, Math.ceil(x1 - x0 + 4)); this.h = Math.max(1, Math.ceil(z1 - z0 + 4)); this.g = new Uint8Array(this.w * this.h); this.far = far; this.C = new Map(); this.n = L.length;
+    for (const s of L) { const dx = s[2] - s[0], dz = s[3] - s[1], l = Math.hypot(dx, dz); if (!(l > 0)) continue; const a = (((Math.atan2(dx, dz) / D2R) % 180) + 180) % 180, k = 1 + (Math.round(a / 2) % 90); for (let t = 0; t <= l; t += 0.4) this.g[Math.floor(s[1] + (dz * t) / l - this.z0) * this.w + Math.floor(s[0] + (dx * t) / l - this.x0)] = k; }
+  }
+  // 맵 파일의 머리에서: 건물 벽과 울타리. 1 m 가 안 되는 짧은 벽은 빼놓는다
+  static of(m) { const L = [], line = (r, shut) => { for (let i = 0; i + 1 < r.length / 2 + (shut ? 1 : 0); i++) { const a = i * 2, b = ((i + 1) * 2) % r.length, s = [-r[a] / 10, r[a + 1] / 10, -r[b] / 10, r[b + 1] / 10]; if (Math.hypot(s[2] - s[0], s[3] - s[1]) > 1) L.push(s); } }; for (const b of m.buildings || []) for (const r of b.r) line(r, true); for (const f of m.fences || []) line(f, false); return L.length ? new Walls(L) : null; }
+  // (x, z) 에서 5도마다 처음 만나는 벽의 방위
+  view(x, z) {
+    const a = Math.round(x / 2), b = Math.round(z / 2), k = a * 65536 + b; let T = this.C.get(k); if (T) return T; if (this.C.size > 6000) this.C.clear(); T = new Uint8Array(72); const { g, w, h } = this, X = a * 2 - this.x0, Z = b * 2 - this.z0;
+    for (let q = 0; q < 72; q++) { const sx = Math.sin(q * 5 * D2R) * 0.8, sz = Math.cos(q * 5 * D2R) * 0.8; let px = X + sx, pz = Z + sz; for (let t = 0.8; t < this.far; t += 0.8, px += sx, pz += sz) if (px >= 0 && pz >= 0 && px < w && pz < h) { const v = g[(pz | 0) * w + (px | 0)]; if (v) { T[q] = v; break; } } } this.C.set(k, T); return T;
+  }
+}
 class Tracker {
   constructor(grid, know = {}, n = 900) {
-    this.G = grid; this.n = n; this.know = { gain: 1, walk: 1, sprint: 1, see: 1.35, runs: 0, ...know }; for (const k of ['x', 'z', 'off', 'gain', 'kw', 'ks', 'st', 'cap', 'w']) this[k] = new Float64Array(n); for (const k of ['run', 'lv', 'src']) this[k] = new Uint8Array(n);
+    this.G = grid; this.n = n; this.know = { gain: 1, walk: 1, sprint: 1, see: 1.35, pace: 1, runs: 0, ...know }; for (const k of ['x', 'z', 'off', 'gain', 'kw', 'ks', 'kv', 'st', 'cap', 'w']) this[k] = new Float64Array(n); for (const k of ['run', 'lv', 'src']) this[k] = new Uint8Array(n);
     this.turn = 0; this.on = false; this.pose = 'stand'; this.slow = false; this.level = 1; this.aim = false; this.moved = 0; this.sinceFix = 0;
   }
-  prior(i) { const k = this.know, s = k.runs > 2 ? 0.035 : k.runs ? 0.06 : 0.13; this.gain[i] = k.gain * (1 + gauss() * (k.runs > 2 ? 0.012 : 0.035)); this.kw[i] = k.walk * Math.exp(gauss() * s); this.ks[i] = k.sprint * Math.exp(gauss() * s); this.cap[i] = 100 + rnd() * 70; this.st[i] = this.cap[i]; this.run[i] = 0; }
+  prior(i) { const k = this.know, s = k.runs > 2 ? 0.035 : k.runs ? 0.06 : 0.13; this.gain[i] = k.gain * (1 + gauss() * (k.runs > 2 ? 0.012 : 0.035)); this.kw[i] = k.walk * Math.exp(gauss() * s); this.ks[i] = k.sprint * Math.exp(gauss() * s); this.kv[i] = k.pace * Math.exp(gauss() * (k.runs > 2 ? SEEN.own / 2 : SEEN.own)); this.cap[i] = 100 + rnd() * 70; this.st[i] = this.cap[i]; this.run[i] = 0; }
   // 출발 자리 후보들: [{x, z, yaw(모르면 null), level, p(그럴듯함), r(자리가 어긋났을 만큼 m), dy(방향이 어긋났을 만큼 도)}]
   begin(spots) {
-    const P = spots.map((s) => s.p ?? 1), sum = P.reduce((a, b) => a + b, 0); this.turn = 0; this.moved = 0; this.sinceFix = 0; this.pose = 'stand'; this.slow = false; this.level = 1; this.aim = false; this.off0 = null; this.dir = null; this.on = spots.length > 0; let j = 0, c = P[0]; const u0 = rnd();
+    const P = spots.map((s) => s.p ?? 1), sum = P.reduce((a, b) => a + b, 0); this.turn = 0; this.moved = 0; this.sinceFix = 0; this.pose = 'stand'; this.slow = false; this.level = 1; this.aim = false; this.off0 = null; this.dir = null; this.on = spots.length > 0; this.at = null; let j = 0, c = P[0]; const u0 = rnd();
     for (let i = 0; i < this.n; i++) { const u = ((i + u0) / this.n) * sum; while (u > c && j < spots.length - 1) c += P[++j]; const s = spots[j]; this.x[i] = s.x + gauss() * (s.r ?? 0.5); this.z[i] = s.z + gauss() * (s.r ?? 0.5); this.off[i] = s.yaw == null ? rnd() * 360 : s.yaw + gauss() * (s.dy ?? 5); this.lv[i] = this.G.lay(s.level ?? 1); this.src[i] = j < 255 ? j : 255; this.w[i] = 1 / this.n; this.prior(i); }
   }
   // 정확한 위치. yaw 를 모르면 null
@@ -38,7 +54,7 @@ class Tracker {
   }
   learn() { // 살아남은 입자들의 평균으로 걸음과 감도를 배운다
     if (this.sinceFix < 40) return; const k = this.know, m = (A) => { let s = 0; for (let i = 0; i < this.n; i++) s += this.w[i] * A[i]; return s; }; const r = 1 / Math.min(8, k.runs + 1.5); const mix = (a, b, lo, hi) => Math.min(hi, Math.max(lo, a + (b - a) * r));
-    k.gain = mix(k.gain, m(this.gain), 0.6, 1.4); if (this.walked > 25) k.walk = mix(k.walk, m(this.kw), 0.5, 1.7); if (this.ran > 25) k.sprint = mix(k.sprint, m(this.ks), 0.5, 1.7); k.runs++; this.walked = this.ran = 0;
+    k.gain = mix(k.gain, m(this.gain), 0.6, 1.4); if (this.walked > 25) k.walk = mix(k.walk, m(this.kw), 0.5, 1.7); if (this.ran > 25) k.sprint = mix(k.sprint, m(this.ks), 0.5, 1.7); if (this.paced > 25) k.pace = mix(k.pace, m(this.kv), 0.7, 1.4); k.runs++; this.walked = this.ran = this.paced = 0;
   }
   /* 한 토막(dt 초)의 움직임: dx 마우스가 오른쪽으로 간 칸 × 감도, f/s 앞뒤·좌우(-1, 0, 1), sprint: 'on' 눌러서 시작, 'hold' 누르고 있음, null */
   step({ dt, dx = 0, f = 0, s = 0, press = false, hold = null, still = false }) {
@@ -49,6 +65,14 @@ class Tracker {
       const v = this.run[i] ? BASE.sprint * this.ks[i] : BASE.walk * this.kw[i] * side * mul, d = v * dt; far += d; fast += this.run[i] ? d : 0; this.hop(i, (this.off[i] + this.turn * this.gain[i] + a0) * D2R, d, dt);
     }
     this.sum(far / n, fast / n);
+  }
+  /* 화면에서 본 곧은 선들의 방위(W: 띠 12 × 칸 60 과 띠마다의 합)와 그 자리에서 보일 벽들의 방위(M)를 견줘 보는 쪽을 바로잡는다. fov: 화면이 옆으로 담는 각도.
+     방향만 고른다: 가까이(8 m) 모인 입자들끼리만 견줘, 벽이 더 많은 먼 자리로 끌려가지 않게 한다. 거의 그대로인 화면은 같은 증거이므로 조금만 친다 */
+  walls(W, M, fov) {
+    if (!this.on || !M) return; const { n } = this, C = 12, B = 60, o = C * B, bg = 5 / 180, dA = fov / C; let all = 0; for (let c = 0; c < C; c++) all += W[o + c]; const N = all + 1200, R = new Float64Array(n), G = new Map(), K = new Int32Array(n); let top = 0;
+    for (let i = 0; i < n; i++) { const yaw = this.off[i] + this.turn * this.gain[i], T = M.view(this.x[i], this.z[i]); let q = 0; for (let c = 0; c < C; c++) { const w = W[o + c]; if (!w) continue; let s = Math.round((yaw + (c + 0.5) * dA - fov / 2) / 5) % 72; if (s < 0) s += 72; const k = T[s]; if (!k) continue; let p = (((k - 1) * 2 - yaw) % 180) / 180; if (p < 0) p += 1; const f = p * B - 0.5, b = Math.floor(f), t = f - b; q += W[c * B + ((b + B) % B)] * (1 - t) + W[c * B + ((b + 1) % B)] * t - bg * w; } R[i] = q / N; if (R[i] > top) top = R[i]; }
+    this.fit = top; if (top < SEEN.low) return; const now = [this.turn, this.sinceFix], was = this.at || [1e9, 0], k = SEEN.pull * Math.min(1, 0.1 + Math.abs(now[0] - was[0]) / 4 + Math.abs(now[1] - was[1]) / 0.6) * Math.min(1, all / 4800); this.at = now;
+    for (let i = 0; i < n; i++) { K[i] = Math.floor(this.x[i] / 8) * 65536 + Math.floor(this.z[i] / 8); const q = G.get(K[i]); if (!q) G.set(K[i], [this.w[i], R[i], 0]); else { q[0] += this.w[i]; if (R[i] > q[1]) q[1] = R[i]; } } for (let i = 0; i < n; i++) { const q = G.get(K[i]); q[2] += this.w[i] *= Math.exp(k * (R[i] - q[1])); } let sq = 0; for (let i = 0; i < n; i++) { const q = G.get(K[i]); this.w[i] = q[2] > 0 ? (this.w[i] / q[2]) * q[0] : 0; sq += this.w[i] * this.w[i]; } if (sq * n > 2) this.draw();
   }
   // 입자 하나를 h 쪽으로 d 만큼 옮긴다. 벽이면 미끄러지고, 드물게는 뚫고 지나간다(지도에 없는 문이나 틈일 수도 있다)
   hop(i, h, d, dt) {
@@ -61,25 +85,25 @@ class Tracker {
   }
   // 한 토막이 끝난 뒤: 간 거리를 적고 무게를 고르게 한다
   sum(far, fast) { const { n } = this; this.moved += far; this.sinceFix += far; this.walked = (this.walked || 0) + far - fast; this.ran = (this.ran || 0) + fast; let sum = 0, sq = 0; for (let i = 0; i < n; i++) sum += this.w[i]; if (!(sum > 0)) { this.w.fill(1 / n); sum = 1; } for (let i = 0; i < n; i++) { this.w[i] /= sum; sq += this.w[i] * this.w[i]; } if (1 / sq < n * 0.5) this.draw(); }
-  /* 화면 그림에서 본 한 토막(dt 초). dyaw 오른쪽으로 돈 각도, sure 그 각도가 맞을 그럴듯함(0~1), lost 놓침, fix 놓쳤던 것을 되찾아 더할 각도, drop 되찾기를 그만둠, see 움직인 쪽을 믿을 만함, dir 그쪽(보는 쪽에서 잰 도, null 이면 멈춤), v 땅이 밀린 빠르기(m/s, 모르면 0), move 밀린 정도(화소) */
-  sight({ dt, dyaw = 0, sure = 1, lost = false, fix = null, drop = false, see = true, dir = null, v = 0, move = 9 }) {
-    if (!this.on) return; const { n } = this, s1 = Math.sqrt(dt * 10) * (0.1 + 0.012 * Math.abs(dyaw)); this.turn += dyaw; if (see) this.dir = dir; const go = see ? dir : this.dir ?? null, ahead = go != null && Math.abs(go) <= 50; if (lost && !this.off0) this.off0 = this.off.slice(); if (fix != null) { this.turn += fix; if (this.off0) for (let i = 0; i < n; i++) this.off[i] = this.off0[i] + gauss() * 2; } if (fix != null || drop) this.off0 = null;
+  /* 화면 그림에서 본 한 토막(dt 초). dyaw 오른쪽으로 돈 각도, sure 그 각도가 맞을 그럴듯함(0~1), lost 놓침, fix 놓쳤던 것을 되찾아 더할 각도, drop 되찾기를 그만둠, see 움직인 쪽을 믿을 만함, half 땅 무늬로 알아낸 쪽, dir 그쪽(보는 쪽에서 잰 도, null 이면 멈춤), v 땅이 밀린 빠르기(m/s, 모르면 0), fq 땅 무늬가 겹친 정도(그만큼 v 가 정확하다), move 밀린 정도(화소) */
+  sight({ dt, dyaw = 0, sure = 1, lost = false, fix = null, drop = false, see = true, half = false, dir = null, v = 0, fq = 0, move = 9 }) {
+    if (!this.on) return; const { n } = this, s1 = Math.sqrt(dt * 10) * (0.1 + 0.012 * Math.abs(dyaw)) + (see ? 0 : 0.4), saw = see || half; this.turn += dyaw; if (saw) this.dir = dir; const go = saw ? dir : this.dir ?? null, know = saw && fq > SEEN.known && v > 0, ahead = go != null && Math.abs(go) <= 50; if (lost && !this.off0) this.off0 = this.off.slice(); if (fix != null) { this.turn += fix; if (this.off0) for (let i = 0; i < n; i++) this.off[i] = this.off0[i] + gauss() * 2; } if (fix != null || drop) this.off0 = null;
     // 네 가지 걸음(멈춤, 천천히, 걷기, 달리기)이 지금 그림에 얼마나 맞는가. 제자리에서 돌기만 해도 조금은 밀려 보인다
-    const q = this.tune || TUNE, f = (s) => { const r = Math.log(v / (s * this.know.see)) / q.sig; return q.floor + Math.exp((-r * r) / 2); }, small = move < 0.6 ? 1 : move < 1.2 ? 0.5 : 0, L = !see ? null : go == null ? [1, 0.12, 0.04, 0.02] : v > 0.9 ? [0.05, f(PACE[1]), f(PACE[2]), ahead ? f(PACE[3]) : 0.02] : v > 0 ? [0.5 + 0.4 * small, 0.6, 0.25, ahead ? 0.15 : 0.02] : [0.1 + 0.6 * small, 0.5, 0.9 - 0.5 * small, ahead ? 0.9 - 0.5 * small : 0.02];
+    const q = this.tune || TUNE, f = (s) => { const r = Math.log(v / (s * (know ? 1 : this.know.see))) / (know ? SEEN.sig : q.sig); return q.floor + Math.exp((-r * r) / 2); }, small = move < 0.6 ? 1 : move < 1.2 ? 0.5 : 0, L = !see && !know ? null : go == null ? [1, 0.12, 0.04, 0.02] : v > 0.9 ? [0.05, f(PACE[1]), f(PACE[2]), ahead ? f(PACE[3]) : 0.02] : v > 0 ? [0.5 + 0.4 * small, 0.6, 0.25, ahead ? 0.15 : 0.02] : [0.1 + 0.6 * small, 0.5, 0.9 - 0.5 * small, ahead ? 0.9 - 0.5 * small : 0.02];
     const R = q.pri, T = L && L[0] * R[0] + L[1] * R[1] + L[2] * R[2] + L[3] * R[3], top = L && Math.max(...L), W = L && L.map((x) => Math.pow(x, q.pow * dt)), swap = L && L.map((x) => 1 - Math.exp(-(q.swap + 5 * Math.max(0, 0.4 - x / top)) * dt)); let far = 0, fast = 0;
     for (let i = 0; i < n; i++) {
       this.off[i] += gauss() * s1; if (rnd() < 0.015) this.off[i] += gauss() * 2; if (sure < 1 && rnd() > (lost ? 0.45 : sure)) this.off[i] += rnd() < 0.5 ? gauss() * 5 - dyaw : gauss() * 40;
       if (L) { if (rnd() < swap[this.run[i]]) { let u = rnd() * T; this.run[i] = (u -= L[0] * R[0]) < 0 ? 0 : (u -= L[1] * R[1]) < 0 ? 1 : (u -= L[2] * R[2]) < 0 ? 2 : 3; } this.w[i] *= W[this.run[i]]; }
-      const m = this.run[i]; this.st[i] = m === 3 ? this.st[i] - 4.2 * dt : Math.min(this.cap[i], this.st[i] + 2.8 * dt); if (m === 3 && this.st[i] <= 0) this.run[i] = 2; if (!m) continue;
-      const u = rnd(), a0 = go == null ? 0 : u < 0.9 ? go : u < 0.97 ? go + (rnd() < 0.5 ? 45 : -45) : 0, side = go == null || Math.abs(go) < 50 ? 1 : Math.abs(go) > 130 ? 0.78 : 0.86, d = PACE[m] * (m === 3 ? this.ks[i] : this.kw[i] * side) * dt; far += d; if (m === 3) fast += d; this.hop(i, (this.off[i] + this.turn * this.gain[i] + a0 + gauss() * 4) * D2R, d, dt);
+      const m = this.run[i]; this.st[i] = m === 3 ? this.st[i] - 4.2 * dt : Math.min(this.cap[i], this.st[i] + 2.8 * dt); if (m === 3 && this.st[i] <= 0) this.run[i] = 2; if (!m && !(know && v > 0.9)) continue;
+      const u = rnd(), a0 = go == null ? 0 : u < 0.9 ? go : u < 0.97 ? go + (rnd() < 0.5 ? 45 : -45) : 0, side = go == null || Math.abs(go) < 50 ? 1 : Math.abs(go) > 130 ? 0.78 : 0.86, d = (know ? v * this.kv[i] * Math.exp(gauss() * SEEN.vary) : PACE[m] * (m === 3 ? this.ks[i] : this.kw[i] * side)) * dt; far += d; if (m === 3) fast += d; this.hop(i, (this.off[i] + this.turn * this.gain[i] + a0 + gauss() * 4) * D2R, d, dt);
     }
-    this.flow = (this.flow || 0) + (see && go != null && v > 0.3 ? v * dt : 0); this.sum(far / n, fast / n);
+    this.flow = (this.flow || 0) + (see && go != null && v > 0.3 ? v * dt : 0); if (know) this.paced = (this.paced || 0) + far / n; this.sum(far / n, fast / n);
   }
   // 그럴듯한 입자를 더 많이 남기고 조금씩 흩는다
   draw() {
     const { n } = this, pick = new Int32Array(n); let c = this.w[0], j = 0; const u0 = rnd() / n; for (let i = 0; i < n; i++) { const u = u0 + i / n; while (u > c && j < n - 1) c += this.w[++j]; pick[i] = j; }
-    for (const k of ['x', 'z', 'off', 'off0', 'gain', 'kw', 'ks', 'st', 'cap', 'run', 'lv', 'src']) { const A = this[k]; if (!A) continue; const B = A.slice(); for (let i = 0; i < n; i++) A[i] = B[pick[i]]; }
-    for (let i = 0; i < n; i++) { this.x[i] += gauss() * 0.25; this.z[i] += gauss() * 0.25; this.off[i] += gauss() * 0.35; this.gain[i] *= 1 + gauss() * 0.0015; this.kw[i] *= 1 + gauss() * 0.004; this.ks[i] *= 1 + gauss() * 0.004; this.w[i] = 1 / n; }
+    for (const k of ['x', 'z', 'off', 'off0', 'gain', 'kw', 'ks', 'kv', 'st', 'cap', 'run', 'lv', 'src']) { const A = this[k]; if (!A) continue; const B = A.slice(); for (let i = 0; i < n; i++) A[i] = B[pick[i]]; }
+    for (let i = 0; i < n; i++) { this.x[i] += gauss() * 0.25; this.z[i] += gauss() * 0.25; this.off[i] += gauss() * 0.35; this.gain[i] *= 1 + gauss() * 0.0015; this.kw[i] *= 1 + gauss() * 0.004; this.ks[i] *= 1 + gauss() * 0.004; this.kv[i] *= 1 + gauss() * 0.004; this.w[i] = 1 / n; }
   }
   // 가장 그럴듯한 무리의 가운데, 퍼진 정도(r), 그 무리가 차지하는 몫(p), 다른 무리들
   get() {
@@ -89,4 +113,4 @@ class Tracker {
     const top = sum(L[0]); top.alts = L.slice(1, 5).filter((g) => g.m > 0.06).map(sum); top.go = this.sinceFix; return top;
   }
 }
-module.exports = { Tracker, Grid, wrap, BASE, YAW };
+module.exports = { Tracker, Grid, Walls, wrap, BASE, YAW };

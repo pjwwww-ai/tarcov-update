@@ -2,7 +2,7 @@
 // 스크린샷과 스크린샷 사이의 위치를 짐작한다. 보이지 않는 창이 게임 화면을 작게 보고 숫자(돈 각도, 움직인 쪽)만 보내오면 그것을 지도 위의 움직임으로 바꾼다.
 // 게임의 메모리, 통신, 입력은 읽지 않는다. 남기는 것은 지난 몇 판의 숫자뿐이고 이 컴퓨터를 떠나지 않는다.
 const { EventEmitter } = require('events'); const fs = require('fs'); const path = require('path'); const zlib = require('zlib'); const { promisify } = require('util');
-const { Tracker, Grid, wrap } = require('./track'), { like } = require('./views'); const gunzip = promisify(zlib.gunzip);
+const { Tracker, Grid, Walls, wrap } = require('./track'), { like } = require('./views'); const gunzip = promisify(zlib.gunzip);
 const EYE = 1.6, KEEP = 6, FILM = 15 * 60e3, PAST = 6000, CREW = 20; // 선 키의 눈높이(m), 숫자를 남겨 둘 판 수, 시험 영상 길이, 되밟을 수 있는 토막 수(10분), 한 조가 시작하는 자리들의 넓이(m)
 const r1 = (v) => Math.round(v * 10) / 10;
 
@@ -11,7 +11,7 @@ class Follow extends EventEmitter {
   // 걷기 격자. 맵 파일에서 머리와 그 칸들만 꺼낸다
   async grid(map) {
     if (this.grids.has(map)) return this.grids.get(map); const b = await gunzip(await fs.promises.readFile(this.file(map))), n = b.readUInt32LE(4), m = JSON.parse(b.toString('utf8', 8, 8 + n)), [o, len] = m.buf.nav;
-    const G = new Grid(m, new Uint8Array(b.subarray(8 + n + o, 8 + n + o + len))); G.indoor = !!m.indoor; G.floors = (m.floors || []).map((f) => [f.level, f.y]).sort((p, q) => p[1] - q[1]); this.grids.clear(); this.grids.set(map, G); return G;
+    const G = new Grid(m, new Uint8Array(b.subarray(8 + n + o, 8 + n + o + len))); G.indoor = !!m.indoor; G.walls = m.indoor ? null : Walls.of(m); G.floors = (m.floors || []).map((f) => [f.level, f.y]).sort((p, q) => p[1] - q[1]); this.grids.clear(); this.grids.set(map, G); return G;
   }
   // 판이 시작됨. spots: 출발했을 만한 자리들(모르면 비워 둔다), fresh: 막 시작했음(처음 보이는 화면을 알아보거나 기억한다)
   async begin(id, map, spots = [], fresh = false) {
@@ -25,9 +25,11 @@ class Follow extends EventEmitter {
     const yaw = p.yaw == null ? null : p.yaw + dy, far = T.sinceFix, home = c.fixed || (p.t ?? now) < c.t0 - 5000 ? null : this.home(c, { ...p, yaw }), r = T.fix({ x: p.x + dx, z: p.z + dz, yaw, level: this.level(T.G, p.y) }), off = r.was && (c.fixed || c.known) ? Math.hypot(r.was.x - p.x - dx, r.was.z - p.z - dz) : null; c.fixed = p.t ?? now; c.y = p.y ?? null; c.H.length = 0; c.miss = off; const bad = off == null ? null : c.start ? off > Math.max(40, far * 0.15) && c.start : off <= 40 && c.bad; if (bad) { this.views.wrong(bad.e, bad.o, now); this.log(c, { 잘못알아봄: 1 }); } c.start = c.bad = c.past = c.next = null; if (home) { c.base = home; this.keep(c); this.emit('home', { x: home.x, y: home.y, z: home.z, yaw: home.yaw, q: 2 }); }
     this.log(c, { 정확: [r1(p.x), r1(p.z), r1(p.y ?? 0), p.yaw == null ? null : r1(p.yaw)], t: (p.t ?? now) - c.t0, 짐작: r.was && [r1(r.was.x), r1(r.was.z), r1(r.was.yaw), r1(r.was.r), +r.was.p.toFixed(2)], 어긋남: off == null ? null : r1(off), 간거리: r1(far) }); if (r.good) { this.know = { ...T.know }; this.emit('know', this.know); } this.emit('anchor'); this.emit('fixed', { off, far }); this.tell(c, true); return off;
   }
+  // 한 토막만큼 옮기고, 벽이 뻗은 쪽이 보이면 보는 쪽을 바로잡는다
+  step(T, q) { T.sight(q); if (q.W && T.G.walls) T.walls(q.W, T.G.walls, q.wide); }
   // 화면에서 온 숫자 한 토막
   see(r) {
-    const c = this.cur; if (!c?.T) return; const T = c.T, q = { ...r, v: (r.v || 0) * EYE }; T.sight(q); if (c.past && c.past.push(q) > PAST) c.past = c.next = null; const now = this.now(); c.turn += (r.dyaw || 0) + (r.fix || 0); if (r.see && r.dir != null) c.len += Math.min(6, (r.v || 1.5) * EYE * 1.3) * r.dt; if (c.first) this.live(c, r); if (!T.on) { this.line(c, r, null, now); return; }
+    const c = this.cur; if (!c?.T) return; const T = c.T, q = { ...r, v: (r.v || 0) * EYE }; this.step(T, q); if (c.past && c.past.push(q) > PAST) c.past = c.next = null; const now = this.now(); c.turn += (r.dyaw || 0) + (r.fix || 0); if (r.see && r.dir != null) c.len += Math.min(6, (r.v || 1.5) * EYE * 1.3) * r.dt; if (c.first) this.live(c, r); if (!T.on) { this.line(c, r, null, now); return; }
     c.n = (c.n || 0) + 1; const e = c.n % 2 ? c.e : (c.e = T.get()); if (e) { c.H.push({ t: now, x: e.x, z: e.z, turn: T.turn }); if (c.H.length > 60) c.H.shift(); } this.line(c, r, c.n % 2 ? null : e, now); if (now - c.sent >= 190) this.tell(c);
   }
   tell(c, force) {
@@ -50,7 +52,7 @@ class Follow extends EventEmitter {
     const c = this.cur; if (!c?.T || c.fixed || !c.past || p.q <= (!c.known ? 0 : c.pal ? c.pal.q : 1) || (c.next && p.q <= c.next.q)) return false; if (c.start && Math.hypot(c.start.x - p.x, c.start.z - p.z) < 40) return false; // 내가 알아본 자리와 맞으면 그대로 둔다
     const L = []; for (const s of c.spots) { const d = Math.hypot(s.x - p.x, s.z - p.z), yaw = s.yaw ?? p.yaw ?? null; if (d < CREW && yaw != null && (p.y == null || s.y == null || Math.abs(s.y - p.y) < 7)) L.push({ ...s, yaw, dy: s.yaw == null ? 14 : 5, r: 0.7, p: Math.exp((-d * d) / 288) * (d < 1 ? 0.3 : 1) }); } if (!L.length) return false; // 친구가 선 바로 그 자리는 아니다
     const T = (c.next = new Tracker(c.T.G, this.know, 900)); T.q = p.q; T.begin(L); const go = (i) => {
-      if (this.cur !== c || c.next !== T) return; for (const end = Math.min(c.past.length, i + 100); i < end; i++) T.sight(c.past[i]); if (i < c.past.length) return void setImmediate(go, i);
+      if (this.cur !== c || c.next !== T) return; for (const end = Math.min(c.past.length, i + 100); i < end; i++) this.step(T, c.past[i]); if (i < c.past.length) return void setImmediate(go, i);
       c.T = T; c.next = null; c.known = this.now(); c.pal = { q: p.q, name: p.name || '친구' }; c.bad = c.start || null; c.start = null; c.y = null; c.H.length = 0; this.log(c, { 친구자리: [r1(p.x), r1(p.z), p.q, L.length], 되밟음: c.past.length }); if (p.q > 1) c.past = null; this.emit('start', { map: c.map, x: p.x, y: p.y ?? 0, z: p.z, pal: c.pal.name }); this.tell(c, true);
     }; go(0); return true;
   }
@@ -79,6 +81,6 @@ class Follow extends EventEmitter {
     } catch { c.filmed = true; return false; }
   }
   filmEnd(c) { if (!c.ivf || c.filmed) return; c.filmed = true; try { if (c.fb.length) fs.appendFileSync(c.ivf, Buffer.concat(c.fb)); } catch {} c.fb = null; this.emit('filmed', c.ivf); }
-  line(c, r, e, now) { this.log(c, [now - c.t0, Math.round(r.dt * 1000), +(r.dyaw || 0).toFixed(2), r.sure ?? 1, r.lost ? 1 : r.idle ? 2 : 0, r.fix == null ? null : r1(r.fix), r.see ? r.dir : 'x', +(r.v || 0).toFixed(2), +(r.c || 0).toFixed(2), r.n || 0, ...(e ? [r1(e.x), r1(e.z), Math.round(e.yaw), r1(e.r), +e.p.toFixed(2)] : [])]); }
+  line(c, r, e, now) { this.log(c, [now - c.t0, Math.round(r.dt * 1000), +(r.dyaw || 0).toFixed(2), r.sure ?? 1, r.lost ? 1 : r.idle ? 2 : 0, r.fix == null ? null : r1(r.fix), r.see || r.half ? r.dir : 'x', +(r.v || 0).toFixed(2), +(r.c || 0).toFixed(2), r.half ? -(r.n || 0) : r.n || 0, +(r.fq || 0).toFixed(2), Math.round(r.pitch || 0), r.W ? +(c.T.fit || 0).toFixed(2) : 0, ...(e ? [r1(e.x), r1(e.z), Math.round(e.yaw), r1(e.r), +e.p.toFixed(2)] : [])]); }
 }
 module.exports = { Follow, EYE };
