@@ -220,6 +220,7 @@ def levels_labyrinth(cfg, mj, imgdir):
     red = (a[..., 0] > 130) & (a[..., 1] < 60) & (a[..., 2] < 65)
     red = ndimage.binary_opening(red, iterations=9)          # 위험 구역만 남기고 점선은 버린다
     red = ndimage.binary_dilation(red, iterations=4)
+    red[:, :480] = False                                     # 범례의 빨간 동그라미
     F = ndimage.binary_closing(F | red, iterations=3)
     F = fill_icons(F, a, s)
     for x0, y0, x1, y1 in cfg["open"]:                       # 자물쇠 그림에 가린 문
@@ -269,8 +270,9 @@ def levels_icebreaker(cfg, mj, imgdir):
         if lev == 1:
             H = (c[..., 2] > c[..., 0] + 9) & (mx > 40)
             hull = trace(ndimage.binary_closing(H, iterations=6), s, fx, .3, 500)
-        if lev == 10:
-            F[:1650] = False            # 손전등 그림과 글자
+            hull = MultiPolygon([max(hull.geoms, key=lambda p: p.area)])
+        if lev >= 4:
+            F[:1650 if lev == 10 else 660] = False            # 위쪽 제목과 손전등 그림
         out = F & (c[..., 2] < 170) & (sat > 22)              # 바깥 갑판은 어두운 파랑
         out = ndimage.binary_opening(ndimage.binary_closing(out, iterations=4), iterations=5) & F
         g = trace(F, s, fx, .07, .8)

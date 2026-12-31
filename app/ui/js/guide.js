@@ -1,0 +1,68 @@
+// 안내: 고른 퀘스트의 자리를 모아 도는 순서를 정하고, 길을 찾고, 다음에 할 일을 알려 준다.
+import { Nav, nextTurn } from './nav.js';
+import { toWorld, yawToHeading, angDiff } from './view.js';
+import { ic, dist, josa } from './util.js';
+import { FLOOR } from './ko.js';
+
+const SPEED = 3.9; // 걷고 뛰는 평균 빠르기(m/s)
+export class Guide {
+  constructor(view, act) { this.v = view; this.act = act; this.info = null; this.from = null; this.n = 0; this.list = []; }
+  open(m, key) { this.nav = new Nav(m); this.key = key; this.from = null; this.info = null; this.list = []; this.end = null; }
+  spot(p) { const w = toWorld(p), v = this.v; w.level = v.levelAt(w.x, w.y ?? 0, w.z); return w; }
+  // 이 맵에서 들를 곳
+  targets(S, D) {
+    const out = [], q = S.quest || { picks: [], objs: {} }, skip = new Set(S.plan?.visited || []);
+    for (const id of q.picks) { const t = D.byId.get(id); if (!t) continue; for (const o of t.obj) { const at = o.at.filter((a) => a.map === this.key); if (at.length) out.push({ id: o.id, quest: id, name: t.name, text: o.text, item: o.item, spots: at.map((a) => ({ ...this.spot(a), ring: a.ring })), done: !!q.objs[o.id], seen: skip.has(o.id) }); } }
+    for (const x of S.plan?.extra || []) if (x.map === this.key) out.push({ id: x.id, name: x.name, text: x.text || '직접 찍은 곳', own: true, spots: [this.spot(x)], seen: skip.has(x.id) });
+    return out;
+  }
+  exits(S, D) { const M = D.maps[this.key]; if (!M) return []; const scav = S.raid?.side === 'scav' || (!S.raid && S.settings?.faction === 'scav'); return M.ex.filter((e) => e.f === 'shared' || e.f === (scav ? 'scav' : 'pmc')).map((e) => ({ ...e, w: this.spot(e) })); }
+
+  async plan(S, D) {
+    const run = ++this.n, v = this.v; if (!this.nav) return; const pos = S.pos && S.pos.map === this.key ? this.spot(S.pos) : null, me = pos || this.from, heading = pos ? yawToHeading(S.pos.yaw) : null;
+    this.list = this.targets(S, D); const todo = this.list.filter((t) => !t.done && !t.seen), near = (t, p) => t.spots.reduce((a, b) => (gap(p, b) < gap(p, a) ? b : a));
+    if (pos && S.raid !== undefined) for (const t of todo) { const p = near(t, pos); if (gap(pos, p) < 9 && Math.abs((p.y ?? pos.y) - pos.y) < 4) this.act('visit', { id: t.id }); }
+    const EX = this.exits(S, D); let end = null; const want = S.plan?.end; const base = me || (todo[0] && todo[0].spots[0]);
+    let stops = todo.map((t) => ({ t, ...(base ? near(t, base) : t.spots[0]) }));
+    if (want && want !== 'auto') { const all = [...(D.maps[this.key]?.ex || []), ...(D.maps[this.key]?.tr || [])]; const e = all.find((x) => x.id === want); end = e ? { ...e, w: this.spot(e) } : null; }
+    if (stops.length > 1) stops = this.nav.tour(me, stops, end?.w, S.settings.route.mode); let p = me; for (const s of stops) { if (s.t.spots.length > 1 && p) Object.assign(s, near(s.t, p)); p = s; }
+    if (want === 'auto' && (stops.length || me)) { const p0 = stops.at(-1) || me; const L = EX.filter((e) => e.f !== 'shared'); end = (L.length ? L : EX).reduce((a, b) => (!a || gap(p0, b.w) < gap(p0, a.w) ? b : a), null); }
+    const chain = [...stops]; if (end && (stops.length || me)) chain.push({ ...end.w, exit: end }); if (S.settings.route.end === false && stops.length) chain.pop();
+    this.end = end; this.order = stops.map((s) => s.t.id); const segs = []; let a = me; if (!a) a = chain.shift(); this.chain = chain;
+    const show = () => { v.setRoute(segs.filter((s) => s.pts).map((s, i) => ({ pts: s.pts, kind: i ? 'later' : 'next' }))); v.setBeacon(chain[0] || null, chain[0]?.exit ? '#35c26b' : '#ffc531'); };
+    for (let i = 0; i < chain.length; i++) { const b = chain[i], r = this.nav.find(a, b, S.settings.route.mode); segs.push({ to: b, pts: r?.pts, len: r?.len ?? gap(a, b) }); a = b; if (i === 0) { this.tell(segs, me, pos, heading, chain); show(); } if (i < chain.length - 1) { await new Promise((ok) => setTimeout(ok, 0)); if (run !== this.n) return; } }
+    this.tell(segs, me, pos, heading, chain); show(); if (!chain.length) { v.setRoute(null); v.setBeacon(null); }
+  }
+  tell(segs, me, pos, heading, chain) {
+    const s = segs[0]; if (!s || !me) { this.info = null; this.onInfo?.(null); return; }
+    const total = segs.reduce((q, x) => q + (x.len || 0), 0), t = s.to, turn = s.pts ? nextTurn(s.pts, heading) : null; const pts = s.pts || [[me.x, me.z], [t.x, t.z]];
+    let k = 1, run = 0; while (k < pts.length - 1 && run < 14) { run += Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]); if (run >= 14) break; k++; }
+    const dir = ((Math.atan2(pts[k][0] - me.x, -(pts[k][1] - me.z)) * 180) / Math.PI + 360) % 360, rel = heading == null ? null : angDiff(heading, dir); const m = this.v.map, dy = (t.y ?? 0) - (me.y ?? 0);
+    this.info = { name: t.exit ? t.exit.name : t.t.name, text: t.exit ? '탈출구' : t.t.item ? `${t.t.item} 찾기` : t.t.text, exit: !!t.exit, id: t.exit?.id || t.t.id, len: s.len, total, left: segs.length, stops: chain.length, rel, turn, dir, floor: t.level != null && (m.indoor || t.level !== 1) ? FLOOR(m, t.level) : null, dy: Math.abs(dy) > 3 ? Math.round(dy) : 0, live: !!pos, time: (total / SPEED) * 1000, nextTime: (s.len / SPEED) * 1000 };
+    this.onInfo?.(this.info);
+  }
+}
+const gap = (a, b) => Math.hypot(a.x - b.x, a.z - b.z) + (a.level != null && b.level != null && a.level !== b.level ? 14 : 0);
+export const turnWord = (r) => { const a = Math.abs(r); return a < 22 ? '앞으로' : a < 67 ? (r > 0 ? '오른쪽 앞' : '왼쪽 앞') : a < 113 ? (r > 0 ? '오른쪽' : '왼쪽') : a < 158 ? (r > 0 ? '오른쪽 뒤' : '왼쪽 뒤') : '뒤로'; };
+// 다음 움직임을 한 문장으로
+export function say(i) {
+  if (!i) return ''; if (i.rel == null) return ''; const t = i.turn; if (Math.abs(i.rel) > 40) return `${turnWord(i.rel)}로 도세요`.replace('앞으로로', '앞으로').replace('뒤로로', '뒤로');
+  if (!t || t.arrive) return `곧장 ${dist(i.len)}`; if (t.stairs) return `${dist(t.dist)} 앞에서 계단으로 ${t.stairs > 0 ? '올라가세요' : '내려가세요'}`; return `${dist(t.dist)} 앞에서 ${t.turn > 0 ? '오른쪽' : '왼쪽'}`;
+}
+export const voiceLine = (i) => (i ? `${josa(i.name, '까지', '까지')} ${Math.round(i.len / 10) * 10 || 10} 미터. ${say(i)}` : '');
+
+// 지도 위 표시들
+export function pins(S, D, key, g, { onPick, big } = {}) {
+  const M = D.maps[key], L = S.settings.layers, out = [], v = g.v, m = v.map; if (!m) return out; const scav = S.raid?.side === 'scav' || (!S.raid && S.settings.faction === 'scav');
+  const put = (p, cls, icon, text, o = {}) => { const w = g.spot(p); const y = m.indoor ? v.map.floors.find((f) => f.level === w.level)?.y ?? w.y : Math.max(w.y, v.gy(w.x, w.z)); out.push({ x: w.x, z: w.z, y: y + (m.indoor ? 1.4 : 2.2), level: w.level ?? undefined, cls: `pin ${cls}`, html: `<b>${icon}</b>${text ? `<span></span>` : ''}`, label: text, pin: true, ...o, click: onPick && ((e) => { e.stopPropagation(); onPick({ p, w, cls, text, ...o.data }); }) }); };
+  if (M) {
+    if (L.extract) for (const e of M.ex) { const mine = e.f === 'shared' || e.f === (scav ? 'scav' : 'pmc'); if (!mine && !S.settings.layers.allExits) continue; put(e, `${e.f === 'pmc' ? 'ex' : e.f === 'scav' ? 'scav' : 'co'}${g.end?.id === e.id ? ' on' : ''}`, ic('exit', 13, 2.4), e.name, { pr: g.end?.id === e.id ? 22 : 12, force: g.end?.id === e.id, anyLevel: true, data: { kind: 'exit', e } }); }
+    if (L.transit) for (const e of M.tr) put(e, 'tr', ic('swap', 13, 2.4), e.name, { pr: 11, anyLevel: true, data: { kind: 'transit', e } });
+    if (L.boss) for (const b of M.boss) for (const a of b.at) for (const p of a.pts.slice(0, 1)) put(p, 'boss', ic('skull', 13, 2.2), `${b.name}${a.ch ? ` ${Math.round((b.ch ?? 1) * a.ch * 100)}%` : ''}`, { pr: 7, data: { kind: 'boss', b, a } });
+    if (L.lock) for (const l of M.lock) put(l, 'lock mini', ic('lock', 12, 2.4), '', { pr: 3, max: m.indoor ? 1e9 : 520, data: { kind: 'lock', l, text: l.key } });
+    if (L.switch) for (const s of M.sw) put(s, 'sw', ic('bolt', 13, 2.2), s.name, { pr: 6, max: 900, data: { kind: 'switch' } });
+    if (L.hazard) for (const z of M.haz) put(z, 'haz mini', ic('warn', 12, 2.4), '', { pr: 5, max: 700, data: { kind: 'hazard', text: z.name } }); if (L.btr) for (const b of M.btr) put(b, 'btr', ic('bus', 13, 2.2), b.name, { pr: 6, data: { kind: 'btr' } }); if (L.gun) for (const b of M.gun) put(b, 'gun mini', ic('gun', 12, 2.2), '', { pr: 4, max: 700, data: { kind: 'gun', text: b.name } });
+  }
+  if (L.quest) for (const t of g.list) { const n = (g.order || []).indexOf(t.id) + 1, off = t.done || t.seen, first = n === 1; const near = g.chain?.find((c) => c.t?.id === t.id); t.spots.forEach((s, i) => { const main = near ? near.x === s.x && near.z === s.z : i === 0; const w = { x: -s.x, y: s.y, z: s.z }; put(w, `${t.own ? 'own' : 'q'}${off ? ' off' : ''}${first && main ? ' on' : ''}${main ? '' : ' mini'}`, off ? ic('check', 13, 2.8) : main && n ? String(n) : ic('target', 12, 2.4), main && !off ? t.name : '', { pr: main ? 30 - n : 5, force: main && !off, anyLevel: true, data: { kind: 'goal', t } }); }); }
+  return out;
+}

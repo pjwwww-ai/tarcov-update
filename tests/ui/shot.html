@@ -7,7 +7,7 @@ window.go = async (key, cam, opt={}) => { await document.fonts.load('600 13px Pr
  v.resize(innerWidth, innerHeight, devicePixelRatio); if (cam.labels!==0) v.labels.set(baseLabels(v.map)); if('floor' in cam) v.setFloor(cam.floor); v.fit(false);
  if (cam.player) { v.setPlayer(cam.player,0); v.move=null; } if (cam.to) { const p=toWorld(cam.player||cam.from), t=toWorld(cam.to); if(v.map.indoor){p.level=cam.player?v.levelAt(p.x,p.y,p.z):1;t.level=cam.to.level;} const r=window.nav.find(p,t); window.route=r; if(r) v.setRoute([{pts:r.pts,kind:'next'}]); v.setBeacon({...t}); }
  if (cam.follow) { v.navDist=cam.navDist||120; v.setFollow(true,0); } for (const k of ['x','z','y','dist','tilt','heading','shift']) if(k in cam) v.cam[k]=cam[k];
- const t=performance.now(); v.anim=null; v.render(); v.render(); const gl=v.renderer.getContext(); const px=new Uint8Array(4); gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,px);
+ if (cam.near) v.cam.dist *= cam.near; const t=performance.now(); v.anim=null; v.render(); v.render(); const gl=v.renderer.getContext(); const px=new Uint8Array(4); gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,px);
  return {ms:Math.round(performance.now()-t), tri:v.renderer.info.render.triangles, calls:v.renderer.info.render.calls, len:window.route&&Math.round(window.route.len)}; };
 window.ready=1;
 </script>

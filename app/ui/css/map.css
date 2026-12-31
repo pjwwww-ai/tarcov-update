@@ -5,7 +5,10 @@
 .lb.road { color: #b9c4cc; font-weight: 500; font-size: 12px; }
 .lb.place { color: #f3f1e8; }
 .lb.big { font-size: 15px; font-weight: 700; }
-.pin { display: flex; align-items: center; gap: 5px; padding: 3px 8px 3px 3px; border-radius: 13px; background: rgba(18,23,27,.88); color: #eef2f4; font-weight: 600; font-size: 12px; text-shadow: none; box-shadow: 0 1px 4px rgba(0,0,0,.5); }
-.pin b { display: grid; place-items: center; min-width: 20px; height: 20px; border-radius: 10px; font-size: 12px; font-weight: 800; color: #10161a; background: #9fb0ba; padding: 0 1px; }
-.pin.ex b { background: #35c26b; } .pin.scav b { background: #57a7ff; } .pin.co b { background: #b58cff; } .pin.tr b { background: #ff8b3d; } .pin.q b { background: #ffc531; } .pin.on { outline: 2px solid #ffc531; } .pin.off { opacity: .45; }
-.pin.mini { padding: 0; background: none; box-shadow: none; }
+.pin { display: flex; align-items: center; gap: 5px; padding: 3px 9px 3px 3px; border-radius: 14px; background: rgba(18,23,27,.9); color: #eef2f4; font-weight: 600; font-size: 12px; text-shadow: none; box-shadow: 0 1px 4px rgba(0,0,0,.45); }
+.pin b { display: grid; place-items: center; min-width: 20px; height: 20px; border-radius: 10px; font-size: 12px; font-weight: 800; color: #10161a; background: #9fb0ba; }
+.pin svg { display: block; }
+.pin.ex b { background: #35c26b; } .pin.scav b { background: #57a7ff; } .pin.co b { background: #b58cff; } .pin.tr b { background: #ff8b3d; } .pin.q b, .pin.own b { background: #ffc531; } .pin.boss b, .pin.haz b { background: #ff7a70; } .pin.sw b { background: #ffe08a; }
+.pin.on { box-shadow: 0 0 0 2px #ffc531, 0 2px 8px rgba(0,0,0,.5); } .pin.ex.on, .pin.scav.on, .pin.co.on { box-shadow: 0 0 0 2px #35c26b, 0 2px 8px rgba(0,0,0,.5); } .pin.off { opacity: .55; }
+.pin.mini { padding: 0; background: none; box-shadow: none; } .pin.mini b { box-shadow: 0 0 0 1.5px rgba(18,23,27,.8); }
+.lb.hit:hover { z-index: 3; filter: brightness(1.15); }

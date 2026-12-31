@@ -113,7 +113,7 @@ export class MapView {
   }
   navCam() {
     const p = this.player; const tall = clamp(this.camera.aspect, 0.6, 1.8);
-    return { x: p.x, z: p.z, y: p.gy + this.lift(this.level), dist: this.navDist, tilt: this.navDist < 90 ? 47 : this.navDist < 200 ? 50 : 56, heading: this.northUp ? this.map.up : p.heading, shift: this.northUp ? 0 : 0.42 / Math.max(1, tall * 0.8) };
+    return { x: p.x, z: p.z, y: p.gy + this.lift(this.level), dist: this.navDist, tilt: clamp(33 + (this.navDist - 60) * 0.055, 33, 62), heading: this.northUp ? this.map.up : p.heading, shift: this.northUp ? 0 : 0.42 / Math.max(1, tall * 0.8) };
   }
   setFollow(on, ms = 700) { this.follow = on && !!this.player; if (this.follow) this.fly(this.navCam(), ms); this.onFollow?.(this.follow); }
   setNavDist(d) { this.navDist = clamp(d, 35, 700); if (this.follow) this.fly(this.navCam(), 300); }
@@ -206,7 +206,7 @@ export class MapView {
       const M = this.move, t = clamp((now - M.t0) / M.ms, 0, 1), k = ease(t), p = this.player, f = M.from, y0 = f.gy ?? p.gy;
       this.putPlayer(f.x + (p.x - f.x) * k, y0 + (p.gy - y0) * k + this.lift(p.level), f.z + (p.z - f.z) * k, f.heading + angDiff(f.heading, p.heading) * k); if (t >= 1) this.move = null; else more = true;
     }
-    if (this.playerObj.visible) { const s = clamp(this.cam.dist * 0.032, 1.6, 26); this.playerObj.scale.setScalar(s); }
+    if (this.playerObj.visible) { const s = clamp(Math.min(this.cam.dist * 0.032, 5 + this.cam.dist * 0.011), 1.6, 26); this.playerObj.scale.setScalar(s); }
     if (this.route) this.buildRoute();
     if (this.beacon) { const s = clamp(this.cam.dist * 0.008, 0.7, 6); this.beacon.scale.set(s, clamp(this.cam.dist / 160, 0.7, 4), s); }
     this.placeCamera(); this.renderer.render(this.scene, this.camera); if (this.labels) this.labels.update();
@@ -265,7 +265,7 @@ export class LabelLayer {
   // items: {x,y,z,level,text,cls,max(보이는 최대 거리),min,pr(우선순위),html,force,click}
   set(items, group = 'base') {
     this.groups.get(group)?.forEach((i) => i.el.remove());
-    for (const it of items) { const d = document.createElement('div'); d.className = 'lb ' + (it.cls || ''); if (it.html) d.innerHTML = it.html; else d.textContent = it.text; if (it.click) { d.classList.add('hit'); d.addEventListener('click', it.click); } d.style.display = 'none'; this.el.append(d); it.el = d; it.on = false; it.bw = 0; }
+    for (const it of items) { const d = document.createElement('div'); d.className = 'lb ' + (it.cls || ''); if (it.html) { d.innerHTML = it.html; if (it.label) d.querySelector('span').textContent = it.label; } else d.textContent = it.text; if (it.click) { d.classList.add('hit'); d.addEventListener('click', it.click); } d.style.display = 'none'; this.el.append(d); it.el = d; it.on = false; it.bw = 0; }
     this.groups.set(group, items); this.sorted = [...this.groups.values()].flat().sort((a, b) => (b.pr || 0) - (a.pr || 0)); this.view.touch();
   }
   update() {
@@ -273,7 +273,7 @@ export class LabelLayer {
     const lv = V.level;
     for (const it of this.sorted) {
       let on = n < this.max && !(it.max && D > it.max) && !(it.min && D < it.min), x = 0, y = 0;
-      if (on && it.level !== undefined && !it.anyLevel) on = m.indoor ? V.exploded || it.level === lv : it.level == null || lv == null || it.level === lv || it.force;
+      if (on && it.level !== undefined && !it.anyLevel) on = m.indoor ? V.exploded || (it.levels ? it.levels.includes(lv) : it.level === lv) : it.level == null || lv == null || it.level === lv || it.force;
       if (on) { this.v.set(it.x, it.y + (m.indoor ? V.lift(it.level ?? lv) : 0) + (it.up || 0), it.z).project(V.camera); on = this.v.z < 1 && Math.abs(this.v.x) < 1.02 && Math.abs(this.v.y) < 1.02; x = (this.v.x * 0.5 + 0.5) * W; y = (0.5 - this.v.y * 0.5) * H; }
       if (on) {
         if (!it.bw) { it.el.style.display = ''; it.bw = it.el.offsetWidth || 40; it.bh = it.el.offsetHeight || 18; }

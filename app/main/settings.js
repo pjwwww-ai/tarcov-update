@@ -1,0 +1,20 @@
+'use strict';
+// 설정과 기록 파일. 쓰다가 꺼져도 깨지지 않게 새 파일에 쓰고 바꿔치기한다.
+const fs = require('fs'); const path = require('path'); const crypto = require('crypto');
+const DEFAULTS = {
+  logs: '', shots: '', cleanShots: false, quality: 'mid', voice: false, autostart: false, tray: true, seen: 0,
+  overlay: { on: true, when: 'raid', w: 330, h: 330, x: null, y: null, corner: 'tr', opacity: 0.94, zoom: 110, north: false, hud: true, display: null },
+  keys: { overlay: 'F6', zoom: 'F7', big: 'F8', edit: 'F9', next: 'F10' },
+  route: { mode: 'fast', end: true }, layers: { extract: true, transit: true, quest: true, boss: false, lock: false, switch: false, hazard: true, btr: false, gun: false },
+  lan: { on: false, port: 31137, key: '' }, ocr: true, faction: 'pmc', lang: 'ko', window: null,
+};
+const merge = (d, s) => { const o = { ...d }; for (const k in s || {}) o[k] = d[k] && typeof d[k] === 'object' && !Array.isArray(d[k]) && s[k] && typeof s[k] === 'object' ? merge(d[k], s[k]) : s[k]; return o; };
+function writeSafe(file, text) { fs.mkdirSync(path.dirname(file), { recursive: true }); const t = `${file}.${process.pid}.tmp`; const h = fs.openSync(t, 'w'); try { fs.writeSync(h, text); fs.fsyncSync(h); } finally { fs.closeSync(h); } for (let i = 0; ; i++) { try { fs.renameSync(t, file); return; } catch (e) { if (i > 4) { try { fs.unlinkSync(t); } catch {} throw e; } Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 40); } } }
+class JsonFile {
+  constructor(file, def) { this.file = file; this.def = def; this.data = this.read(); }
+  read() { for (const f of [this.file, this.file + '.bak']) { try { return merge(this.def, JSON.parse(fs.readFileSync(f, 'utf8'))); } catch (e) { if (e.code !== 'ENOENT' && f === this.file) { try { fs.copyFileSync(f, this.file + '.broken'); } catch {} } } } return structuredClone(this.def); }
+  save() { clearTimeout(this.t); this.t = setTimeout(() => this.flush(), 400); }
+  flush() { clearTimeout(this.t); this.t = null; const s = JSON.stringify(this.data); try { if (fs.existsSync(this.file)) fs.copyFileSync(this.file, this.file + '.bak'); } catch {} writeSafe(this.file, s); }
+}
+function settingsFile(dir) { const f = new JsonFile(path.join(dir, 'settings.json'), DEFAULTS); if (!f.data.lan.key) { f.data.lan.key = crypto.randomBytes(9).toString('base64url'); f.save(); } return f; }
+module.exports = { DEFAULTS, merge, JsonFile, settingsFile, writeSafe };

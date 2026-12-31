@@ -1,0 +1,42 @@
+// 게임 위에 떠 있는 작은 창. 마우스는 게임으로 그대로 지나간다.
+import { MapView } from './view.js';
+import { baseLabels } from './labels.js';
+import { mapName } from './ko.js';
+import { S, D, on, act, start, now } from './store.js';
+import { Guide, pins, say, voiceLine } from './guide.js';
+import { h, fill, ic, dist, clock, ago, $ } from './util.js';
+import { readImage } from './ocr.js';
+
+let view, guide, loaded = null, shown = false, raf = 0, prev = 0, anim = 0, planT, spoken = '', noteT; const box = $('#box'); const G = {};
+window.app = { ready: false, S, get g() { return guide; }, get view() { return view; } };
+const want = () => S.raid?.map || S.pos?.map || S.map;
+async function open(k) {
+  if (!k || k === loaded) return; loaded = k; const m = await view.load(`/maps/${k}.tnm`); if (loaded !== k) return; guide.open(m, k); view.labels.set(baseLabels(m)); await view.built.ready; me(0); replan(); frame(); hud(); app.ready = true;
+}
+const replan = (ms = 0) => { clearTimeout(planT); planT = setTimeout(async () => { if (!guide.nav) return; await guide.plan(S, D); view.labels.set(pins(S, D, loaded, guide, {}), 'pins'); dirty(); }, ms); };
+function me(ms = 900) { const p = S.pos; if (!p || p.map !== loaded) { view.setPlayer(null); view.setTrail(null); return; } const first = !view.player; view.setPlayer(p, first ? 0 : ms); if (S.trail.length > 1) view.setTrail(S.trail.map((q) => [-q[0], q[1]])); anim = performance.now() + 3500; }
+// 화면 잡기: 작을 때는 나를 따라가고, 크게 볼 때는 맵 전체
+function frame() {
+  if (!view.map) return; const o = S.settings.overlay, big = S.overlay.big; document.body.classList.toggle('big', big); document.body.classList.toggle('editing', !!S.overlay.edit); box.style.opacity = big ? 1 : o.opacity; view.northUp = o.north; view.navDist = o.zoom;
+  if (big) { view.follow = false; if (view.map.indoor) view.setFloor(view.player?.level ?? null); view.fit(false); } else if (view.player) view.setFollow(true, 0); else view.fit(false); dirty();
+}
+function hud() {
+  const i = guide?.info, T = $('#top'), p = S.pos?.map === loaded ? S.pos : null, r = S.raid; T.className = i && S.settings.overlay.hud ? `on${i.exit ? ' exit' : ''}` : ''; if (i) fill(T, h('div.a', {}, h('span', { html: ic('up', 30, 2.8), style: { transform: `rotate(${i.rel ?? 0}deg)` } })), h('div.b', {}, h('div.m', {}, say(i) || dist(i.len)), h('div.n', {}, h('b', {}, i.name), ` ${[i.floor, i.dy ? `${i.dy > 0 ? '위' : '아래'} ${Math.abs(i.dy)} m` : null, dist(i.len)].filter(Boolean).join(' · ')}`)));
+  const key = S.game?.shotKey?.length ? S.game.shotKey.map((k) => ({ SysReq: 'PrtScn' })[k] || k).join(' 또는 ') : 'PrtScn'; const W = $('#wait'); W.className = !p && !S.overlay.big ? 'on' : ''; if (!p) fill(W, h('b', {}, mapName(loaded || '')), r && !r.t0 ? '곧 시작합니다' : `스크린샷 키(${key})를 누르면 내 위치가 뜹니다`); foot();
+}
+function foot() { const p = S.pos?.map === loaded ? S.pos : null, r = S.raid, M = D.maps[r?.map], left = r?.t0 && M?.dur && r.side !== 'scav' ? M.dur * 6e4 - (now() - r.t0) : null, a = p ? now() - p.t : 0; fill($('#foot'), p ? h(`span${a > 9e4 ? '.old' : ''}`, {}, `위치 ${ago(p.t, now())}`) : h('span', { style: { visibility: 'hidden' } }), r?.t0 ? h(`span${left != null && left < 6e5 ? '.low' : ''}`, {}, left != null ? `${clock(left)} 남음` : clock(now() - r.t0)) : null); }
+function note(t) { const n = $('#note'); n.className = `on ${t.kind || ''}`; n.textContent = t.text; clearTimeout(noteT); noteT = setTimeout(() => (n.className = ''), t.ms || 6000); }
+function talk() { const i = guide.info; if (!S.settings.voice || !i?.live) return; const t = voiceLine(i); if (t === spoken) return; spoken = t; speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.lang = 'ko-KR'; u.rate = 1.1; speechSynthesis.speak(u); }
+
+const dirty = () => { if (!raf) raf = requestAnimationFrame(draw); };
+function draw(t) { raf = 0; if (!view.map || (!shown && !G.test)) return; if (t - prev < 31) return dirty(); prev = t; if (view.render(t) || t < anim) dirty(); }
+const size = () => { view.resize(innerWidth, innerHeight, { low: 1, mid: Math.min(1.25, devicePixelRatio), high: Math.min(2, devicePixelRatio) }[S.settings.quality] || 1); frame(); dirty(); };
+function patch(p) {
+  if ('shown' in p) { shown = p.shown; dirty(); return; } const k = want(); if (k && k !== loaded) { open(k); return; } if ('pos' in p) { me(); if (p.pos) { if (!S.overlay.big) view.setFollow(true); setTimeout(talk, 500); } else frame(); hud(); }
+  if (p.quest || p.plan || p.D || p.raid !== undefined || 'pos' in p || p.settings) replan(p.pos ? 0 : 40); if (p.overlay || p.settings) { p.settings ? size() : frame(); hud(); } if ('raid' in p) hud(); if (p.toast) note(p.toast); if (p.skip) { const i = guide.info; if (i && !i.exit) act('visit', { id: i.id }); }
+}
+(async () => {
+  await start(); view = new MapView($('#c'), { labels: $('#l'), alpha: false, fog: [2.2, 5], power: 'low-power', maxTrees: 5000 }); guide = new Guide(view, act); guide.onInfo = () => { hud(); dirty(); }; view.onDirty = dirty; view.controls(); G.test = !!window.acts;
+  addEventListener('resize', size); on(patch); size(); setInterval(() => (shown || G.test) && foot(), 1000); window.navi.onOcr?.(readImage); $('#done').onclick = () => act('overlay', { cmd: 'done' }); const g = $('#grip'); let s = null; g.onpointerdown = (e) => { g.setPointerCapture(e.pointerId); s = [e.screenX, e.screenY]; act('overlay', { cmd: 'size', start: true }); }; g.onpointermove = (e) => { if (s) act('overlay', { cmd: 'size', dx: e.screenX - s[0], dy: e.screenY - s[1] }); }; g.onpointerup = () => (s = null);
+  addEventListener('keydown', (e) => { if (e.key === 'Escape') act('overlay', { cmd: 'done' }); }); const k = want(); if (k) await open(k); app.ready = true;
+})();
