@@ -23,7 +23,7 @@ const NONE = new Uint8Array(72);
 // 벽이 뻗은 쪽들. 1 m 칸마다 거기 있는 벽의 방위(2도 단위 1~90, 0 은 벽이 없음)를 적어 두고, 어느 자리에서 둘러볼 때 어느 쪽에 어떤 벽이 보이는지는 그때그때 셈해 둔다
 class Walls {
   // L: [x1, z1, x2, z2] 게임 좌표의 벽들
-  constructor(L, far = 70) {
+  constructor(L, far = 140) {
     let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (const s of L) { x0 = Math.min(x0, s[0], s[2]); x1 = Math.max(x1, s[0], s[2]); z0 = Math.min(z0, s[1], s[3]); z1 = Math.max(z1, s[1], s[3]); } this.x0 = x0 - 2; this.z0 = z0 - 2; this.w = Math.max(1, Math.ceil(x1 - x0 + 4)); this.h = Math.max(1, Math.ceil(z1 - z0 + 4)); this.g = new Uint8Array(this.w * this.h); this.far = far; this.C = new Map(); this.n = L.length;
     for (const s of L) { const dx = s[2] - s[0], dz = s[3] - s[1], l = Math.hypot(dx, dz); if (!(l > 0)) continue; const a = (((Math.atan2(dx, dz) / D2R) % 180) + 180) % 180, k = 1 + (Math.round(a / 2) % 90); for (let t = 0; t <= l; t += 0.4) this.g[Math.floor(s[1] + (dz * t) / l - this.z0) * this.w + Math.floor(s[0] + (dx * t) / l - this.x0)] = k; }
   }
@@ -98,7 +98,7 @@ class Tracker {
     const q = this.tune || TUNE, f = (s) => { const r = Math.log(v / (s * (know ? 1 : this.know.see))) / (know ? SEEN.sig : q.sig); return q.floor + Math.exp((-r * r) / 2); }, small = move < 0.6 ? 1 : move < 1.2 ? 0.5 : 0, L = !see && !know ? null : go == null ? [1, 0.12, 0.04, 0.02] : v > 0.9 ? [0.05, f(PACE[1]), f(PACE[2]), ahead ? f(PACE[3]) : 0.02] : v > 0 ? [0.5 + 0.4 * small, 0.6, 0.25, ahead ? 0.15 : 0.02] : [0.1 + 0.6 * small, 0.5, 0.9 - 0.5 * small, ahead ? 0.9 - 0.5 * small : 0.02];
     const R = q.pri, T = L && L[0] * R[0] + L[1] * R[1] + L[2] * R[2] + L[3] * R[3], top = L && Math.max(...L), W = L && L.map((x) => Math.pow(x, q.pow * dt)), swap = L && L.map((x) => 1 - Math.exp(-(q.swap + 5 * Math.max(0, 0.4 - x / top)) * dt)); let far = 0, fast = 0;
     for (let i = 0; i < n; i++) {
-      this.off[i] += gauss() * s1; if (rnd() < 0.015) this.off[i] += gauss() * 2; if (sure < 1 && rnd() > (lost ? 0.45 : sure)) this.off[i] += rnd() < 0.5 ? gauss() * 5 - dyaw : gauss() * 40;
+      this.off[i] += gauss() * s1; if (rnd() < 0.005) this.off[i] += gauss() * 2; if (sure < 1 && rnd() > (lost ? 0.65 : sure)) this.off[i] += rnd() < 0.5 ? gauss() * 5 - dyaw : gauss() * 40;
       if (L) { if (rnd() < swap[this.run[i]]) { let u = rnd() * T; this.run[i] = (u -= L[0] * R[0]) < 0 ? 0 : (u -= L[1] * R[1]) < 0 ? 1 : (u -= L[2] * R[2]) < 0 ? 2 : 3; } this.w[i] *= W[this.run[i]]; }
       const m = this.run[i]; this.st[i] = m === 3 ? this.st[i] - 4.2 * dt : Math.min(this.cap[i], this.st[i] + 2.8 * dt); if (m === 3 && this.st[i] <= 0) this.run[i] = 2; if (!m && !(know && v > 0.9)) continue;
       const u = rnd(), a0 = go == null ? 0 : u < 0.9 ? go : u < 0.97 ? go + (rnd() < 0.5 ? 45 : -45) : 0, side = go == null || Math.abs(go) < 50 ? 1 : Math.abs(go) > 130 ? 0.78 : 0.86, d = (know ? v * this.kv[i] * Math.exp(gauss() * SEEN.vary) : PACE[m] * (m === 3 ? this.ks[i] : this.kw[i] * side)) * dt; far += d; if (m === 3) fast += d; this.hop(i, (this.off[i] + this.turn * this.gain[i] + a0 + gauss() * 4) * D2R, d, dt);

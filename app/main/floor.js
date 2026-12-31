@@ -4,16 +4,26 @@
 const D = Math.PI / 180, BX = 8, NB = BX * 4, MAX = 720;
 
 class Floor {
-  constructor(w, h, fov) { this.w = w; this.h = h; this.f = h / 2 / Math.tan((fov / 2) * D); this.P = new Float32Array(MAX * 3); this.B = new Uint8Array(MAX); for (const k of ['ab', 'aa', 'bb', 'cn', 'c0']) this[k] = new Float64Array(NB); this.cand = new Int32Array(w * h); this.n = 0; }
+  constructor(w, h, fov) { this.w = w; this.h = h; this.f = h / 2 / Math.tan((fov / 2) * D); this.P = new Float32Array(MAX * 3); this.B = new Uint8Array(MAX); for (const k of ['ab', 'aa', 'bb', 'cn', 'c0']) this[k] = new Float64Array(NB); this.cand = new Int32Array(w * h); this.at = new Int32Array(MAX); this.n = 0; }
   // 잔무늬만 남긴다 (둘레 9×9 평균을 뺀다). I: 그림의 누적합
   high(b, I) {
     const { w, h } = this, O = new Float32Array(w * h), W = w + 1, R = 4;
     for (let y = 0; y < h; y++) { const y0 = Math.max(0, y - R) * W, y1 = Math.min(h, y + R + 1) * W, n = y1 / W - y0 / W; for (let x = 0; x < w; x++) { const x0 = Math.max(0, x - R), x1 = Math.min(w, x + R + 1); O[y * w + x] = b[y * w + x] - (I[y1 + x1] - I[y0 + x1] - I[y1 + x0] + I[y0 + x0]) / ((x1 - x0) * n); } } return O;
   }
+  // 옆으로 바뀌는 무늬만 남긴다. 문턱이나 턱처럼 옆으로 뻗은 줄은 어느 쪽으로 돌아도 겹쳐 보여 돈 각도를 잴 때 속인다
+  across(b) { const { w, h } = this, O = new Float32Array(w * h), R = 4; for (let y = 0; y < h; y++) { const q = y * w; let s = 0, n = 0; for (let x = 0; x < R; x++) { s += b[q + x]; n++; } for (let x = 0; x < w; x++) { if (x + R < w) { s += b[q + x + R]; n++; } if (x - R - 1 >= 0) { s -= b[q + x - R - 1]; n--; } O[q + x] = b[q + x] - s / n; } } return O; }
+  /* 걸으면 땅의 점들은 걷는 쪽에서 뻗어 나온 줄을 따라 밀린다. 그 줄을 따라 바뀌는 무늬만 남긴다. 차선이나 길 가장자리처럼 걷는 쪽으로 뻗은 선은 얼마를 걸어도 겹쳐 보여, 걸은 거리를 잴 때 속인다
+     b: 그림, a: 걷는 쪽, t: 고개 각도, I: 이 화소들만. 없으면 땅으로 보이는 곳 모두(m: 가리개) */
+  flow(b, a, t, I, m) {
+    const { w, h, f } = this, cx = w / 2 - 0.5, cy = h / 2 - 0.5, v = Math.cos(a) * t, X = Math.sin(a) * Math.cos(v), Y = Math.sin(v), Z = Math.cos(a) * Math.cos(v), O = new Float32Array(I ? this.n : w * h), g = (x, y) => { x = x < 0 ? 0 : x > w - 1.01 ? w - 1.01 : x; y = y < 0 ? 0 : y > h - 1.01 ? h - 1.01 : y; const i = x | 0, j = y | 0, p = j * w + i, u = x - i, q = y - j; return (b[p] * (1 - u) + b[p + 1] * u) * (1 - q) + (b[p + w] * (1 - u) + b[p + w + 1] * u) * q; };
+    const one = (p) => { const x = p % w, y = (p - x) / w; let dx = Z * (x - cx) - X * f, dy = Z * (y - cy) + Y * f; const l = 2 / (Math.hypot(dx, dy) + 1e-3); dx *= l; dy *= l; return b[p] - (g(x + dx, y + dy) + g(x - dx, y - dy) + g(x + 2 * dx, y + 2 * dy) + g(x - 2 * dx, y - 2 * dy)) / 4; };
+    if (I) for (let i = 0; i < this.n; i++) O[i] = one(I[i]); else for (let p = Math.max(0, Math.floor(cy + Math.tan(t + 0.02) * f)) * w; p < w * h; p++) if (m[p]) O[p] = one(p); return O;
+  }
+  put(V) { for (let i = 0; i < this.n; i++) this.P[i * 3 + 2] = V[i]; }
   // 고개 각도 th(라디안)일 때 땅으로 보일 화소들을 고루 고른다. m: 가리개
   pick(A, m, th) {
     const { w, h, f, P, B, c0, cand } = this, st = Math.sin(th), ct = Math.cos(th), cx = w / 2 - 0.5, cy = h / 2 - 0.5; let c = 0, n = 0; for (let y = 4; y < h - 3; y++) if (st - ((y - cy) / f) * ct < -0.13) for (let x = 4 + (y & 1); x < w - 4; x += 2) if (m[y * w + x]) cand[c++] = y * w + x; c0.fill(0);
-    for (let q = 0, s = Math.max(1, c / (MAX - 5)); q < c && n < MAX; q += s) { const k = cand[q | 0], x = k % w, y = (k - x) / w, i = n * 3, ny = (y - cy) / f, u = st - ny * ct, b = (u > -0.2 ? 0 : u > -0.3 ? 1 : u > -0.42 ? 2 : 3) * BX + Math.min(BX - 1, Math.floor((x / w) * BX)); P[i] = (x - cx) / f; P[i + 1] = ny; P[i + 2] = A[k]; B[n++] = b; c0[b]++; } return (this.n = n);
+    for (let q = 0, s = Math.max(1, c / (MAX - 5)); q < c && n < MAX; q += s) { const k = cand[q | 0], x = k % w, y = (k - x) / w, i = n * 3, ny = (y - cy) / f, u = st - ny * ct, b = (u > -0.2 ? 0 : u > -0.3 ? 1 : u > -0.42 ? 2 : 3) * BX + Math.min(BX - 1, Math.floor((x / w) * BX)); P[i] = (x - cx) / f; P[i + 1] = ny; P[i + 2] = A[k]; this.at[n] = k; B[n++] = b; c0[b]++; } return (this.n = n);
   }
   // 겹치는 정도(0~1). s 걸은 거리, a 걸은 쪽, yaw 돈 각, t1/t2 앞뒤의 고개 각도(땅에서 잰). 모두 라디안
   score(F, m, s, a, yaw, t1, t2) {
