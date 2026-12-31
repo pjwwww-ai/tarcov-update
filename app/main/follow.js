@@ -11,7 +11,7 @@ class Follow extends EventEmitter {
   // 걷기 격자. 맵 파일에서 머리와 그 칸들만 꺼낸다
   async grid(map) {
     if (this.grids.has(map)) return this.grids.get(map); const b = await gunzip(await fs.promises.readFile(this.file(map))), n = b.readUInt32LE(4), m = JSON.parse(b.toString('utf8', 8, 8 + n)), [o, len] = m.buf.nav;
-    const G = new Grid(m, new Uint8Array(b.subarray(8 + n + o, 8 + n + o + len))); G.indoor = !!m.indoor; G.walls = m.indoor ? null : Walls.of(m); G.floors = (m.floors || []).map((f) => [f.level, f.y]).sort((p, q) => p[1] - q[1]); this.grids.clear(); this.grids.set(map, G); return G;
+    const G = new Grid(m, new Uint8Array(b.subarray(8 + n + o, 8 + n + o + len))); G.indoor = !!m.indoor; G.walls = m.indoor ? Walls.grid(G) : Walls.of(m); G.floors = (m.floors || []).map((f) => [f.level, f.y]).sort((p, q) => p[1] - q[1]); this.grids.clear(); this.grids.set(map, G); return G;
   }
   // 판이 시작됨. spots: 출발했을 만한 자리들(모르면 비워 둔다), fresh: 막 시작했음(처음 보이는 화면을 알아보거나 기억한다)
   async begin(id, map, spots = [], fresh = false) {

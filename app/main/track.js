@@ -19,6 +19,7 @@ class Grid {
 const FREE = (c) => c > 0 && c < 20; // 걸을 수 있는 칸
 const SOFT = { 20: 0.985, 30: 0.98, 50: 0.95 }; // 바위, 물, 지뢰: 지도가 거칠어서 막지는 않고 덜 그럴듯하게만 본다
 
+const NONE = new Uint8Array(72);
 // 벽이 뻗은 쪽들. 1 m 칸마다 거기 있는 벽의 방위(2도 단위 1~90, 0 은 벽이 없음)를 적어 두고, 어느 자리에서 둘러볼 때 어느 쪽에 어떤 벽이 보이는지는 그때그때 셈해 둔다
 class Walls {
   // L: [x1, z1, x2, z2] 게임 좌표의 벽들
@@ -28,6 +29,11 @@ class Walls {
   }
   // 맵 파일의 머리에서: 건물 벽과 울타리. 1 m 가 안 되는 짧은 벽은 빼놓는다
   static of(m) { const L = [], line = (r, shut) => { for (let i = 0; i + 1 < r.length / 2 + (shut ? 1 : 0); i++) { const a = i * 2, b = ((i + 1) * 2) % r.length, s = [-r[a] / 10, r[a + 1] / 10, -r[b] / 10, r[b + 1] / 10]; if (Math.hypot(s[2] - s[0], s[3] - s[1]) > 1) L.push(s); } }; for (const b of m.buildings || []) for (const r of b.r) line(r, true); for (const f of m.fences || []) line(f, false); return L.length ? new Walls(L) : null; }
+  // 실내 맵: 걷기 격자에서 걸을 수 있는 칸과 없는 칸의 경계가 2 m 넘게 곧은 곳을 벽으로 본다. 층마다 따로 둔다
+  static grid(G) {
+    const { w, h, r } = G, min = Math.round(2 / r), Q = G.levels.map((_, l) => { const L = [], free = (i, j) => i >= 0 && j >= 0 && i < w && j < h && FREE(G.g[l * w * h + j * w + i]), X = (i) => -(G.x0 + i * r), Z = (j) => G.z0 + j * r; const scan = (A, B, cell, put) => { for (let a = 0; a < A - 1; a++) for (let b = 0, s = 0, from = 0; b <= B; b++) { const p = b < B && cell(a, b), q = b < B && cell(a + 1, b), e = p === q ? 0 : p ? 1 : 2; if (e === s) continue; if (s && b - from >= min) L.push(put(a + 1, from, b)); s = e; from = b; } }; scan(h, w, (a, b) => free(b, a), (a, p, q) => [X(p), Z(a), X(q), Z(a)]); scan(w, h, (a, b) => free(a, b), (a, p, q) => [X(a), Z(p), X(a), Z(q)]); return L.length ? new Walls(L, 40) : null; });
+    return Q.some(Boolean) ? { view: (x, z, l) => Q[l]?.view(x, z) || NONE } : null;
+  }
   // (x, z) 에서 5도마다 처음 만나는 벽의 방위
   view(x, z) {
     const a = Math.round(x / 2), b = Math.round(z / 2), k = a * 65536 + b; let T = this.C.get(k); if (T) return T; if (this.C.size > 6000) this.C.clear(); T = new Uint8Array(72); const { g, w, h } = this, X = a * 2 - this.x0, Z = b * 2 - this.z0;
@@ -70,7 +76,7 @@ class Tracker {
      방향만 고른다: 가까이(8 m) 모인 입자들끼리만 견줘, 벽이 더 많은 먼 자리로 끌려가지 않게 한다. 거의 그대로인 화면은 같은 증거이므로 조금만 친다 */
   walls(W, M, fov) {
     if (!this.on || !M) return; const { n } = this, C = 12, B = 60, o = C * B, bg = 5 / 180, dA = fov / C; let all = 0; for (let c = 0; c < C; c++) all += W[o + c]; const N = all + 1200, R = new Float64Array(n), G = new Map(), K = new Int32Array(n); let top = 0;
-    for (let i = 0; i < n; i++) { const yaw = this.off[i] + this.turn * this.gain[i], T = M.view(this.x[i], this.z[i]); let q = 0; for (let c = 0; c < C; c++) { const w = W[o + c]; if (!w) continue; let s = Math.round((yaw + (c + 0.5) * dA - fov / 2) / 5) % 72; if (s < 0) s += 72; const k = T[s]; if (!k) continue; let p = (((k - 1) * 2 - yaw) % 180) / 180; if (p < 0) p += 1; const f = p * B - 0.5, b = Math.floor(f), t = f - b; q += W[c * B + ((b + B) % B)] * (1 - t) + W[c * B + ((b + 1) % B)] * t - bg * w; } R[i] = q / N; if (R[i] > top) top = R[i]; }
+    for (let i = 0; i < n; i++) { const yaw = this.off[i] + this.turn * this.gain[i], T = M.view(this.x[i], this.z[i], this.lv[i]); let q = 0; for (let c = 0; c < C; c++) { const w = W[o + c]; if (!w) continue; let s = Math.round((yaw + (c + 0.5) * dA - fov / 2) / 5) % 72; if (s < 0) s += 72; const k = T[s]; if (!k) continue; let p = (((k - 1) * 2 - yaw) % 180) / 180; if (p < 0) p += 1; const f = p * B - 0.5, b = Math.floor(f), t = f - b; q += W[c * B + ((b + B) % B)] * (1 - t) + W[c * B + ((b + 1) % B)] * t - bg * w; } R[i] = q / N; if (R[i] > top) top = R[i]; }
     this.fit = top; if (top < SEEN.low) return; const now = [this.turn, this.sinceFix], was = this.at || [1e9, 0], k = SEEN.pull * Math.min(1, 0.1 + Math.abs(now[0] - was[0]) / 4 + Math.abs(now[1] - was[1]) / 0.6) * Math.min(1, all / 4800); this.at = now;
     for (let i = 0; i < n; i++) { K[i] = Math.floor(this.x[i] / 8) * 65536 + Math.floor(this.z[i] / 8); const q = G.get(K[i]); if (!q) G.set(K[i], [this.w[i], R[i], 0]); else { q[0] += this.w[i]; if (R[i] > q[1]) q[1] = R[i]; } } for (let i = 0; i < n; i++) { const q = G.get(K[i]); q[2] += this.w[i] *= Math.exp(k * (R[i] - q[1])); } let sq = 0; for (let i = 0; i < n; i++) { const q = G.get(K[i]); this.w[i] = q[2] > 0 ? (this.w[i] / q[2]) * q[0] : 0; sq += this.w[i] * this.w[i]; } if (sq * n > 2) this.draw();
   }
