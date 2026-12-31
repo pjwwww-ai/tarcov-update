@@ -1,6 +1,6 @@
 'use strict';
 // 프로그램의 중심. 게임 기록과 스크린샷 이름을 읽어 상태를 만들고, 큰 창·게임 위 작은 창·휴대폰 화면에 나눠 준다.
-const { app, BrowserWindow, ipcMain, protocol, screen, globalShortcut, Tray, Menu, nativeImage, shell, dialog, clipboard, desktopCapturer, net, powerMonitor, session } = require('electron');
+const { app, BrowserWindow, ipcMain, protocol, screen, globalShortcut, Tray, Menu, nativeImage, shell, dialog, clipboard, utilityProcess, net, powerMonitor, session } = require('electron');
 const path = require('path'); const fs = require('fs'); const os = require('os');
 const ROOT = path.join(__dirname, '..'), BOOT = global.naviBoot || {}, ENV = process.env, VERSION = require('../package.json').version;
 const HOME = ENV.NAVI_HOME || path.join(ENV.LOCALAPPDATA || app.getPath('appData'), 'TarkovNavi'), DATA = path.join(HOME, 'data');
@@ -10,12 +10,12 @@ process.on('uncaughtException', (e) => note('오류', e)); process.on('unhandled
 if (!app.requestSingleInstanceLock()) { app.exit(0); return; }
 
 const { settingsFile, merge, JsonFile } = require('./settings'); const { findLogs, shotDirs } = require('./paths'); const { LogWatcher, history, sessions } = require('./logwatch'); const { RaidTracker, record, readResult, stats } = require('./raids');
-const { ShotWatcher } = require('./shots'); const { Updater } = require('./updater'); const { Data } = require('./data'); const { startSide, sideName } = require('./exits'); const { ListReader } = require('./exitlist'); const { Follow } = require('./follow'); const { Friends, COLORS, newCode, okCode } = require('./friends'); const SPAWN = require('./spawns.json'); const { Lan } = require('./lan'); const front = require('./front'); const { mapName, mapKey } = require('./maps'); const { makeWindows } = require('./windows');
+const { ShotWatcher } = require('./shots'); const { Updater } = require('./updater'); const { Data } = require('./data'); const { startSide, sideName } = require('./exits'); const { ListReader } = require('./exitlist'); const { Follow } = require('./follow'); const { Friends, COLORS, newCode, okCode } = require('./friends'); const SPAWN = require('./spawns.json'); const { Sight } = require('./sight'); const { Lan } = require('./lan'); const front = require('./front'); const { mapName, mapKey } = require('./maps'); const { makeWindows } = require('./windows');
 
 const cfg = settingsFile(DATA), quests = new JsonFile(path.join(DATA, 'quests.json'), { modes: {}, scanned: 0 }), book = new JsonFile(path.join(DATA, 'raids.json'), { list: [], scanned: 0 });
 const qs = (m = S.mode) => (quests.data.modes[m] ||= { status: {}, objs: {}, picks: [] });
 
-const S = { ver: VERSION, now: Date.now(), settings: cfg.data, mode: 'regular', game: { logs: null, shots: null, session: null, live: false, fs: null, shotKey: null }, map: null, pos: null, est: null, trail: [], raid: null, plan: { visited: [], shut: [], extra: [], end: 'auto' }, quest: null, raids: null, update: { step: 'idle' }, keys: {}, lan: { on: false, clients: 0 }, overlay: { big: false, edit: false }, peek: { on: false }, friends: { step: 'none', list: [], colors: COLORS }, screens: { n: 1, apart: false }, toast: null, data: { at: 0, busy: false }, scan: null };
+const S = { ver: VERSION, now: Date.now(), settings: cfg.data, mode: 'regular', game: { logs: null, shots: null, session: null, live: false, fs: null, shotKey: null }, map: null, pos: null, est: null, trail: [], raid: null, plan: { visited: [], shut: [], extra: [], end: 'auto' }, quest: null, raids: null, update: { step: 'idle' }, keys: {}, lan: { on: false, clients: 0 }, overlay: { big: false, edit: false }, peek: { on: false }, friends: { step: 'none', list: [], colors: COLORS }, screens: { n: 1, apart: false }, blind: null, toast: null, data: { at: 0, busy: false }, scan: null };
 S.quest = qs(); S.raids = book.data.list;
 let win = null; const lan = new Lan({ serve, state: () => pub(S), act: (t, d) => (['map', 'pick', 'visit', 'end', 'shut', 'obj', 'target', 'skip'].includes(t) ? act(t, d) : null) });
 const pub = (s) => { const o = { ...s }; if (o.settings) o.settings = { ...o.settings, lan: { ...o.settings.lan, key: undefined }, friend: undefined }; return o; }; // 휴대폰에는 열쇠와 친구 코드를 보내지 않는다
@@ -46,7 +46,7 @@ const raidView = (c) => (c && !c.done ? { from, fromKo: sideName(c.map, from), i
 tracker.on('mode', (m) => setMode(m)); tracker.on('hint', (k) => { if (!quiet) goMap(k); });
 let last = null; // 마지막으로 찍은 위치. 게임 기록보다 사진이 먼저 보일 때가 있어, 방금 찍은 것이면 새 판의 위치로 쓴다
 tracker.on('raid', (c) => { list.stop(); chase.stop(); team(); from = null; goMap(c.map); set({ raid: raidView(c), pos: null, est: null, trail: [], plan: { ...S.plan, visited: [], shut: [] } }); if (last && Date.now() - last.t < 1e4) position(last); });
-tracker.on('change', (c) => { set({ raid: raidView(c) }); if (!quiet && c.state === 'countdown') sendLook(true); });
+tracker.on('change', (c) => { set({ raid: raidView(c) }); if (!quiet && c.state === 'countdown' && cfg.data.exits) win.overlay.webContents.send('list', null); }); // 시작 셈을 하는 동안 글자 읽기를 미리 불러 둔다
 tracker.on('start', (c) => { set({ raid: raidView(c) }); if (!quiet) { keep(c); peek(180e3); chaseOn(c, true); } });
 tracker.on('pos', (p) => position({ ...p, yaw: null, src: 'log' }));
 tracker.on('end', (c) => { list.stop(); chase.stop(); team(); set({ raid: raidView(c) }); keep(c); }); tracker.on('result', (c) => { keep(c); if (!quiet) toast(`${mapName(c.map)} · ${RES[c.result]}${c.by === 'ocr' ? ' (화면 글자로 확인)' : ''}`, ['survived', 'transit', 'run'].includes(c.result) ? 'good' : 'bad', 9000, { raid: c.id }); stopEyes(); });
@@ -70,61 +70,44 @@ function friendAct(d) {
   else if (d.cmd === 'new') saveCfg({ friend: { on: true, code: newCode(), id, color, ...nm } }); else if (d.cmd === 'leave') saveCfg({ friend: { on: false, code: '' } }); else if (d.cmd === 'set') saveCfg({ friend: { ...('name' in d ? { name: clean(d.name) } : {}), ...(COLORS.includes(d.color) ? { color: d.color } : {}), ...('show' in d ? { show: !!d.show } : {}) } });
   friends.set(cfg.data.friend); return true;
 }
-// 위치 따라가기: 보이지 않는 창이 게임 화면을 작게 1초에 20번 보고 숫자만 보내온다. 그것으로 스크린샷 사이의 자리를 짐작한다.
+// 화면 보기: 보조 프로세스(eyes.js)가 게임이 맨 앞에 있고 볼 것이 있을 때만 게임 화면을 본다.
+const sight = new Sight(() => utilityProcess.fork(path.join(__dirname, 'eyes.js'), [front.file || ''], { serviceName: '타르코프 내비 눈', stdio: 'ignore' })); let sawAs = '';
+sight.on('ready', ({ ready: r }) => { const t = JSON.stringify(r); if (t !== sawAs) note('화면 보기', (sawAs = t)); if (S.blind) set({ blind: null }); }); sight.on('fell', (code) => note('화면 보기가 꺼짐', String(code))); sight.on('fail', ({ fail, n }) => { note('화면 보기', fail, `${n}번째`); if (n >= 10 && !S.blind) set({ blind: fail }); });
+
+// 위치 따라가기: 화면을 작게 1초에 20번 본 숫자로 스크린샷 사이의 자리를 짐작한다.
 let seg = 0; const chase = new Follow({ file: (k) => path.join(ROOT, 'maps', `${k}.tnm`), dir: path.join(DATA, 'follow'), know: cfg.data.follow.know });
 function chaseOn(c, fresh) { if (!cfg.data.follow.on || !c || c.done || c.over || !c.t0) return; const L = fresh ? SPAWN[c.map]?.[c.side === 'scav' ? 'scav' : 'pmc'] || [] : []; seg = 0; chase.begin(c.id, c.map, L.map(([x, , z, yaw, level]) => ({ x, z, yaw, level }))).then(() => { const p = S.pos; if (p && p.src !== 'demo' && Date.now() - p.t < 3e4) chase.fix(p); }); }
-chase.on('know', (k) => saveCfg({ follow: { know: k } })); chase.on('anchor', () => win.overlay.webContents.send('watch', { anchor: true })); chase.on('fixed', (r) => { if (r.off != null) note('따라가기', `${Math.round(r.far)} m 를 가는 동안 ${Math.round(r.off)} m 어긋남`); });
+chase.on('know', (k) => saveCfg({ follow: { know: k } })); chase.on('anchor', () => sight.tell({ anchor: true })); chase.on('fixed', (r) => { if (r.off != null) note('따라가기', `${Math.round(r.far)} m 를 가는 동안 ${Math.round(r.off)} m 어긋남`); });
 chase.on('est', (e) => { if (!e) { seg = 0; if (S.est) set({ est: null }); return; } const p = { est: e }; if (e.good && e.d > 1.5) friends.here({ x: e.x, z: e.z, y: e.d < 25 ? e.y : null, yaw: e.yaw, r: e.r, level: e.level, t: e.t, est: true }); if (e.good && e.d > 3) { const T = S.trail, l = T.at(-1); if (!l || Math.hypot(l[0] - e.x, l[1] - e.z) > 5) { T.push([e.x, e.z, 0]); seg++; while (T.length > 600) T.shift(); seg = Math.min(seg, T.length); p.trail = T; } } set(p); });
-chase.on('watch', () => { eyeFails = 0; sendWatch(); }); let watchN = 0, watching = null, eyeFails = 0;
-chase.on('filmed', () => { saveCfg({ follow: { film: false } }); note('시험 영상을 남김'); });
-ipcMain.on('saw', (_, r) => { if (r?.film) { if (!chase.film(r)) win.overlay.webContents.send('watch', { film: false }); return; } if (r?.error || r?.end) { note('따라가기', r.error || '화면 받기가 끊김'); watching = null; if (chase.cur && ++eyeFails < 6) setTimeout(sendWatch, 3000 * eyeFails); return; } if (r?.cost) { S.cost = r.cost; if (ENV.NAVI_DEBUG) note('따라가기에 쓴 CPU', r.cost.join('% · 1초에 '), '장'); } if (watching) watching.at = Date.now(); chase.see(r); });
-async function sendWatch() {
-  const to = win.overlay.webContents, n = ++watchN; if (!chase.cur || !cfg.data.follow.on) { watching = null; return to.send('watch', null); }
-  try {
-    const r = await screenOf(); if (!r || n !== watchN) return; const { s, b, g, d } = r, k = 180 / g.h, w = Math.round((b.width * k) / 2) * 2, h = Math.round((b.height * k) / 2) * 2, x = Math.max(0, Math.round((g.x - b.x) * k)), y = Math.max(0, Math.round((g.y - b.y) * k)); const mask = [[0.42, 0.5, 1, 1]]; // 총이 가리는 자리
-    if (cfg.data.overlay.on) { const o = win.overlay.getBounds(), a = d.bounds; mask.push([(o.x - a.x) / a.width, (o.y - a.y) / a.height, (o.x + o.width - a.x) / a.width, (o.y + o.height - a.y) / a.height]); }
-    watching = { id: d.id, on: watchOk(), at: Date.now() }; to.send('watch', { id: s.id, w, h, x, y, vw: Math.min(w - x, Math.floor((g.w * k) / 4) * 4) & ~3, vh: Math.min(h - y, 180) & ~3, fov: S.game.fov || 60, mask, on: watching.on, film: !!cfg.data.follow.film });
-  } catch (e) { note('따라가기', e); }
-}
-const watchOk = () => !front.ready || isGame(front.current()); // 게임이 맨 앞에 있을 때만 본다
-// 게임이 있는 모니터와 그 안의 게임 자리
-async function screenOf() {
-  const d = gameDisplay(), src = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } }), s = src.find((q) => q.display_id === String(d.id)) || src[0]; if (!s) return null;
-  const b = screen.dipToScreenRect ? screen.dipToScreenRect(null, d.bounds) : { x: d.bounds.x * d.scaleFactor, y: d.bounds.y * d.scaleFactor, width: Math.round(d.bounds.width * d.scaleFactor), height: Math.round(d.bounds.height * d.scaleFactor) }; let g = lastGame?.rect; if (!g || g.w < 640 || g.x < b.x - 20 || g.y < b.y - 20 || g.x + g.w > b.x + b.width + 20) g = { x: b.x, y: b.y, w: b.width, h: b.height }; return { s, b, g, d };
+let cost = null; chase.on('watch', () => { sight.falls = 0; watch(); }); sight.on('saw', ({ saw: r }) => { if (r.cost) { cost = r.cost; if (ENV.NAVI_DEBUG) note('화면 보기에 쓴 CPU', r.cost.join('% · 1초에 '), '장'); } chase.see(r); });
+sight.on('film', (m) => win.overlay.webContents.send('film', m)); ipcMain.on('filmed', (_, r) => chase.film(r)); chase.on('filmed', () => { saveCfg({ follow: { film: false } }); win.overlay.webContents.send('film', null); watch(); note('시험 영상을 남김'); });
+function watch() {
+  if (!chase.cur || !cfg.data.follow.on) return sight.set({ watch: null }); const mask = [[0.42, 0.5, 1, 1]]; // 총이 가리는 자리
+  if (cfg.data.overlay.on) { const o = win.overlay.getBounds(), a = gameDisplay().bounds; mask.push([(o.x - a.x) / a.width, (o.y - a.y) / a.height, (o.x + o.width - a.x) / a.width, (o.y + o.height - a.y) / a.height]); } sight.set({ watch: { fov: S.game.fov || 60, mask, film: !!cfg.data.follow.film } });
 }
 
 // 탈출구 목록 읽기: 레이드가 시작되고 몇 분 동안만 화면 오른쪽 위를 1초에 한 번 본다. 읽고 나면 그만둔다.
 const list = new ListReader(); const mine = (map, side) => (data.load(S.mode).maps[map]?.ex || []).filter((e) => e.f === 'shared' || e.f === (side === 'scav' ? 'scav' : 'pmc'));
 function peek(ms) { const c = tracker.cur; if (!cfg.data.exits || !c || c.done || c.over || !c.t0) return false; return list.start(c.id, mine(c.map, c.side), ms); }
-list.on('look', (J) => { const on = !!J; if (on !== S.peek.on || on) { set({ peek: on ? { on, until: J.until } : { on } }); win.layout(gameDisplay()); } sendLook(false); });
+list.on('look', (J) => { const on = !!J; if (on !== S.peek.on || on) { set({ peek: on ? { on, until: J.until } : { on } }); win.layout(gameDisplay()); } sight.set({ list: J && cfg.data.exits ? { x: 0.55, y: 0, w: 0.45, h: 0.45 } : null }); });
 list.on('open', (o) => { const c = tracker.cur; if (!c) return; const first = !c.open; c.open = o; set({ raid: { ...S.raid, open: o } }); note('탈출구 목록', `${o.ids.length}/${o.rows}`, o.sure ? '다 읽음' : ''); if (o.sure || (first && o.ids.length >= o.rows)) toast(S.pos ? `이번 판 탈출구 ${o.ids.length}곳을 읽었습니다. 가장 가까운 곳으로 안내합니다.` : `이번 판 탈출구 ${o.ids.length}곳을 읽었습니다.`, 'good', 5000); });
-ipcMain.on('seen', (_, r) => { if (r?.error) { note('화면 보기', r.error); return; } const R = list.seen(r); if (R && ENV.NAVI_DEBUG) note('목록 글자', JSON.stringify({ ...r, ...R }).slice(0, 600)); });
-let lookN = 0; async function sendLook(wait) { // wait: 시작 셈을 하는 동안 화면과 글자 읽기를 미리 준비만 한다
-  const J = list.job, n = ++lookN, to = win.overlay.webContents; if (!cfg.data.exits || (!J && !wait)) return to.send('look', null);
-  try {
-    const r = await screenOf(); if (!r || n !== lookN) return; const { s, b, g } = r;
-    const x = Math.max(0, Math.round(g.x - b.x + g.w * 0.55)), y = Math.max(0, g.y - b.y); to.send('look', { id: s.id, w: b.width, h: b.height, wait: !!wait && !J, korean: !!J?.L.some((e) => /^[^a-z]*$/i.test(e.name)), crop: { x, y, w: Math.min(b.width - x, Math.round(g.w * 0.45)), h: Math.min(b.height - y, Math.round(g.h * 0.45)) } });
-  } catch (e) { note('화면 보기', e); }
-}
+sight.on('list', ({ list: o }) => win.overlay.webContents.send('list', { ...o, both: o.sure || !!list.job?.L.some((e) => /^[^a-z]*$/i.test(e.name)) })); // 한글 이름이 있는 맵은 한국어로도 읽는다
+ipcMain.on('seen', (_, r) => { sight.tell({ next: true }); if (r?.error) { note('화면 보기', r.error); return; } const R = list.seen(r); if (R && ENV.NAVI_DEBUG) note('목록 글자', JSON.stringify({ ...r, ...R }).slice(0, 600)); });
 
 // 결과 화면의 글자 읽기: 레이드가 끝난 직후 몇 초 동안, 게임이 맨 앞에 있을 때만 화면을 찍어 글자를 본다. 사진은 저장하지 않는다.
 let look = null, ocrN = 0; const ocrWait = new Map(); ipcMain.on('ocr', (_, id, t) => { ocrWait.get(id)?.(t); ocrWait.delete(id); });
-const ocr = (png) => new Promise((ok) => { const id = ++ocrN; ocrWait.set(id, ok); win.overlay.webContents.send('ocr', id, png); setTimeout(() => { if (ocrWait.delete(id)) ok(null); }, 20000); });
-function stopEyes() { if (look) { look.off = true; look.timers.forEach(clearTimeout); look = null; } }
+const ocr = (o) => new Promise((ok) => { const id = ++ocrN; ocrWait.set(id, ok); win.overlay.webContents.send('ocr', id, o); setTimeout(() => { if (ocrWait.delete(id)) ok(null); }, 20000); });
+function stopEyes() { if (look) { look.off = true; look.timers.forEach(clearTimeout); look = null; } sight.set({ page: null }); }
 function eyes(c, why) {
-  if (!cfg.data.ocr || (look && (look.why === 'profile' || why === 'left'))) return; stopEyes(); const L = (look = { why, off: false, timers: [], busy: false, votes: {} });
-  for (const ms of why === 'profile' ? [500, 1200, 2000, 3000, 4200, 5600, 7500, 10000, 13000, 17000, 22000] : [20000, 24000, 28000, 34000, 42000]) L.timers.push(setTimeout(async () => {
+  if (!cfg.data.ocr || (look && (look.why === 'profile' || why === 'left'))) return; stopEyes(); const L = (look = { why, off: false, timers: [], busy: false, votes: {} }), at = why === 'profile' ? [500, 1200, 2000, 3000, 4200, 5600, 7500, 10000, 13000, 17000, 22000] : [20000, 24000, 28000, 34000, 42000];
+  L.timers.push(setTimeout(() => !L.off && sight.set({ page: { x: 0.12, y: 0, w: 0.76, h: 0.5 } }), at[0] - 500), setTimeout(() => !L.off && stopEyes(), at.at(-1) + 9000)); for (const ms of at) L.timers.push(setTimeout(async () => {
     if (L.off || L.busy) return; L.busy = true; try {
       if (front.ready && !isGame(front.current())) return; const t = await readScreen(); if (L.off || !t) return; const r = readResult(t); note('결과 화면', r ? `${r.result} ${r.word}` : '-', String(t).replace(/\s+/g, ' ').slice(0, 160)); if (!r) return;
       L.votes[r.result] = (L.votes[r.result] || 0) + (r.exact && r.word.length > 3 ? 2 : 1); if (L.votes[r.result] >= 2) tracker.setResult(c, r.result, 'ocr');
     } catch (e) { note('글자 읽기', e); } finally { L.busy = false; }
   }, ms));
 }
-async function readScreen() {
-  const d = gameDisplay(), W = Math.round(d.size.width * d.scaleFactor), H = Math.round(d.size.height * d.scaleFactor); const src = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: W, height: H } });
-  const s = src.find((q) => q.display_id === String(d.id)) || src[0]; if (!s || s.thumbnail.isEmpty()) return null; const z = s.thumbnail.getSize(); let im = s.thumbnail.crop({ x: Math.round(z.width * 0.12), y: 0, width: Math.round(z.width * 0.76), height: Math.round(z.height * 0.5) });
-  const w = im.getSize().width; if (w > 1500) im = im.resize({ width: 1500, quality: 'good' }); const t = await ocr(im.toPNG()); return t?.text ?? (t?.error ? (note('글자 읽기', t.error), null) : null);
-}
+const readScreen = async () => { const p = await sight.ask(), t = p && (await ocr({ w: p.w, h: p.h, data: p.data })); return t?.text ?? (t?.error ? (note('글자 읽기', t.error), null) : null); };
 
 // ── 게임이 앞에 있는지 ───────────────────────────────
 const isGame = (f) => !!f && /^escape\s?from\s?tarkov( \(live\))?$/i.test(f.title.trim()); let lastGame = null;
@@ -135,7 +118,7 @@ function tick() {
   if (g) gameAt = Date.now(); friends.wake(!!S.raid || Date.now() - gameAt < 6e5 || (win.main.isVisible() && !win.main.isMinimized())); // 게임을 하거나 이 창을 보고 있을 때만 이어 둔다
   holdKeys(!front.ready || !!g || !!BrowserWindow.getFocusedWindow());
   win.showOverlay(show, gameDisplay()); const n = screen.getAllDisplays().length, apart = n > 1 && win.main.isVisible() && screen.getDisplayMatching(win.main.getBounds()).id !== gameDisplay().id; if (n !== S.screens.n || apart !== S.screens.apart) set({ screens: { n, apart } }); if (S.game.front !== g) set({ game: { ...S.game, front: g } });
-  if (watching) { const on = g !== false; if (gameDisplay().id !== watching.id || (on && watching.on && Date.now() - watching.at > 15e3)) sendWatch(); else if (on !== watching.on) { watching.on = on; watching.at = Date.now(); win.overlay.webContents.send('watch', { on }); } }
+  const q = lastGame?.rect; sight.set({ on: !front.ready || !!g, game: q && q.w >= 640 ? { x: q.x, y: q.y, w: q.w, h: q.h } : null });
 }
 
 // ── 단축키 ─────────────────────────────────────────
@@ -154,7 +137,7 @@ function holdKeys(on) { if (on === bound) return; if (on) bindKeys(); else { glo
 async function act(type, d = {}) {
   switch (type) {
     case 'ready': BOOT.confirm?.(); return true;
-    case 'settings': { const k = d.keys; saveCfg(d); if (k) bindKeys(); if (d.overlay) { win.layout(gameDisplay()); tick(); } if (d.exits === false) list.stop(); if (d.follow && 'on' in d.follow) d.follow.on ? chaseOn(tracker.cur, false) : chase.stop(); if (d.follow && 'film' in d.follow) win.overlay.webContents.send('watch', { film: !!d.follow.film }); if ('logs' in d || 'shots' in d) await locate(); if ('autostart' in d) autostart(); return cfg.data; }
+    case 'settings': { const k = d.keys; saveCfg(d); if (k) bindKeys(); if (d.overlay) { win.layout(gameDisplay()); tick(); watch(); } if (d.exits === false) list.stop(); if (d.follow && 'on' in d.follow) d.follow.on ? chaseOn(tracker.cur, false) : chase.stop(); if (d.follow && 'film' in d.follow) { if (!d.follow.film) win.overlay.webContents.send('film', null); watch(); } if ('logs' in d || 'shots' in d) await locate(); if ('autostart' in d) autostart(); return cfg.data; }
     case 'friend': return friendAct(d);
     case 'map': goMap(d.key); if (d.key) set({ map: d.key }); return true;
     case 'pick': { const q = qs(), i = q.picks.indexOf(d.quest); if (d.only) q.picks = [d.quest]; else if (d.on === false || (d.on == null && i >= 0)) q.picks = q.picks.filter((x) => x !== d.quest); else if (i < 0) q.picks.push(d.quest); if (d.clear) q.picks = []; quests.save(); set({ quest: q, plan: { ...S.plan, visited: S.raid ? S.plan.visited : [] } }); return true; }
@@ -177,7 +160,7 @@ async function act(type, d = {}) {
     case 'open': { const p = { shots: S.game.shots, logs: S.game.logs, data: DATA }[d.what]; if (p) shell.openPath(p); return !!p; }
     case 'link': { const u = String(d.url || ''); if (/^https:\/\/(github\.com|tarkov\.dev|reemr\.se|(www\.)?re3mr\.com|escapefromtarkov\.fandom\.com|creativecommons\.org)\//.test(u)) shell.openExternal(u); return true; }
     case 'demo': position({ ...d, src: 'demo' }); return true;
-    case 'info': return { data: DATA, front: front.ready, frontError: front.error || null, runtime: BOOT.runtime || 0, electron: process.versions.electron, gpu: app.getGPUFeatureStatus(), shotDirs: dirs(), eye: S.cost || null, usage: app.getAppMetrics().map((m) => `${m.type} ${m.cpu.percentCPUUsage.toFixed(1)}% ${Math.round(m.memory.workingSetSize / 1024)}MB`) };
+    case 'info': return { data: DATA, front: front.ready, frontError: front.error || null, runtime: BOOT.runtime || 0, electron: process.versions.electron, gpu: app.getGPUFeatureStatus(), shotDirs: dirs(), eye: cost, usage: app.getAppMetrics().map((m) => `${m.type} ${m.cpu.percentCPUUsage.toFixed(1)}% ${Math.round(m.memory.workingSetSize / 1024)}MB`) };
   } return null;
 }
 
@@ -217,7 +200,7 @@ updater.on('state', (s) => { const { feed, ...x } = s; set({ update: x }); if (s
 async function phone(on) { if (on) { try { const r = await lan.start(cfg.data.lan.port, cfg.data.lan.key); set({ lan: { on: true, urls: r.urls, clients: 0 } }); } catch (e) { set({ lan: { on: false, error: String(e.message || e) } }); } } else { await lan.stop(); set({ lan: { on: false } }); } saveCfg({ lan: { on: !!on } }); }
 lan.on('clients', (n) => set({ lan: { ...S.lan, clients: n } }));
 const autostart = () => { if (process.platform === 'win32' && app.isPackaged) app.setLoginItemSettings({ openAtLogin: cfg.data.autostart, args: ['--hidden'] }); };
-let quitting = false; function quit(again) { quitting = true; chase.stop(); friends.stop(); cfg.flush(); quests.flush(); book.flush(); if (again) app.relaunch({ args: process.argv.slice(1).filter((a) => a !== '--hidden') }); app.exit(0); }
+let quitting = false; function quit(again) { quitting = true; chase.stop(); sight.close(); friends.stop(); cfg.flush(); quests.flush(); book.flush(); if (again) app.relaunch({ args: process.argv.slice(1).filter((a) => a !== '--hidden') }); app.exit(0); }
 const calm = () => { try { for (const m of app.getAppMetrics()) os.setPriority(m.pid, os.constants.priority.PRIORITY_BELOW_NORMAL); } catch {} }; // 게임에 양보한다
 
 app.on('second-instance', () => win?.open()); app.on('window-all-closed', () => {}); app.on('before-quit', () => { if (!quitting) quit(); });
@@ -227,7 +210,7 @@ app.whenReady().then(async () => {
   front.load([path.join(process.resourcesPath || '', 'native'), ENV.NAVI_NATIVE || ''].filter(Boolean));
   ipcMain.handle('get', () => S); ipcMain.handle('act', (_, t, d) => act(t, d));
   win = makeWindows({ ROOT, cfg, S, saveCfg, note, onClose: () => { if (!cfg.data.tray) quit(); else if (!cfg.data.trayTold) { saveCfg({ trayTold: true }); win.tray?.displayBalloon?.({ title: '타르코프 내비', content: '창을 닫아도 계속 켜져 있습니다. 끄려면 오른쪽 아래 아이콘을 눌러 주세요.' }); } }, quit: () => quit(), toggle: () => DO.overlay(), hidden: process.argv.includes('--hidden') });
-  S.data = { at: data.load(S.mode).at, mode: S.mode, busy: false, v: 1 }; bindKeys(); friends.set(cfg.data.friend); let metT; screen.on('display-metrics-changed', () => { win.layout(gameDisplay()); clearTimeout(metT); metT = setTimeout(() => watching && sendWatch(), 1500); });
+  S.data = { at: data.load(S.mode).at, mode: S.mode, busy: false, v: 1 }; bindKeys(); friends.set(cfg.data.friend); screen.on('display-metrics-changed', () => win.layout(gameDisplay()));
   await locate(); shots.start(); watcher.start(); setInterval(tick, 400); setInterval(calm, 30e3); setTimeout(calm, 4000);
   setTimeout(() => { refresh(); updater.check(true); }, ENV.NAVI_FEED ? 1500 : 6000); setInterval(() => { updater.check(true); refresh(); }, 3 * 36e5); if (cfg.data.lan.on) phone(true); autostart();
   note('시작', VERSION, `런타임 ${BOOT.runtime || '-'}`, `앞창 확인 ${front.ready}`, `기록 ${logs}`);

@@ -2,15 +2,18 @@
 param([string]$dir)
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @'
-using System; using System.IO; using System.Drawing; using System.Drawing.Drawing2D; using System.Windows.Forms; using System.Collections.Generic; using System.Diagnostics;
+using System; using System.IO; using System.Drawing; using System.Drawing.Drawing2D; using System.Windows.Forms; using System.Collections.Generic; using System.Diagnostics; using System.Runtime.InteropServices;
 public class GameForm : Form {
- List<Bitmap> film; Stopwatch w; int at = -1; Timer t = new Timer(); Font f = new Font("Arial", 9);
+ [DllImport("gdi32.dll")] static extern bool StretchBlt(IntPtr d, int x, int y, int w, int h, IntPtr s, int sx, int sy, int sw, int sh, uint op);
+ [DllImport("gdi32.dll")] static extern int SetStretchBltMode(IntPtr d, int m); [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr d); [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr d); [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr d, IntPtr o);
+ List<IntPtr> film; Size size; Stopwatch w; int at = -1; Timer t = new Timer(); Font f = new Font("Arial", 9);
  public GameForm() { DoubleBuffered = true; SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true); t.Interval = 10; t.Tick += (s, e) => { int i = Math.Min(film.Count - 1, (int)(w.ElapsedMilliseconds / 50)); if (i != at) { at = i; Invalidate(); } }; }
  // 처음 1.5초는 첫 장에 멈춰 있다가 1초에 20장씩 튼다
- public void Play(string p) { film = new List<Bitmap>(); using (var r = new BinaryReader(File.OpenRead(p))) { int n = r.ReadInt32(); for (int i = 0; i < n; i++) { var m = new MemoryStream(r.ReadBytes(r.ReadInt32())); film.Add(new Bitmap(Image.FromStream(m))); } } at = 0; Invalidate(); w = new Stopwatch(); }
+ public void Play(string p) { film = new List<IntPtr>(); using (var r = new BinaryReader(File.OpenRead(p))) { int n = r.ReadInt32(); for (int i = 0; i < n; i++) { var m = new MemoryStream(r.ReadBytes(r.ReadInt32())); using (var b = new Bitmap(Image.FromStream(m))) { size = b.Size; film.Add(b.GetHbitmap()); } } } at = 0; Invalidate(); w = new Stopwatch(); }
  public void Go() { w.Start(); t.Start(); }
  public void Stop() { t.Stop(); film = null; Invalidate(); }
- protected override void OnPaint(PaintEventArgs e) { base.OnPaint(e); if (film == null) return; var g = e.Graphics; g.InterpolationMode = InterpolationMode.Bilinear; g.PixelOffsetMode = PixelOffsetMode.Half; g.DrawImage(film[Math.Max(0, at)], 0, 0, ClientSize.Width, ClientSize.Height); }
+ // 빠르게 그린다: 그래픽 카드가 없는 시험 컴퓨터에서도 큰 화면을 1초에 20장 넘게
+ protected override void OnPaint(PaintEventArgs e) { base.OnPaint(e); if (film == null) return; IntPtr d = e.Graphics.GetHdc(), m = CreateCompatibleDC(d), o = SelectObject(m, film[Math.Max(0, at)]); SetStretchBltMode(d, 3); StretchBlt(d, 0, 0, ClientSize.Width, ClientSize.Height, m, 0, 0, size.Width, size.Height, 0xCC0020); SelectObject(m, o); DeleteDC(m); e.Graphics.ReleaseHdc(d); }
 }
 '@
 $f = New-Object GameForm; $f.Text = 'EscapeFromTarkov'; $f.FormBorderStyle = 'None'; $f.StartPosition = 'Manual'; $f.Bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $f.KeyPreview = $true; $f.BackColor = [Drawing.Color]::Black; $f.BackgroundImageLayout = 'Stretch'

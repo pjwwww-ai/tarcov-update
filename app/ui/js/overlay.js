@@ -8,9 +8,8 @@ import { Guide, pins, say, talk, shotKey } from './guide.js';
 import { exitNames } from './exits.js';
 import { strip, short } from './inside.js';
 import { h, fill, ic, dist, clock, ago, $ } from './util.js';
-import { readImage } from './ocr.js';
-import { look } from './look.js';
-import { watch } from './watch.js';
+import { readImage, readList, warm } from './ocr.js';
+import { film } from './film.js';
 
 let view, guide, loaded = null, shown = false, raf = 0, prev = 0, anim = 0, planT, noteT; const box = $('#box'); const G = {};
 window.app = { ready: false, S, get g() { return guide; }, get view() { return view; } };
@@ -49,7 +48,9 @@ function make() {
   view = new MapView($('#c'), { labels: $('#l'), alpha: false, fog: [2.2, 5], power: 'low-power', maxTrees: 5000, pad: [0.24, 0.12], span: 100 }); guide = new Guide(view, act); guide.onInfo = () => { hud(); dirty(); }; view.onDirty = dirty; G.zoom = S.settings.overlay.zoom; view.onHouse = view.onFloor = () => { if (guide.nav) { floor(); foot(); } }; view.controls(); G.test = !!window.acts;
   addEventListener('resize', size); size(); let beat = 0; setInterval(() => { if (!shown && !G.test) return; foot(); if (S.raid?.t0 && ++beat % 30 === 0) replan(); }, 1000); const k = want(); if (k) open(k); else app.ready = true;
 }
+// 화면을 보는 쪽이 잘라 준 탈출구 목록 그림을 읽어 글만 돌려준다. 그림이 없으면 미리 불러만 둔다
+async function list(o) { if (!o) return warm(); const t = performance.now(); let r; try { r = await readList(o, o.both); } catch (e) { r = { error: String(e?.message || e) }; } window.navi.seen({ ...r, bands: o.bands, ms: Math.round(performance.now() - t) }); }
 (async () => {
-  await start(); on(patch); window.navi.onOcr?.(readImage); window.navi.onLook?.((o) => look(o, () => S.game?.front !== false, window.navi.seen)); window.navi.onWatch?.((o) => watch(o, window.navi.saw)); if (need()) make(); else app.ready = true; $('#done').onclick = () => act('overlay', { cmd: 'done' }); const g = $('#grip'); let s = null; g.onpointerdown = (e) => { g.setPointerCapture(e.pointerId); s = [e.screenX, e.screenY]; act('overlay', { cmd: 'size', start: true }); }; g.onpointermove = (e) => { if (s) act('overlay', { cmd: 'size', dx: e.screenX - s[0], dy: e.screenY - s[1] }); }; g.onpointerup = () => (s = null);
+  await start(); on(patch); window.navi.onOcr?.(readImage); window.navi.onList?.(list); window.navi.onFilm?.((o) => film(o, window.navi.filmed)); if (need()) make(); else app.ready = true; $('#done').onclick = () => act('overlay', { cmd: 'done' }); const g = $('#grip'); let s = null; g.onpointerdown = (e) => { g.setPointerCapture(e.pointerId); s = [e.screenX, e.screenY]; act('overlay', { cmd: 'size', start: true }); }; g.onpointermove = (e) => { if (s) act('overlay', { cmd: 'size', dx: e.screenX - s[0], dy: e.screenY - s[1] }); }; g.onpointerup = () => (s = null);
   addEventListener('keydown', (e) => { if (e.key === 'Escape') act('overlay', { cmd: 'done' }); });
 })();

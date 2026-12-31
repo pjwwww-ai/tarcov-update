@@ -1,6 +1,6 @@
 // 화면만 보고 따라가기: 그림에서 돈 각도 재기(낮과 밤), 지도 위에서 걸은 만큼 옮기기, 숫자와 시험 영상 남기기
-import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import zlib from 'node:zlib'; import { createRequire } from 'node:module'; import { Eye } from '../app/ui/js/eye.js';
-let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647; Math.random = rnd; const { Follow } = createRequire(import.meta.url)('../app/main/follow.js'); const file = (k) => new URL(`../app/maps/${k}.tnm`, import.meta.url), D = Math.PI / 180;
+import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import zlib from 'node:zlib'; import { createRequire } from 'node:module';
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647; Math.random = rnd; const need = createRequire(import.meta.url), { Follow } = need('../app/main/follow.js'), { Eye } = need('../app/main/eye.js'); const file = (k) => new URL(`../app/maps/${k}.tnm`, import.meta.url), D = Math.PI / 180;
 
 // 둥글게 둘러싼 무늬 벽을 가운데에서 돌아보는 그림
 const TW = 1440, TH = 400, tex = new Float32Array(TW * TH).fill(110); for (const [g, a] of [[90, 60], [36, 45], [12, 30], [5, 18]]) { const w = Math.ceil(TW / g), h = Math.ceil(TH / g) + 2, N = Float32Array.from({ length: w * h }, () => (rnd() - 0.5) * 2 * a); for (let y = 0; y < TH; y++) for (let x = 0; x < TW; x++) { const u = x / g, v = y / g, i = Math.floor(u), j = Math.floor(v), s = u - i, t = v - j, q = (p, r) => N[r * w + (p % w)]; tex[y * TW + x] += (q(i, j) * (1 - s) + q(i + 1, j) * s) * (1 - t) + (q(i, j + 1) * (1 - s) + q(i + 1, j + 1) * s) * t; } }

@@ -7,7 +7,7 @@ function load(dirs) {
   for (const d of dirs) { try {
     const file = path.join(d, 'koffi.node'); if (!fs.existsSync(file)) continue; const koffi = require(file), u = koffi.load('user32.dll');
     const RECT = koffi.struct('NaviRect', { left: 'long', top: 'long', right: 'long', bottom: 'long' });
-    api = { fg: u.func('intptr_t __stdcall GetForegroundWindow()'), title: u.func('int __stdcall GetWindowTextW(intptr_t h, _Out_ uint16_t *s, int n)'), rect: u.func('bool __stdcall GetWindowRect(intptr_t h, _Out_ NaviRect *r)'), set: u.func('bool __stdcall SetForegroundWindow(intptr_t h)'), RECT }; return true;
+    api = { fg: u.func('intptr_t __stdcall GetForegroundWindow()'), title: u.func('int __stdcall GetWindowTextW(intptr_t h, _Out_ uint16_t *s, int n)'), rect: u.func('bool __stdcall GetWindowRect(intptr_t h, _Out_ NaviRect *r)'), set: u.func('bool __stdcall SetForegroundWindow(intptr_t h)'), RECT }; module.exports.file = file; return true;
   } catch (e) { module.exports.error = String(e.message || e); } } return false;
 }
 function current() {

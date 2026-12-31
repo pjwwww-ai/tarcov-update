@@ -37,6 +37,7 @@ while ($null -ne ($l = $in.ReadLine())) {
       if ([U]::GetForegroundWindow() -ne $h) { [U]::SetCursorPos(6, 6) | Out-Null; Start-Sleep -m 60; [U]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [U]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -m 200 }
       $r = "$([U]::GetForegroundWindow() -eq $h) $h" }
     'list' { $r = [U]::List() }
+    'cpu' { $r = [Math]::Round((Get-Process -Id ([int]$a[1])).TotalProcessorTime.TotalMilliseconds) }
     'jpg' { $i = [Drawing.Image]::FromFile($a[1]); $e = [Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' }; $p = New-Object Drawing.Imaging.EncoderParameters 1; $p.Param[0] = New-Object Drawing.Imaging.EncoderParameter ([Drawing.Imaging.Encoder]::Quality), ([long]72); $i.Save($a[2], $e, $p); $i.Dispose() }
     'seen' { $h = [U]::FindWindowW([NullString]::Value, $a[1]); $r = "$([U]::IsWindowVisible($h))" }
   } } catch { $r = 'ERR ' + $_.Exception.Message }

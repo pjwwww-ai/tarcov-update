@@ -1,7 +1,8 @@
+'use strict';
 // 게임 화면을 작게 줄인 흑백 그림 두 장을 견주어 그사이 얼마나 돌았고 어느 쪽으로 움직였는지 잰다. 그림은 그 자리에서 버리고 숫자만 남긴다.
 // 1) 원기둥에 펴서 크게 돈 만큼을 어림하고 2) 눈에 띄는 점 백여 개가 어디로 갔는지 찾은 뒤 3) 돈 것과 움직인 것을 갈라낸다 (가까운 벽 때문에 도는 것으로 잘못 보지 않게).
 const D = Math.PI / 180, SPAN = 38, CON = 9; // 한 장에 많아야 50도, 보통 그림의 또렷한 정도
-export class Eye {
+class Eye {
   constructor({ w = 320, h = 180, fov = 54, mask = [] } = {}) {
     this.w = w; this.h = h; this.f = h / 2 / Math.tan((fov / 2) * D); this.CW = 64; this.CH = 24; this.half = Math.atan((w / 2 - 2) / this.f); this.d = (2 * this.half) / this.CW; this.t0 = 0.4;
     const N = this.CW * this.CH; this.lut = new Int32Array(N); this.M = new Float32Array(N); this.hw = w >> 1; this.hh = h >> 1; this.m1 = new Uint8Array(this.hw * this.hh); this.cell = new Int16Array(this.hw * this.hh); for (let y = 0; y < this.hh; y++) for (let x = 0; x < this.hw; x++) { const a = Math.atan((2 * x + 0.5 - w / 2) / this.f), t = (-(2 * y + 0.5 - h / 2) * Math.cos(a)) / this.f, u = Math.floor((a + this.half) / this.d), v = Math.floor((this.t0 - t) / this.d); this.cell[y * this.hw + x] = u < 0 || v < 0 || u >= this.CW || v >= this.CH ? -1 : v * this.CW + u; }
@@ -93,3 +94,11 @@ function solve(L, s0, pitch, mem) {
 // 땅에 있는 점이 밀린 정도로 빠르기 ÷ 눈높이
 function ground(S, L, pitch) { const V = []; L.forEach(([x, y, u, v], i) => { const dn = y * Math.cos(pitch) - Math.sin(pitch); if (dn < 0.16) return; const q = S.B[i], fu = u - q[0] * S.raw[0] - q[1] * S.raw[1] - q[2] * S.raw[2], fv = v - q[3] * S.raw[0] - q[4] * S.raw[1] - q[5] * S.raw[2], ex = -S.T[0] + x * S.T[2], ey = -S.T[1] + y * S.T[2], m = ex * ex + ey * ey; if (m > 0.01) V.push((fu * ex + fv * ey) / m / dn); }); if (V.length < 5) return null; V.sort((a, b) => a - b); return Math.max(0, V[V.length >> 1]); }
 function half(A, w, h) { const W = w >> 1, H = h >> 1, O = new Float32Array(W * H); for (let y = 0; y < H; y++) { let p = 2 * y * w; for (let x = 0; x < W; x++, p += 2) O[y * W + x] = (A[p] + A[p + 1] + A[p + w] + A[p + w + 1]) / 4; } return O; }
+// 글줄 세기: 밝고 어두운 것이 잦게 바뀌는 가로줄이 띠를 이루고, 띠 사이가 비어 있다. 세로로 큰 화면은 반으로 줄여 본다
+function lines(d, w, h, step) {
+  const q = h > 700 ? 2 : 1, W2 = Math.floor(w / q), H2 = Math.floor(h / q), v = new Uint8Array(W2); let bands = 0, run = 0, quiet = 0; for (let y = 0; y <= H2; y++) {
+    let hit = 0; if (y < H2) { const p = y * q * step + 1; if (q === 1) for (let x = 0; x < W2; x++) v[x] = d[p + x * 4]; else for (let x = 0; x < W2; x++) { const i = p + x * 8; v[x] = (d[i] + d[i + 4] + d[i + step] + d[i + step + 4]) >> 2; } let on = false; for (let x = 0; x < W2 - 2; x++) { const k = v[x + 2] - v[x]; if (!on && k > 55 && v[x + 2] > 150) { hit++; on = true; } else if (on && k < -45) on = false; } }
+    if (hit >= 7) { run++; quiet = 0; } else if (run && ++quiet > 1) { if (run >= 5 && run <= 34) bands++; run = 0; }
+  } return bands;
+}
+module.exports = { Eye, lines };
