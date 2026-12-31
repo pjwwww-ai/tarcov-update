@@ -1,6 +1,6 @@
 'use strict';
 // 프로그램의 중심. 게임 기록과 스크린샷 이름을 읽어 상태를 만들고, 큰 창·게임 위 작은 창·휴대폰 화면에 나눠 준다.
-const { app, BrowserWindow, ipcMain, protocol, screen, globalShortcut, Tray, Menu, nativeImage, shell, dialog, desktopCapturer, net, powerMonitor } = require('electron');
+const { app, BrowserWindow, ipcMain, protocol, screen, globalShortcut, Tray, Menu, nativeImage, shell, dialog, desktopCapturer, net, powerMonitor, session } = require('electron');
 const path = require('path'); const fs = require('fs'); const os = require('os');
 const ROOT = path.join(__dirname, '..'), BOOT = global.naviBoot || {}, ENV = process.env, VERSION = require('../package.json').version;
 const HOME = ENV.NAVI_HOME || path.join(ENV.LOCALAPPDATA || app.getPath('appData'), 'TarkovNavi'), DATA = path.join(HOME, 'data');
@@ -43,7 +43,8 @@ const tracker = new RaidTracker(); let quiet = true;
 function keep(c) { const r = record(c), L = book.data.list, i = L.findIndex((x) => x.id === r.id && x.map === r.map && Math.abs((x.t0 || 0) - (r.t0 || 0)) < 6e4); if (i >= 0) { if (L[i].by === 'user') { r.result = L[i].result; r.by = 'user'; r.side = L[i].side; } L[i] = { ...L[i], ...r }; } else if (r.t0) { L.push(r); L.sort((a, b) => a.t0 - b.t0); } book.save(); set({ raids: L }); }
 const raidView = (c) => (c && !c.done ? { id: c.id, map: c.map, side: c.side, t: c.t, t0: c.t0, state: c.state, group: c.group, online: c.online } : null);
 tracker.on('mode', (m) => setMode(m)); tracker.on('hint', (k) => { if (!quiet) goMap(k); });
-tracker.on('raid', (c) => { goMap(c.map); set({ raid: raidView(c), pos: null, trail: [], plan: { ...S.plan, visited: [] } }); });
+let last = null; // 마지막으로 찍은 위치. 게임 기록보다 사진이 먼저 보일 때가 있어, 방금 찍은 것이면 새 판의 위치로 쓴다
+tracker.on('raid', (c) => { goMap(c.map); set({ raid: raidView(c), pos: null, trail: [], plan: { ...S.plan, visited: [] } }); if (last && Date.now() - last.t < 1e4) position(last); });
 tracker.on('change', (c) => set({ raid: raidView(c) }));
 tracker.on('start', (c) => { set({ raid: raidView(c) }); if (!quiet) keep(c); });
 tracker.on('pos', (p) => position({ ...p, yaw: null, src: 'log' }));
@@ -134,7 +135,7 @@ watcher.on('event', (e, old) => {
 watcher.on('caught', () => { quiet = Date.now() - (watcher.last || 0) > 6e5; const c = tracker.cur; if (c && !c.done && Date.now() - c.t > 4 * 36e5) tracker.drop(c); quiet = false; if (book.data.scanned < 1) scan(false); else catchUp(); });
 watcher.on('fail', (e) => note('기록 읽기', e)); const goMenu = () => {};
 shots.on('dir', (d) => set({ game: { ...S.game, shots: d } })); shots.on('plain', () => toast('이 스크린샷에는 위치가 없습니다. 레이드 안에서 찍어야 합니다.', 'info', 4000));
-shots.on('shot', (p) => { position(p); set({ game: { ...S.game, shotAt: Date.now() } }); if (cfg.data.cleanShots) setTimeout(() => shell.trashItem(p.file).catch((e) => note('정리', e)), 4000); });
+shots.on('shot', (p) => { last = p; position(p); set({ game: { ...S.game, shotAt: Date.now() } }); if (cfg.data.cleanShots) setTimeout(() => shell.trashItem(p.file).catch((e) => note('정리', e)), 4000); });
 function questEvent(mode, e) { const q = qs(mode), was = q.status[e.quest]; if (was && was.t >= e.time) return; q.status[e.quest] = { s: { started: 'active', failed: 'failed', finished: 'done' }[e.status], t: e.time }; if (e.status !== 'started') q.picks = q.picks.filter((x) => x !== e.quest); quests.save(); if (mode === S.mode) set({ quest: q }); }
 function gameSettings(e) {
   if (e.what === 'graphics') { const m = e.data.FullScreenMode ?? e.data.DisplaySettings?.FullScreenMode; if (m != null) set({ game: { ...S.game, fs: m } }); }
@@ -162,6 +163,7 @@ const calm = () => { try { for (const m of app.getAppMetrics()) os.setPriority(m
 
 app.on('second-instance', () => win?.open()); app.on('window-all-closed', () => {}); app.on('before-quit', () => { if (!quitting) quit(); });
 app.whenReady().then(async () => {
+  session.defaultSession.setSpellCheckerEnabled(false);   // 맞춤법 사전을 인터넷에서 받지 않게
   protocol.handle('navi', async (req) => { const u = new URL(req.url), f = u.hostname === 'app' ? await serve(u.pathname, u.searchParams) : null; return f ? new Response(f.body, { headers: { 'Content-Type': f.type, ...(f.csp ? { 'Content-Security-Policy': f.csp } : {}) } }) : new Response('', { status: 404 }); });
   front.load([path.join(process.resourcesPath || '', 'native'), ENV.NAVI_NATIVE || ''].filter(Boolean));
   ipcMain.handle('get', () => S); ipcMain.handle('act', (_, t, d) => act(t, d));

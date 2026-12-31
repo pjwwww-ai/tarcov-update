@@ -56,3 +56,6 @@ export const EXTRA_LABELS = {
   'the-labyrinth': [['1호실 독성 웅덩이', -32.2, 62.3, 1], ['2호실 증기', 3.6, -33.9, 1], ['3호실 불', -37.3, -14.1, 1], ['4호실 산탄 함정', 18, 59.4, 1], ['5호실 독 웅덩이', 30.6, 26.4, 1], ['작전실 (경보 구역)', -7.5, 30, 1], ['시체 방', 9.1, -14.4, 1], ['관찰실', 10.1, 4.2, 1], ['고문실', 21.1, 6.3, 1]],
 };
 export const FLOOR = (m, lv) => m.floors.find((f) => f.level === lv)?.ko || (lv == null ? '지상' : lv < 0 ? `지하 ${-lv}층` : `${lv}층`);
+// 이름이 아주 많은 맵(스트리트, 인터체인지)에서 멀리서도 보일 큰 곳
+export const FAR = new Set(['Concordia', 'Pinewood Hotel', 'Cinema', 'Lexos', 'Construction', 'Kilmov Shopping Mall', 'Cardinal Bank', 'LERM Expo', 'Tarbank', 'School', 'Shestyorochka', 'Post Office', 'Cardinal Apartments', 'Abandon Factory', 'Teppakot / Koener', 'Vet Clinic',
+  'Power Station', 'Go Kart', 'Four Camp', 'Cargo Containers', 'Wall Break', 'Ramps', 'Oli Tower', 'Idea Tower', 'Scav Camp', 'Highway Construction', 'IDEA', 'Goshan', 'OLI', 'Kiba']);

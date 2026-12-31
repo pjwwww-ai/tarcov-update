@@ -31,14 +31,14 @@ while ($null -ne ($l = $in.ReadLine())) {
     'key' { $k = [byte][Convert]::ToInt32($a[1], 16); [U]::keybd_event($k, 0, 0, [UIntPtr]::Zero); Start-Sleep -m 50; [U]::keybd_event($k, 0, 2, [UIntPtr]::Zero) }
     'front' { $s = New-Object Text.StringBuilder 256; [U]::GetWindowTextW([U]::GetForegroundWindow(), $s, 256) | Out-Null; $r = $s.ToString() }
     'focus' {   # 실제로 누른 것처럼 맨 앞으로: 잠깐 맨 위로 올렸다가 그래도 안 되면 창을 눌러 준다
-      $h = [U]::FindWindowW($null, $a[1]); if ($h -eq [IntPtr]::Zero) { $r = 'False none'; break }
+      $h = [U]::FindWindowW([NullString]::Value, $a[1]); if ($h -eq [IntPtr]::Zero) { $r = 'False none'; break }
       [U]::ShowWindow($h, 5) | Out-Null; [U]::SetWindowPos($h, [IntPtr](-1), 0, 0, 0, 0, 3) | Out-Null; [U]::SetWindowPos($h, [IntPtr](-2), 0, 0, 0, 0, 3) | Out-Null
       [U]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [U]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero); [U]::SetForegroundWindow($h) | Out-Null; Start-Sleep -m 120
       if ([U]::GetForegroundWindow() -ne $h) { [U]::SetCursorPos(6, 6) | Out-Null; Start-Sleep -m 60; [U]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [U]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -m 200 }
       $r = "$([U]::GetForegroundWindow() -eq $h) $h" }
     'list' { $r = [U]::List() }
     'jpg' { $i = [Drawing.Image]::FromFile($a[1]); $e = [Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' }; $p = New-Object Drawing.Imaging.EncoderParameters 1; $p.Param[0] = New-Object Drawing.Imaging.EncoderParameter ([Drawing.Imaging.Encoder]::Quality), ([long]72); $i.Save($a[2], $e, $p); $i.Dispose() }
-    'seen' { $h = [U]::FindWindowW($null, $a[1]); $r = "$([U]::IsWindowVisible($h))" }
+    'seen' { $h = [U]::FindWindowW([NullString]::Value, $a[1]); $r = "$([U]::IsWindowVisible($h))" }
   } } catch { $r = 'ERR ' + $_.Exception.Message }
   [Console]::Out.WriteLine($r); [Console]::Out.Flush()
 }
