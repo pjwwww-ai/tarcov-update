@@ -181,9 +181,16 @@ def build(key, svgdir, mapsjson, outdir):
     # ── 2. 건물
     bpoly = [x.poly for x in G if has(x, "building") and x.poly is not None and not set(cfg.get("skip", [])) & set(x.path)]
     towers_pl = [x.poly for x in G if "Powerline_Towers" in x.path and x.poly is not None]
+    wires = [ln for x in G if has(x, "powerline") for ln in x.line]
+    if wires:   # 전선 바로 아래의 작은 네모는 송전탑이다
+        wz = unary_union([ln.buffer(5) for ln in wires])
+        towers_pl += [p for p in bpoly if 8 < p.area < 75 and wz.contains(p.centroid)]
     if towers_pl:
         tw = unary_union(towers_pl)
         bpoly = [p for p in bpoly if p.intersection(tw).area < 0.5 * p.area]
+        towers_pl = [p for p in polygons(tw).geoms]
+    for lid in cfg.get("shell_layers", []):
+        bpoly += [x.poly for x in s.shapes if x.layer == lid and has(x, "building") and x.poly is not None]
     floors = {}
     for lid, lev, ko, dy in cfg.get("floors", []):
         L = [x for x in s.shapes if x.layer == lid]
@@ -205,28 +212,47 @@ def build(key, svgdir, mapsjson, outdir):
     x0, z0 = math.floor((x0 - pad) / cell) * cell, math.floor((z0 - pad) / cell) * cell
     nx, nz = math.ceil((x1 + pad - x0) / cell), math.ceil((z1 + pad - z0) / cell)
     from heights import terrain_for
-    ter, meta = terrain_for(key, cfg, x0, z0, nx, nz, cell, mats, Terrain, footprint)
+    cfg = dict(cfg, layer_level={**{f[0]: f[1] for f in cfg.get("floors", [])}, **cfg.get("layer_level", {})})
+    under = unary_union([f["rooms"] for lev, f in floors.items() if lev < 0]) if any(lev < 0 for lev in floors) else None
+    ter, meta = terrain_for(key, cfg, x0, z0, nx, nz, cell, mats, Terrain, footprint, mj, under)
     W, D = nx * cell, nz * cell
 
     inv = _svg_to_world(geo)
-    vols = [(inv(box(*v[:4])), v[4]) for v in cfg.get("volumes", [])]
+    def zone(v):
+        el = v[0] == "e"
+        v = v[1:] if el else v
+        q = shapely.affinity.scale(shapely.geometry.Point((v[0] + v[2]) / 2, (v[1] + v[3]) / 2).buffer(1, 14), (v[2] - v[0]) / 2, (v[3] - v[1]) / 2) if el else box(*v[:4])
+        return inv(q), v[4], v[5] if len(v) > 5 else ""
+    vols = [zone(v) for v in cfg.get("volumes", [])]
+    vols += [(box(-max(v[0], v[2]), min(v[1], v[3]), -min(v[0], v[2]), max(v[1], v[3])), v[4], v[5] if len(v) > 5 else "") for v in cfg.get("gvol", [])]
+    spots = [(shapely.geometry.Point(-v[0], v[1]), v[2], v[3] if len(v) > 3 else "") for v in cfg.get("bh", [])]
+    used = set()
     buildings = []
     rest = footprint
-    for zone, h in vols:
+    for zone, h, st in vols:
         part = polygons(rest.intersection(zone))
         if part.is_empty:
             continue
         rest = polygons(rest.difference(zone))
         for p in part.geoms:
             if p.area > 1.5:
-                buildings.append([p, h])
+                buildings.append([p, h, st])
     for p in rest.geoms:
         if p.area < 0.8:
             continue
         h = cfg.get("small", 4) if p.area < cfg.get("small_area", 160) else cfg["building"]
         if p.area < 12:
             h = min(h, 2.6)
-        buildings.append([p, h])
+        st = ""
+        near = p.buffer(2)
+        for k, (q, hh, ss) in enumerate(spots):
+            if near.contains(q):
+                h, st = hh, ss
+                used.add(k)
+        buildings.append([p, h, st])
+    for k, v in enumerate(spots):
+        if k not in used:
+            print("   건물을 못 찾은 높이 지정:", cfg["bh"][k])
     for cx, cy, w, d, ang, h in cfg.get("towers", []):
         q = shapely.affinity.rotate(box(-w / 2, -d / 2, w / 2, d / 2), ang)
         X, Z = geo.world(cx, cy)
@@ -383,7 +409,9 @@ def build(key, svgdir, mapsjson, outdir):
         floors=[fl(lev, floors[lev]) for lev in sorted(floors)],
         fences=[ring_line(ln) for ln in fences], rails=[ring_line(ln) for x in G if has(x, "railroad") for ln in x.line],
         wires=[ring_line(ln) for x in G if has(x, "powerline") for ln in x.line],
-        pylons=[[round(p.centroid.x, 1), round(p.centroid.y, 1), round(math.sqrt(p.area), 1)] for q in towers_pl for p in q.geoms],
+        pylons=[[round(p.centroid.x, 1), round(p.centroid.y, 1), round(math.sqrt(p.area), 1)] for p in towers_pl],
+        style=cfg.get("style", "city"),
+        props=[[k, round(-gx, 1), round(gz, 1), round(float(ter.at(-gx, gz)) + dy0, 2)] + list(r) for k, gx, gz, dy0, *r in cfg.get("props", [])],
         rocks=[dict(r=ring10(p.simplify(.25).exterior), h=round(min(cfg.get("rockmax", 5), .7 + math.sqrt(p.area) * .42), 1)) for p in small_rock],
         danger=[rings10(p) for q in danger for p in q.geoms], border=[ring_line(ln) for ln in border], labels=T,
         roads=[ring_line(ln) + [round(x.width, 1)] for x in G if has(x, "road_tarmac") for ln in x.line],
