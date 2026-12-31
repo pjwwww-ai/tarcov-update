@@ -37,3 +37,19 @@ test('고개를 돌려도 그대로인 그림(시작하기 앞의 화면, 소지
   V.clear(); V.learn({ m: 'customs', x: s.x, z: s.z, y: s.y, l: 1, yaw: s.yaw, at: 1, o: bag }); q = await start(V); await q.F.begin('c', 'customs', S, true); step(q, 12, bag); assert.equal(q.L.length, 1, '처음에는 속는다'); q.F.fix({ x: o.x, y: o.y, z: o.z, yaw: o.yaw, t: q.at() }); assert.equal(V.size, 0); q.F.stop();
   q = await start(new Views({ file: V.file })); await q.F.begin('d', 'customs', S, true); step(q, 12, bag); assert.equal(q.L.length, 0, '다시 켜도 두 번은 속지 않는다'); assert.equal(q.F.views.learn({ m: 'customs', x: o.x, z: o.z, yaw: 0, at: 2, o: bag }), false); q.F.stop();
 });
+// 한 조의 다섯 자리 가운데 하나에서 시작해 곧게 22 m 걸을 수 있는 곳
+const lane = (G) => S.find((s) => s.yaw != null && S.filter((o) => Math.hypot(o.x - s.x, o.z - s.z) < 20).length === 5 && Array.from({ length: 26 }, (_, d) => G.at(s.x + Math.sin(s.yaw * D) * d, s.z + Math.cos(s.yaw * D) * d)).every((c) => c > 0 && c < 20)), WALK = { dir: 0, v: (3.2 * 1.35) / 1.6, move: 5 };
+test('같이 들어온 친구가 시작한 자리를 알면, 나는 찍지 않았어도 지금 자리를 안다. 이미 걸어간 뒤에 들어도 된다', async () => {
+  for (const late of [false, true]) {
+    const q = await start(new Views({ file: tmp() })); await q.F.begin('a' + late, 'customs', S, true); const s = lane(q.F.cur.T.G), mate = S.find((o) => o !== s && Math.hypot(o.x - s.x, o.z - s.z) < 20), told = () => q.F.near({ x: mate.x, z: mate.z, y: mate.y, yaw: mate.yaw, q: 2, name: '민수' }); assert.ok(s && mate);
+    step(q, 10, null); assert.ok(!q.E.at(-1)?.good, '아직 모른다'); if (!late) { assert.equal(told(), true); const e = q.E.at(-1); assert.ok(e.good && e.pal === '민수'); assert.ok(Math.hypot(e.x - s.x, e.z - s.z) < 12, JSON.stringify([e, s])); } step(q, 70, null, WALK); if (late) assert.equal(told(), true);
+    const e = q.E.at(-1), x = s.x + Math.sin(s.yaw * D) * 22.4, z = s.z + Math.cos(s.yaw * D) * 22.4; assert.equal(q.L.length, 1); assert.equal(q.L[0].pal, '민수'); assert.ok(e.good, JSON.stringify(e)); assert.ok(Math.hypot(e.x - x, e.z - z) < 14, JSON.stringify([e, x, z])); assert.equal(q.F.near({ x: 0, z: 0, q: 2 }), false, '한 번 알면 더 듣지 않는다');
+    q.F.fix({ x, z, y: s.y, yaw: s.yaw, t: q.at() }); assert.equal(q.E.at(-1).pal, undefined); assert.equal(q.F.near({ x: mate.x, z: mate.z, q: 2 }), false, '찍은 뒤에는 듣지 않는다'); q.F.stop();
+  }
+  const q = await start(new Views({ file: tmp() })); await q.F.begin('먼 곳', 'customs', S, true); step(q, 5, null); assert.equal(q.F.near({ x: 5000, z: 5000, q: 2 }), false, '시작 자리가 없는 곳이면 믿지 않는다'); q.F.stop();
+});
+test('시작한 자리를 알게 되면 친구에게 알리고, 화면을 잘못 알아봤어도 친구가 찍으면 바로잡는다', async () => {
+  const V = new Views({ file: tmp() }), P = place(5), H = []; let q = await start(V); q.F.on('home', (h) => H.push(h)); await q.F.begin('a', 'customs', S, true); const s = lane(q.F.cur.T.G), mate = S.find((o) => o !== s && Math.hypot(o.x - s.x, o.z - s.z) < 20), far = S.reduce((a, b) => (Math.hypot(b.x - s.x, b.z - s.z) > Math.hypot(a.x - s.x, a.z - s.z) ? b : a)); const y = gaze(q, 12, P, far.yaw); q.F.fix({ x: far.x, y: far.y, z: far.z, yaw: y, t: q.at() }); assert.equal(H.length, 1); assert.equal(H[0].q, 2); assert.ok(Math.abs(((H[0].yaw - far.yaw + 540) % 360) - 180) < 1); q.F.stop();
+  q = await start(V); H.length = 0; q.F.on('home', (h) => H.push(h)); await q.F.begin('b', 'customs', S, true); gaze(q, 12, P, far.yaw); assert.equal(q.L.length, 1); assert.equal(H.length, 1); assert.equal(H[0].q, 1); assert.ok(Math.hypot(H[0].x - far.x, H[0].z - far.z) < 4); assert.equal(q.F.near({ x: mate.x, z: mate.z, y: mate.y, q: 1 }), false, '같은 정도로 아는 것끼리는 내 눈을 믿는다');
+  assert.equal(q.F.near({ x: mate.x, z: mate.z, y: mate.y, yaw: mate.yaw, q: 2, name: '민수' }), true); const e = q.E.at(-1); assert.ok(e.good && Math.hypot(e.x - s.x, e.z - s.z) < 14, JSON.stringify(e)); assert.equal(V.size, 1); q.F.fix({ x: s.x, y: s.y, z: s.z, yaw: s.yaw, t: q.at() }); assert.ok(!V.load().some((v) => v.m && Math.hypot(v.x - far.x, v.z - far.z) < 5), '잘못 알아본 화면은 지운다'); q.F.stop();
+});

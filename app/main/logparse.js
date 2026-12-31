@@ -35,7 +35,7 @@ function parse(kind, r) {
     if ((m = /\[Transit\] .*?Count:(\d+)/.exec(h))) return ev('transitIn', { count: +m[1] });
     if (h.includes('CompleteSelectedProfile ') || h.includes('|SelectProfile ')) return ev('profile');
     if (h.includes('Init: pstrGameVersion')) return ev('menu', { version: (/Tarkov ([\d.]+)/.exec(h) || [])[1] });
-    if (h.includes('Matching with group id')) return ev('group');
+    if (/Matching with group id: *(?!0?\s*$)\S/.test(h)) return ev('group'); // 번호가 비어 있으면 혼자다
     if (h.includes('Network game matching aborted') || h.includes('Network game matching cancelled')) return ev('cancel');
     if ((m = /Reason:\w+, Position:\((-?[\d.]+), (-?[\d.]+), (-?[\d.]+)\)/.exec(h))) return ev('pos', { x: +m[1], y: +m[2], z: +m[3] });
     if ((m = /(Graphics|Control|Game) settings:/.exec(h))) { const j = json(b); return j ? ev('settings', { what: m[1].toLowerCase(), data: j }) : null; }

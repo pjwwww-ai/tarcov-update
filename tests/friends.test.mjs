@@ -42,3 +42,10 @@ test('이상한 글은 버린다', async () => {
     put(a.raid, { k: 'at', x: 3, z: 4, h: 'x', r: -5, l: 99, o: -1 }); w = a.view().list[0]; assert.deepEqual([w.pos.x, w.pos.yaw, w.pos.r, w.pos.level], [3, null, 0, null]); put.q = 1; put(a.raid, { k: 'at', x: 77, z: 4 }); assert.equal(a.view().list[0].pos.x, 3, '옛 글은 다시 받지 않는다'); a.got(a.raid.topic, Buffer.alloc(40)); for (let i = 0; i < 40; i++) put(a.lobby, { k: 'hi', id: i.toString(16).padStart(16, '0'), n: 'x' }); assert.equal(a.view().list.length, 12);
   } finally { N.end(); }
 });
+test('시작한 자리를 알면 같은 판 친구에게 한 번씩 알려 주고, 더 정확히 알게 되면 다시 알린다', async () => {
+  const N = net(2), code = newCode(), a = N.man(code, 'a', '민수'), b = N.man(code, 'b', '영희'), c = N.man(code, 'c', '철수'), H = [], C = []; b.on('home', (h) => H.push(h)); c.on('home', (h) => C.push(h)); try {
+    a.play({ id: 'R1', map: 'customs' }); b.play({ id: 'R1', map: 'customs' }); c.play({ id: 'R2', map: 'customs' }); a.here(at(100, 50)); assert.ok(await until(() => b.view().list.find((w) => w.name === '민수')?.pos)); assert.equal(H.length, 0); a.home({ x: 90.04, z: 41, y: null, yaw: -10, q: 1 }); assert.ok(await until(() => H.length)); assert.deepEqual(H[0], { x: 90, z: 41, y: null, yaw: 350, q: 1, name: '민수' });
+    a.here(at(120, 50)); await wait(1300); assert.equal(H.length, 1, '되풀이해 알리지 않는다'); a.home({ x: 91, z: 42, y: 1.26, yaw: 350, q: 2 }); assert.ok(await until(() => H.length === 2)); assert.equal(H[1].q, 2); assert.equal(H[1].y, 1.3); assert.equal(C.length, 0, '다른 판에는 알리지 않는다'); assert.equal(b.same()[0].st.x, 91);
+    a.play({ id: 'R3', map: 'woods' }); b.play({ id: 'R3', map: 'woods' }); a.here(at(5, 5)); assert.ok(await until(() => b.view().list.find((w) => w.name === '민수')?.pos?.x === 5)); assert.equal(H.length, 2, '다음 판에 옛 자리를 말하지 않는다'); assert.equal(b.same()[0].st, null);
+  } finally { N.end(); }
+});

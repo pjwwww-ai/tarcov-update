@@ -37,24 +37,27 @@ class Friends extends EventEmitter {
   // 인사: 켜져 있다는 것과 어느 맵에 있는지. 같은 판인지는 판 번호를 섞어 만든 짧은 표시로만 견준다
   hi(ask = false) { if (!this.up) return; this.hiAt = this.now(); this.send(this.lobby, { k: 'hi', n: name(this.c.name), c: this.c.color, m: this.game?.map || null, r: this.raid?.tag || null, v: this.c.show !== false ? 1 : 0, a: ask ? 1 : 0 }); }
   enter(g) { this.leave(); this.game = g; if (!g || !this.K || !g.id) return; const n = `raid:${g.map}:${g.id}`; this.raid = { ...room(this.K, n), tag: mac(this.K, 'tag:' + n).toString('hex').slice(0, 12) }; for (const m of this.L) m.sub(this.raid.topic); }
-  leave(why = 'end') { const R = this.raid; if (!R) return; if (this.sent) this.send(R, { k: 'end', w: why }); this.sent = null; if (why === 'off') return; for (const m of this.L) m.unsub(R.topic); this.raid = null; for (const w of this.who.values()) { w.pos = null; w.over = null; } }
+  leave(why = 'end') { const R = this.raid; if (!R) return; if (this.sent) this.send(R, { k: 'end', w: why }); this.sent = null; if (why === 'off') return; for (const m of this.L) m.unsub(R.topic); this.raid = null; for (const w of this.who.values()) { w.pos = null; w.over = null; w.st = null; } }
   // 판이 시작되거나 끝남. g: { id 판 번호, map } 또는 null
-  play(g) { if ((g?.id || null) === (this.game?.id || null) && (g?.map || null) === (this.game?.map || null)) return; this.enter(g); this.game = g; if (!g) this.at = null; this.hi(!!g); this.tell(); }
+  play(g) { if ((g?.id || null) === (this.game?.id || null) && (g?.map || null) === (this.game?.map || null)) return; this.st = null; this.enter(g); this.game = g; if (!g) this.at = null; this.hi(!!g); this.tell(); }
+  // 내가 시작한 자리를 앎. 같이 들어온 친구는 그 곁에서 시작했으므로, 한 사람만 알아도 모두 안다. s: { x, z, y, yaw, q 1 화면으로 알아봄 · 2 스크린샷 }
+  home(s) { const r = (v) => (v == null ? null : Math.round(v * 10) / 10); this.st = [r(s.x), r(s.z), r(s.y), s.yaw == null ? null : Math.round(((s.yaw % 360) + 360) % 360), s.q]; this.sent = null; }
   // 내 자리가 바뀜. p: { x, z, y, yaw, r 어긋날 수 있는 거리, level, t, est }
   here(p) { this.at = p; }
   same() { return this.raid ? [...this.who.values()].filter((w) => w.r === this.raid.tag) : []; }
   tick() {
     const t = this.now(); if (this.up && t - (this.hiAt || 0) > HI) this.hi(); let ch = false; for (const [id, w] of this.who) if (t - w.t > GONE) { this.who.delete(id); ch = true; } if (ch) this.tell();
     const p = this.at; if (!p || !this.raid || !this.up || this.c.show === false || !this.same().length) return; const o = this.sent, far = !o || Math.hypot(o.x - p.x, o.z - p.z) > 1 || Math.abs(((((o.yaw ?? 0) - (p.yaw ?? 0)) % 360) + 540) % 360 - 180) > 12 || !!o.est !== !!p.est; if (o && t - o.at < (far ? STEP - 50 : REST)) return;
-    this.sent = { ...p, at: t }; const r1 = (v) => (v == null ? null : Math.round(v * 10) / 10); this.send(this.raid, { k: 'at', x: r1(p.x), z: r1(p.z), y: r1(p.y), h: p.yaw == null ? null : Math.round(p.yaw), r: Math.round(p.r || 0), l: p.level ?? null, e: p.est ? 1 : 0, o: Math.max(0, Math.round(t - p.t)) });
+    this.sent = { ...p, at: t }; const r1 = (v) => (v == null ? null : Math.round(v * 10) / 10); this.send(this.raid, { k: 'at', x: r1(p.x), z: r1(p.z), y: r1(p.y), h: p.yaw == null ? null : Math.round(p.yaw), r: Math.round(p.r || 0), l: p.level ?? null, e: p.est ? 1 : 0, o: Math.max(0, Math.round(t - p.t)), ...(this.st ? { b: this.st } : {}) });
   }
   got(topic, b) {
     const R = topic === this.lobby?.topic ? this.lobby : topic === this.raid?.topic ? this.raid : null; if (!R) return; const m = unseal(R, b); if (!m || typeof m !== 'object' || typeof m.id !== 'string' || !/^[0-9a-f]{16}$/.test(m.id) || m.id === this.c.id) return; if (!Number.isSafeInteger(m.s) || !Number.isSafeInteger(m.q)) return;
     let w = this.who.get(m.id); if (w && (m.s < w.s || (m.s === w.s && m.q <= w.q))) return; const t = this.now(); // 서버마다 같은 글이 온다. 이미 본 것이나 옛것은 버린다
     if (m.k === 'bye') { if (w) { this.who.delete(m.id); this.tell(); } return; } if (!w) { if (this.who.size >= MAX) return; w = { id: m.id, n: '', c: null, m: null, r: null, pos: null }; this.who.set(m.id, w); if (m.k !== 'hi') this.ask(); } w.s = m.s; w.q = m.q; w.t = t;
-    if (m.k === 'hi') { const was = w.r; w.n = name(m.n); w.c = COLORS.includes(m.c) ? m.c : null; w.m = typeof m.m === 'string' ? m.m.slice(0, 30) : null; w.r = typeof m.r === 'string' ? m.r.slice(0, 12) : null; w.v = m.v !== 0; if (!w.v) w.pos = null; if (w.r !== was) { if (!this.raid || w.r !== this.raid.tag) { if (w.pos) w.over = w.pos; w.pos = null; } else { w.over = null; this.sent = null; } } if (m.a === 1) this.ask(); }
+    if (m.k === 'hi') { const was = w.r; w.n = name(m.n); w.c = COLORS.includes(m.c) ? m.c : null; w.m = typeof m.m === 'string' ? m.m.slice(0, 30) : null; w.r = typeof m.r === 'string' ? m.r.slice(0, 12) : null; w.v = m.v !== 0; if (!w.v) w.pos = null; if (w.r !== was) { w.st = null; if (!this.raid || w.r !== this.raid.tag) { if (w.pos) w.over = w.pos; w.pos = null; } else { w.over = null; this.sent = null; } } if (m.a === 1) this.ask(); }
     else if (R !== this.raid) return; else if (m.k === 'end') { if (m.w !== 'off' && w.pos) w.over = w.pos; w.pos = null; }
-    else if (m.k === 'at') { const x = num(m.x, -9e3, 9e3), z = num(m.z, -9e3, 9e3); if (x == null || z == null) return; w.r = R.tag; w.over = null; w.pos = { x, z, y: num(m.y, -900, 900), yaw: num(m.h, -720, 720), r: num(m.r, 0, 900) ?? 0, level: num(m.l, -9, 20), est: m.e === 1, t: t - (num(m.o, 0, 864e5) ?? 0) }; }
+    else if (m.k === 'at') { const x = num(m.x, -9e3, 9e3), z = num(m.z, -9e3, 9e3); if (x == null || z == null) return; w.r = R.tag; w.over = null; w.pos = { x, z, y: num(m.y, -900, 900), yaw: num(m.h, -720, 720), r: num(m.r, 0, 900) ?? 0, level: num(m.l, -9, 20), est: m.e === 1, t: t - (num(m.o, 0, 864e5) ?? 0) };
+      const b = Array.isArray(m.b) ? m.b : [], g = { x: num(b[0], -9e3, 9e3), z: num(b[1], -9e3, 9e3), y: num(b[2], -900, 900), yaw: num(b[3], 0, 360), q: b[4] === 2 ? 2 : 1 }; if (g.x != null && g.z != null && (!w.st || w.st.q < g.q)) { w.st = g; this.emit('home', { ...g, name: w.n || '친구' }); } }
     this.tell();
   }
   ask() { if (this.askT) return; this.askT = setTimeout(() => { this.askT = null; this.hi(); }, 300 + Math.random() * 900); this.askT.unref?.(); } // 물어 오면 조금 뒤에 답한다. 여럿이 한꺼번에 답하지 않게

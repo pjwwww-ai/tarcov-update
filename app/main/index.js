@@ -69,6 +69,8 @@ function position(p) {
 
 // 친구와 위치 나누기: 같은 코드를 넣은 사람끼리, 같은 판(게임 기록의 판 번호가 같을 때)에서만
 let gameAt = 0; const friends = new Friends(ENV.NAVI_RELAY ? { servers: ENV.NAVI_RELAY.split(',') } : {}); friends.on('change', (v) => set({ friends: { ...v, colors: COLORS } }));
+// 한 조로 들어온 친구가 시작한 자리를 알면 내 자리도 안다
+const pal = (h) => { if (S.raid?.group && S.raid.side !== 'scav') chase.near(h); }; friends.on('home', pal);
 function team() { const c = tracker.cur; if (quiet) return; friends.play(c && !c.done && !c.over && /^\w{4,10}$/.test(c.id) ? { id: c.id, map: c.map } : null); }
 function friendAct(d) {
   const f = cfg.data.friend, clean = (s) => String(s ?? '').trim().slice(0, 12), id = f.id || require('crypto').randomBytes(8).toString('hex'), color = f.color || COLORS[Math.floor(Math.random() * COLORS.length)], nm = d.name != null && clean(d.name) ? { name: clean(d.name) } : {};
@@ -82,10 +84,10 @@ sight.on('ready', ({ ready: r }) => { const t = JSON.stringify(r); if (t !== saw
 
 // 위치 따라가기: 화면을 작게 1초에 20번 본 숫자로 스크린샷 사이의 자리를 짐작한다.
 let seg = 0; const views = new Views({ file: path.join(DATA, 'views.json.gz') }), chase = new Follow({ file: (k) => path.join(ROOT, 'maps', `${k}.tnm`), dir: path.join(DATA, 'follow'), know: cfg.data.follow.know, views });
-chase.on('start', (p) => { sided(p.map, p, 0); toast('전에 본 시작 화면이라 위치를 바로 잡았습니다. 다르면 스크린샷 키를 눌러 주세요.', 'good', 9000); note('시작 화면', `알아봄 ${p.c.toFixed(2)}`); }); chase.on('learned', () => set({ looks: views.size }));
-function chaseOn(c, fresh) { if (!cfg.data.follow.on || !c || c.done || c.over || !c.t0) return; const L = fresh ? SPAWN[c.map]?.[c.side === 'scav' ? 'scav' : 'pmc'] || [] : []; seg = 0; chase.begin(c.id, c.map, L.map(([x, y, z, yaw, level]) => ({ x, y, z, yaw, level })), fresh && cfg.data.follow.first).then(() => { const p = S.pos; if (p && p.src !== 'demo' && Date.now() - p.t < 3e4) chase.fix(p); }); }
+chase.on('start', (p) => { sided(p.map, p, 0); toast(`${p.pal ? `같이 시작한 ${p.pal}의 자리로 내 위치를 잡았습니다.` : '전에 본 시작 화면이라 위치를 바로 잡았습니다.'} 다르면 스크린샷 키를 눌러 주세요.`, 'good', 9000); note('시작한 자리', p.pal ? '친구 자리로 앎' : `화면으로 알아봄 ${p.c.toFixed(2)}`); }); chase.on('home', (h) => friends.home(h)); chase.on('learned', () => set({ looks: views.size }));
+function chaseOn(c, fresh) { if (!cfg.data.follow.on || !c || c.done || c.over || !c.t0) return; const L = fresh ? SPAWN[c.map]?.[c.side === 'scav' ? 'scav' : 'pmc'] || [] : []; seg = 0; chase.begin(c.id, c.map, L.map(([x, y, z, yaw, level]) => ({ x, y, z, yaw, level })), fresh && cfg.data.follow.first).then(() => { const p = S.pos; if (p && p.src !== 'demo' && Date.now() - p.t < 3e4) chase.fix(p); else for (const w of friends.same()) if (w.st) pal({ ...w.st, name: w.n }); }); }
 chase.on('know', (k) => saveCfg({ follow: { know: k } })); chase.on('anchor', () => sight.tell({ anchor: true })); chase.on('fixed', (r) => { if (r.off != null) note('따라가기', `${Math.round(r.far)} m 를 가는 동안 ${Math.round(r.off)} m 어긋남`); });
-chase.on('est', (e) => { if (!e) { seg = 0; if (S.est) set({ est: null }); return; } const p = { est: e }; if (e.good && e.d > 1.5) friends.here({ x: e.x, z: e.z, y: e.d < 25 ? e.y : null, yaw: e.yaw, r: e.r, level: e.level, t: e.t, est: true }); if (e.good && e.d > 3) { const T = S.trail, l = T.at(-1); if (!l || Math.hypot(l[0] - e.x, l[1] - e.z) > 5) { T.push([e.x, e.z, 0]); seg++; while (T.length > 600) T.shift(); seg = Math.min(seg, T.length); p.trail = T; } } set(p); });
+chase.on('est', (e) => { if (!e) { seg = 0; if (S.est) set({ est: null }); return; } const p = { est: e }; if (e.good && (e.d > 1.5 || e.seen)) friends.here({ x: e.x, z: e.z, y: e.d < 25 ? e.y : null, yaw: e.yaw, r: e.r, level: e.level, t: e.t, est: true }); if (e.good && e.d > 3) { const T = S.trail, l = T.at(-1); if (!l || Math.hypot(l[0] - e.x, l[1] - e.z) > 5) { T.push([e.x, e.z, 0]); seg++; while (T.length > 600) T.shift(); seg = Math.min(seg, T.length); p.trail = T; } } set(p); });
 let cost = null; chase.on('watch', () => { sight.falls = 0; watch(); }); sight.on('look', (m) => chase.look(m.look)); sight.on('saw', ({ saw: r }) => { if (r.cost) { cost = r.cost; if (ENV.NAVI_DEBUG) note('화면 보기에 쓴 CPU', r.cost.join('% · 1초에 '), '장'); } chase.see(r); });
 sight.on('film', (m) => win.overlay.webContents.send('film', m)); ipcMain.on('filmed', (_, r) => chase.film(r)); chase.on('filmed', () => { saveCfg({ follow: { film: false } }); win.overlay.webContents.send('film', null); watch(); note('시험 영상을 남김'); });
 function watch() {
