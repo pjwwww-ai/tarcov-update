@@ -21,8 +21,8 @@ class Lan extends EventEmitter {
       if (q.method !== 'POST' || !/^application\/json/.test(q.headers['content-type'] || '')) return r.writeHead(405, safe).end(); let b = ''; for await (const c of q) { b += c; if (b.length > 1e5) return r.writeHead(413).end(); }
       const j = JSON.parse(b), out = await this.act(j.type, j.data); r.writeHead(200, { ...safe, 'Content-Type': 'application/json' }).end(JSON.stringify(out ?? null)); return;
     }
-    if (q.method !== 'GET') return r.writeHead(405, safe).end(); const p = u.pathname === '/' ? '/ui/phone.html' : u.pathname; if (p === '/data/quests.json' && u.searchParams.get('k') !== this.key) return r.writeHead(401, safe).end();
-    const f = await this.serve(p, u.searchParams); if (!f) return r.writeHead(404, safe).end(); r.writeHead(200, { ...safe, 'Content-Type': f.type, ...(f.csp ? { 'Content-Security-Policy': f.csp } : {}), 'Cache-Control': /\.(tnm|woff2)$/.test(p) ? 'max-age=3600' : 'no-cache' }).end(f.body);
+    if (q.method !== 'GET') return r.writeHead(405, safe).end(); const p = u.pathname === '/' ? '/ui/phone.html' : u.pathname; if (/^\/(data|wiki)\//.test(p) && u.searchParams.get('k') !== this.key) return r.writeHead(401, safe).end();
+    const f = await this.serve(p, u.searchParams); if (!f) return r.writeHead(404, safe).end(); r.writeHead(200, { ...safe, 'Content-Type': f.type, ...(f.csp ? { 'Content-Security-Policy': f.csp } : {}), 'Cache-Control': /\.(tnm|woff2)$|^\/wiki\//.test(p) ? 'max-age=3600' : 'no-cache' }).end(f.body);
   }
 }
 module.exports = { Lan, addresses, mine };

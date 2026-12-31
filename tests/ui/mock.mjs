@@ -2,8 +2,9 @@
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url'; import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url); const { DEFAULTS } = require('../../app/main/settings.js'), { dress } = require('../../app/main/exits.js'); const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'app');
 const T = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css', woff2: 'font/woff2', json: 'application/json', webp: 'image/webp' };
-// DATA=<받아 둔 자료 .json.gz>: 꾸민 자료 대신 진짜 탈출구로 본다
-const real = () => (process.env.DATA ? { ...JSON.parse(require('node:zlib').gunzipSync(fs.readFileSync(process.env.DATA))), quests: [] } : null);
+// DATA=<받아 둔 자료 .json.gz>: 꾸민 자료 대신 진짜 탈출구와 퀘스트로 본다. WIKI=<받아 둔 위키 .json.gz>: 설명 원문까지
+const gz = (f) => JSON.parse(require('node:zlib').gunzipSync(fs.readFileSync(f))); let book = null;
+const real = () => { if (!process.env.DATA) return null; const R = gz(process.env.DATA), { Book } = require('../../app/main/quests.js'), { Wiki } = require('../../app/main/wiki.js'); book ||= new Book({ data: { load: () => R }, wiki: new Wiki({ dir: '/nowhere', seed: process.env.WIKI || path.join(ROOT, 'data/wiki.json.gz') }), dir: path.join(ROOT, 'data') }); return { ...R, quests: book.list('pvp-season'), wiki: book.wiki.load().at }; };
 export const quests = () => {
   const R = real(); if (R) return R;
   const o = (id, text, map, x, y, z, more = {}) => ({ id, type: 'visit', text, maps: [map], at: [{ map, x, y, z }], ...more });
@@ -21,7 +22,8 @@ export const state = (o = {}) => {
   return { ver: '1.0.0', now, settings: { ...structuredClone(DEFAULTS), lan: { on: false, port: 31137 } }, mode: 'pvp-season', game: { logs: 'C:\\Battlestate Games\\Escape from Tarkov\\Logs', shots: 'C:\\Users\\me\\Documents\\Escape from Tarkov\\Screenshots', session: now - 5e6, fs: 1, shotKey: ['SysReq'], front: false }, map: 'customs', pos: null, trail: [], raid: null, plan: { visited: [], shut: [], extra: [], end: 'auto' }, quest: { status: { q1: { s: 'active', t: 1 }, q2: { s: 'active', t: 1 }, q3: { s: 'active', t: 1 } }, objs: {}, picks: [] }, raids, update: { step: 'latest', at: now - 6e4 }, keys: Object.fromEntries(Object.entries(DEFAULTS.keys).map(([k, v]) => [k, { key: v, ok: k !== 'next' }])), lan: { on: false, clients: 0 }, overlay: { big: false, edit: false }, toast: null, data: { at: now, busy: false, v: 1 }, scan: null, ...o };
 };
 export function serve(port = 0) {
-  const s = http.createServer((q, r) => { const p = decodeURIComponent(new URL(q.url, 'http://x').pathname); if (p === '/data/quests.json') return r.writeHead(200, { 'Content-Type': T.json }).end(JSON.stringify(dress(quests(), 'pvp-season'))); const f = path.join(ROOT, p); if (!f.startsWith(ROOT) || !fs.existsSync(f)) return r.writeHead(404).end(); r.writeHead(200, { 'Content-Type': T[f.split('.').pop()] || 'application/octet-stream' }).end(process.env.QUEST && /store\.js$/.test(p) ? fs.readFileSync(f, 'utf8').replace('QUEST = false', 'QUEST = true') : fs.readFileSync(f)); });
+  const s = http.createServer((q, r) => { const p = decodeURIComponent(new URL(q.url, 'http://x').pathname); if (p === '/data/quests.json') return r.writeHead(200, { 'Content-Type': T.json }).end(JSON.stringify(dress(quests(), 'pvp-season'))); if (p === '/data/quest.json') return r.writeHead(200, { 'Content-Type': T.json }).end(JSON.stringify(book ? book.one('pvp-season', new URL(q.url, 'http://x').searchParams.get('id')) : { title: 'Supplier Run', how: 'Find the truck near the old gas station.\n■ Tips\n• Bring a marker', pics: [{ f: 'a.png', c: '지도에 표시한 자리' }, { f: 'b.png', c: 'The truck' }] }));
+    if (p === '/wiki/pic') return r.writeHead(200, { 'Content-Type': 'image/webp' }).end(fs.readFileSync(path.join(ROOT, 'ui/thumbs/customs.webp'))); const f = path.join(ROOT, p); if (!f.startsWith(ROOT) || !fs.existsSync(f)) return r.writeHead(404).end(); r.writeHead(200, { 'Content-Type': T[f.split('.').pop()] || 'application/octet-stream' }).end(fs.readFileSync(f)); });
   return new Promise((ok) => s.listen(port, '127.0.0.1', () => ok({ s, url: `http://127.0.0.1:${s.address().port}` })));
 }
 // 화면 안에 넣는 가짜 다리. act 는 진짜 프로그램처럼 상태를 고쳐 돌려준다

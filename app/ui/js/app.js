@@ -2,7 +2,7 @@
 import { MapView } from './view.js';
 import { baseLabels } from './labels.js';
 import { MAPS, mapName, FLAT } from './ko.js';
-import { S, D, QUEST, on, act, start, phone, now, duration, here } from './store.js';
+import { S, D, on, act, start, phone, now, duration, here } from './store.js';
 import { Guide, pins, say, steps, talk, shotKey, lost } from './guide.js';
 import { short, layered } from './inside.js';
 import { h, fill, icon, ic, dist, clock, ago, josa, $ } from './util.js';
@@ -33,7 +33,7 @@ function menu(at, items) { const r = at.getBoundingClientRect(), m = h('div.card
 function toast(t, kind = '', ms = 5000, btns = []) { $('.toast')?.remove(); const e = h(`div.toast.${kind || 'x'}`, { role: 'status' }, t, btns.map(([n, f]) => h('button.btn.sm', { onclick: () => { e.remove(); f(); } }, n))); $('#over').append(e); setTimeout(() => e.remove(), ms); }
 
 // ── 탭 ─────────────────────────────────────────────
-const TABS = [['map', '지도', 'map'], ['quest', '퀘스트', 'quest'], ['friend', '친구', 'users'], ['record', '생존 기록', 'chart'], ['setup', '설정', 'gear']].filter((t) => (!phone || ['map', 'quest'].includes(t[0])) && (QUEST || t[0] !== 'quest'));
+const TABS = [['map', '지도', 'map'], ['quest', '퀘스트', 'quest'], ['friend', '친구', 'users'], ['record', '생존 기록', 'chart'], ['setup', '설정', 'gear']].filter((t) => !phone || ['map', 'quest'].includes(t[0]));
 const WATCH = { friend: ['settings', 'friends', 'raid', 'pos'], map: ['raid', 'plan', 'settings', 'pos', 'quest', 'D', 'game', 'peek', 'screens'], quest: ['quest', 'D', 'mode', 'data'], record: ['raids', 'scan', 'mode'], setup: ['settings', 'game', 'keys', 'lan', 'update', 'data', 'scan'] };
 function tabs() { fill($('#tabs'), TABS.map(([k, n, i]) => h('button', { role: 'tab', 'aria-selected': String(ui.tab === k), onclick: () => { const side = $('#side'); if (phone && ui.tab === k) side.classList.toggle('shut'); else { side.classList.remove('shut'); go(k); } if (phone) setTimeout(size, 0); } }, icon(i, 19), n))); }
 export function go(k) { ui.tab = mem.tab = k; save(); tabs(); tab(); ui.el.scrollTop = 0; }
@@ -68,7 +68,7 @@ function listText() {
 function mapTab() {
   const M = D.maps[ui.map], end = S.plan?.end, me = here(ui.map), gap = (e) => (me ? Math.hypot(e.x - me.x, e.z - me.z) : null); const scav = isScav(S); const all = M ? M.ex : [], ex = all.filter((e) => e.f === 'shared' || e.f === (scav ? 'scav' : 'pmc')).map((e) => ({ e, w: gate(S, e) })).sort((a, b) => (a.w.t > 2) - (b.w.t > 2) || (me ? gap(a.e) - gap(b.e) : Math.min(a.w.t, 2) - Math.min(b.w.t, 2)));
   const row = (id, name, sub, cls, i, v, e, off, seen) => h(`button.li${end === id ? '.on' : ''}${off ? '.no' : ''}${e ? '.ext' : ''}`, { onclick: () => { act('end', { id }); if (e) fly(e); } }, h(`span.dot.${cls}`, { html: ic(i, 13, 2.4) }), h('span.t', {}, h('b', {}, name), seen ? h('small.ex', {}, '이번 판 목록에 있음') : null, sub ? h('small', {}, sub) : null), v != null || e ? h('span.v', {}, [e && lvl(e) != null ? short(view.map, lvl(e)) : null, v != null ? dist(v) : null].filter(Boolean).join(' · ')) : null);
-  const auto = guide?.end && end === 'auto' ? guide.end.name : null, L = S.settings.layers, lay = [['extract', '탈출구', 'exit'], ['transit', '맵 이동', 'swap'], ['quest', '퀘스트', 'target'], ['boss', '보스', 'skull'], ['lock', '잠긴 문', 'lock'], ['switch', '스위치', 'bolt'], ['hazard', '위험 지역', 'warn'], ['btr', 'BTR 정류장', 'bus'], ['gun', '거치 총', 'gun']].filter((l) => QUEST || l[0] !== 'quest');
+  const auto = guide?.end && end === 'auto' ? guide.end.name : null, L = S.settings.layers, lay = [['extract', '탈출구', 'exit'], ['transit', '맵 이동', 'swap'], ['quest', '퀘스트', 'target'], ['boss', '보스', 'skull'], ['lock', '잠긴 문', 'lock'], ['switch', '스위치', 'bolt'], ['hazard', '위험 지역', 'warn'], ['btr', 'BTR 정류장', 'bus'], ['gun', '거치 총', 'gun']];
   const extra = (S.plan?.extra || []).filter((x) => x.map === ui.map), big = loaded && loaded === ui.map ? view.houses.list.filter((q) => q.names.length) : []; const set = (p) => act('settings', p), needs = scav ? [] : Object.keys(NEED).filter((n) => ex.some(({ e }) => e.need?.includes(n)));
   const LG = layerGuide([...ex.map((x) => x.e), ...(M?.tr || [])]), few = view?.map?.floors.length < 5; fill(ui.el, first(), few ? LG : null,
     h('section.s', {}, h('h3', {}, '어디로 나갈까요', phone ? null : h('span.seg', { style: { padding: '2px' } }, [['pmc', 'PMC'], ['scav', '스캐브']].map(([k, n]) => h(`button${(scav ? 'scav' : 'pmc') === k ? '.on' : ''}`, { onclick: () => set({ faction: k }), disabled: !!S.raid?.side }, n)))), ex.length ? h('p.sub', {}, S.raid?.fromKo && !scav ? `${S.raid.fromKo}에서 출발한 판입니다. ` : S.mode === 'pvp-season' && !scav ? '시즌 PvP 조건입니다. ' : '', listText()) : null, needs.length ? h('div.have', {}, h('span', {}, '갖춘 것'), needs.map((n) => h(`button.chip${has(S, n) ? '.on' : ''}`, { 'aria-pressed': String(has(S, n)), title: NEED[n][1], onclick: () => set({ have: { [n]: !has(S, n) } }) }, NEED[n][0]))) : null,

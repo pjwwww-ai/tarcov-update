@@ -23,6 +23,12 @@ const GIFT = [
   [/^\+(\d+) daily operational task with (.+) reward$/i, (m, C) => `${josa(C.item(m[2]), '을', '를')} 주는 일일 임무 ${m[1]}개 늘어남`], [/Arena item transfer service/i, () => '아레나와 물건을 주고받는 서비스 (본캐릭터)'], [/^\?,\?\?\? Dollars$/i, () => '달러 (위키에 아직 액수가 없음)'], [/^([\d,]+) Dollars \(\?\?\? with Unheard\)$/i, (m) => `${m[1]} 달러`],
 ];
 const MORE = [[/^clothing$/i, () => '옷'], [/^\(variant (.+)\)$/i, (m) => `${m[1]}형`], [/^\(Black\)$/i, () => '검은색'], [/^\(FDE\)$/i, () => '모래색'], [/only obtainable in the PvE/i, () => 'PvE에서만, 언허드 에디션은 빼고'], [/Edge of Darkness/i, () => 'EoD 에디션을 산 사람만'], [/^\((\d+)× in the PvE mode\)$/i, (m) => `PvE에서는 ${m[1]}개`]];
+// 위키 사진 설명에 자주 나오는 말
+const CAP = [
+  [/^(?:room |building |house |warehouse |approximate )?locations? (?:is |are )?marked on (?:the )?map\.?$/i, () => '지도에 표시한 자리'], [/^(?:room|building|warehouse|garage|stores?|area) (?:is |are )?marked on (?:the )?map\.?$/i, () => '지도에 표시한 자리'], [/^(?:stash(?:ing)?|placement|planting) (?:locations?|spots?) marked on (?:the )?map\.?$/i, () => '놓을 자리를 지도에 표시'], [/^(?:kill|flare|elimination) area marked on (?:the )?map\.?$/i, () => '정해진 구역을 지도에 표시'],
+  [/^(.+?)(?: locations?)?(?: is| are)? marked on (?:the )?map\.?$/i, (m) => `지도에 표시: ${m[1]}`], [/^(?:the )?doors? to the room\.?$/i, () => '방 문'], [/^(?:the )?(?:stash(?:ing)?|placement|planting) (?:location|spot|place)\.?$/i, () => '놓을 자리'], [/^the extraction\.?$/i, () => '탈출구'], [/^the transit\.?$/i, () => '맵을 옮겨 가는 곳'], [/^the (?:wanted )?(building|house|office|store|garage|train|convoy|equipment|vehicle|room|apartment|warehouse|bunker|laboratory|playground)\.?$/i, (m) => ({ building: '그 건물', house: '그 집', office: '그 사무실', store: '그 가게', garage: '그 차고', train: '기차', convoy: '호송대', equipment: '장비', vehicle: '그 차', room: '그 방', apartment: '그 아파트', warehouse: '그 창고', bunker: '그 벙커', laboratory: '실험실', playground: '놀이터' })[m[1].toLowerCase()]],
+  [/^spawn (?:location )?#?(\d+)\.?$/i, (m) => `나오는 자리 ${m[1]}`], [/^spawn (?:location )?#?(\d+): (.+)$/i, (m) => `나오는 자리 ${m[1]}: ${m[2]}`], [/^way to (?:the )?(.+)$/i, (m) => `가는 길: ${m[1]}`], [/^doors? to (?:the )?(.+)$/i, (m) => `들어가는 문: ${m[1]}`], [/^(?:the )?entrance to (?:the )?(.+)$/i, (m) => `입구: ${m[1]}`], [/^(north|south|east|west)ern entrance\.?$/i, (m) => `${{ north: '북', south: '남', east: '동', west: '서' }[m[1].toLowerCase()]}쪽 입구`],
+];
 const first = (T, s, C) => { for (const [r, f] of T) { const m = r.exec(s || ''); if (m) return typeof f === 'function' ? f(m, C) : f; } return null; };
 
 // ── 할 일 짝짓기 ────────────────────────────────────
@@ -115,7 +121,7 @@ class Book {
     }); this.mem[mode] = { key, list }; return list;
   }
   // 위키 원문과 사진 목록은 열어 본 퀘스트 것만 보낸다
-  one(mode, id) { const q = this.list(mode).find((x) => x.id === id), t = q && (this.data.load(mode).quests.find((x) => x.id === id) || { en: q.en, page: q.en, obj: [] }), p = t && this.page(t); return p ? { title: p.title, how: p.how || '', pics: p.pics || [], ed: p.ed } : null; }
+  one(mode, id) { const q = this.list(mode).find((x) => x.id === id), t = q && (this.data.load(mode).quests.find((x) => x.id === id) || { en: q.en, page: q.en, obj: [] }), p = t && this.page(t); return p ? { title: p.title, how: p.how || '', pics: (p.pics || []).map((x) => { const c = first(CAP, x.c); return { f: x.f, c: c || x.c, ...(c && !c.includes(': ') ? {} : { e: c ? x.c : undefined }) }; }), ed: p.ed } : null; }
   titles(mode) { return uniq(this.data.load(mode).quests.map((q) => q.page || q.en).filter(Boolean)); }
 }
 const named = (r, C) => name(r, C).replace(/ \(quest\)$/i, ''); function name(r, C) { const n = /\(Prestige (\d+)\)$/.exec(r.p?.title || ''), t = han(r.q.name) ? r.q.name : C.quest(r.p?.title || r.q.en) || r.q.name; return n && !/\d/.test(t) ? `${t} (프레스티지 ${n[1]})` : n ? t.replace(/\(Prestige (\d+)\)/, '(프레스티지 $1)') : t; }

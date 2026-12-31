@@ -10,7 +10,7 @@ process.on('uncaughtException', (e) => note('오류', e)); process.on('unhandled
 if (!app.requestSingleInstanceLock()) { app.exit(0); return; }
 
 const { settingsFile, merge, JsonFile } = require('./settings'); const { findLogs, shotDirs } = require('./paths'); const { LogWatcher, history, sessions } = require('./logwatch'); const { RaidTracker, record, readResult, stats } = require('./raids');
-const { ShotWatcher } = require('./shots'); const { Updater } = require('./updater'); const { Data } = require('./data'); const { startSide, sideName } = require('./exits'); const { ListReader } = require('./exitlist'); const { Follow } = require('./follow'); const { Friends, COLORS, newCode, okCode } = require('./friends'); const SPAWN = require('./spawns.json'); const { Sight } = require('./sight'); const { Lan } = require('./lan'); const front = require('./front'); const { mapName, mapKey } = require('./maps'); const { makeWindows } = require('./windows');
+const { ShotWatcher } = require('./shots'); const { Updater } = require('./updater'); const { Data } = require('./data'); const { Wiki } = require('./wiki'); const { Book } = require('./quests'); const { startSide, sideName } = require('./exits'); const { ListReader } = require('./exitlist'); const { Follow } = require('./follow'); const { Friends, COLORS, newCode, okCode } = require('./friends'); const SPAWN = require('./spawns.json'); const { Sight } = require('./sight'); const { Lan } = require('./lan'); const front = require('./front'); const { mapName, mapKey } = require('./maps'); const { makeWindows } = require('./windows');
 
 const cfg = settingsFile(DATA), quests = new JsonFile(path.join(DATA, 'quests.json'), { modes: {}, scanned: 0 }), book = new JsonFile(path.join(DATA, 'raids.json'), { list: [], scanned: 0 });
 const qs = (m = S.mode) => (quests.data.modes[m] ||= { status: {}, objs: {}, picks: [] });
@@ -27,15 +27,19 @@ const saveCfg = (p) => { cfg.data = merge(cfg.data, p); cfg.save(); set({ settin
 const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', woff2: 'font/woff2', json: 'application/json; charset=utf-8', svg: 'image/svg+xml', png: 'image/png', wasm: 'application/wasm', tnm: 'application/octet-stream', gz: 'application/octet-stream', txt: 'text/plain; charset=utf-8' };
 const CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' data: blob:; object-src 'none'; base-uri 'none'";
 async function serve(p, q) {
-  if (p === '/data/quests.json') return { type: TYPES.json, body: Buffer.from(JSON.stringify(data.load(q?.get('m') || S.mode))) };
+  const m = /^[\w-]{1,20}$/.test(q?.get('m') || '') ? q.get('m') : S.mode, json = (o) => ({ type: TYPES.json, body: Buffer.from(JSON.stringify(o)) });
+  if (p === '/data/quests.json') return json({ ...data.load(m), quests: tasks.list(m), wiki: wiki.load().at }); if (p === '/data/quest.json') return json(tasks.one(m, q?.get('id')));
+  if (p === '/wiki/pic') return wiki.pic(q?.get('f')).catch((e) => (note('위키 사진', e), null)); // 위키 퀘스트 쪽에 있는 사진만
   const rel = path.posix.normalize(decodeURIComponent(p)).replace(/^\/+/, ''); if (!/^(ui|maps)\//.test(rel) || rel.includes('..') || rel.includes('\\') || rel.includes('\0')) return null;
   try { const body = await fs.promises.readFile(path.join(ROOT, ...rel.split('/'))); const ext = rel.split('.').pop(); return { type: TYPES[ext] || 'application/octet-stream', body, csp: ext === 'html' ? CSP : null }; } catch { return null; }
 }
 protocol.registerSchemesAsPrivileged([{ scheme: 'navi', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 
 // ── 자료 ──────────────────────────────────────────
-const data = new Data({ dir: DATA, bundled: path.join(ROOT, 'data'), fetch: (u, o) => net.fetch(u, o) });
-async function refresh(force) { if (S.data.busy) return; const mode = S.mode; set({ data: { ...S.data, busy: true, error: null } }); try { await data.refresh(mode, force); set({ data: { at: data.load(mode).at, mode, busy: false, v: Date.now() } }); } catch (e) { note('자료', e); set({ data: { at: data.load(mode).at, mode, busy: false, error: force ? '자료 서버에 닿지 못했습니다. 저장된 자료를 씁니다.' : null, v: S.data.v } }); } }
+const data = new Data({ dir: DATA, bundled: path.join(ROOT, 'data'), fetch: (u, o) => net.fetch(u, o) }), wiki = new Wiki({ dir: DATA, seed: path.join(ROOT, 'data', 'wiki.json.gz'), fetch: (u, o) => net.fetch(u, o) }), tasks = new Book({ data, wiki, dir: path.join(ROOT, 'data') });
+// 위키의 퀘스트 글은 일주일에 한 번, 레이드가 아닐 때 받는다
+async function wikiUp(force) { if (S.raid) return; try { if (await wiki.refresh(tasks.titles(S.mode), force)) { note('위키', `퀘스트 ${Object.keys(wiki.load().pages).length}쪽을 받음`); set({ data: { ...S.data, v: Date.now() } }); } } catch (e) { note('위키', e); } }
+async function refresh(force) { if (S.data.busy) return; const mode = S.mode; set({ data: { ...S.data, busy: true, error: null } }); try { await data.refresh(mode, force); set({ data: { at: data.load(mode).at, mode, busy: false, v: Date.now() } }); } catch (e) { note('자료', e); set({ data: { at: data.load(mode).at, mode, busy: false, error: force ? '자료 서버에 닿지 못했습니다. 저장된 자료를 씁니다.' : null, v: S.data.v } }); } await wikiUp(force); }
 function setMode(m) { if (S.mode === m) return; set({ mode: m, quest: qs(m), data: { at: data.load(m).at, mode: m, busy: false, v: Date.now() } }); refresh(); }
 
 // ── 레이드 ─────────────────────────────────────────
