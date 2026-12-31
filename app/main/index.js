@@ -84,6 +84,7 @@ const gameDisplay = () => { try { if (lastGame?.rect) { const p = screen.screenT
 function tick() {
   const o = cfg.data.overlay, f = front.ready ? front.current() : null; if (isGame(f)) lastGame = f; const g = f ? isGame(f) : null;
   const raid = S.raid && ['loading', 'countdown', 'in'].includes(S.raid.state); let show = S.overlay.edit || S.overlay.big || (o.on && (o.when === 'always' || o.when === 'game' || raid)); if (show && g === false && !S.overlay.edit && o.when !== 'always') show = false; if (S.overlay.test > Date.now()) show = true;
+  holdKeys(!front.ready || !!g || !!BrowserWindow.getFocusedWindow());
   win.showOverlay(show, gameDisplay()); if (S.game.front !== g) set({ game: { ...S.game, front: g } });
 }
 
@@ -95,7 +96,9 @@ const DO = {
 // 레이드에 들어가지 않고도 게임 위에 뜨는지 15초 동안 보여 준다
 let testT; function tryOverlay(map, ms = 15e3) { clearTimeout(testT); if (!S.map && map) set({ map }); set({ overlay: { ...S.overlay, test: Date.now() + ms } }); saveCfg({ overlay: { on: true }, told: { test: true } }); tick(); testT = setTimeout(() => { set({ overlay: { ...S.overlay, test: 0 } }); tick(); }, ms + 100); }
 function edit(on) { set({ overlay: { ...S.overlay, edit: on } }); win.setEdit(on); tick(); if (!on && lastGame && front.ready) front.activate(lastGame.h); }
-function bindKeys() { globalShortcut.unregisterAll(); const K = {}; for (const [id, key] of Object.entries(cfg.data.keys)) { let ok = false; if (key) try { ok = globalShortcut.register(key, DO[id]); } catch {} K[id] = { key, ok: !key || ok }; } set({ keys: K }); }
+// 단축키는 게임이나 이 프로그램이 앞에 있을 때만 잡는다. 다른 프로그램에서 F7, F9 같은 키를 쓰는 데 걸리지 않게
+let bound = false; function bindKeys() { globalShortcut.unregisterAll(); const K = {}; for (const [id, key] of Object.entries(cfg.data.keys)) { let ok = false; if (key) try { ok = globalShortcut.register(key, DO[id]); } catch {} K[id] = { key, ok: !key || ok }; } bound = true; if (JSON.stringify(K) !== JSON.stringify(S.keys)) set({ keys: K }); }
+function holdKeys(on) { if (on === bound) return; if (on) bindKeys(); else { globalShortcut.unregisterAll(); bound = false; } }
 
 // ── 화면에서 온 부탁 ───────────────────────────────
 async function act(type, d = {}) {
