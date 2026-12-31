@@ -3,7 +3,8 @@
 export const QUEST = false;
 export const S = {}; const subs = new Set(); let api = null, skew = 0; export let D = { maps: {}, quests: [], byId: new Map(), at: 0 };
 export const phone = !window.navi; export const on = (f) => { subs.add(f); return () => subs.delete(f); }; export const act = (t, d) => api.act(t, d); export const now = () => Date.now() + skew;
-const put = (p) => { if (p.now) skew = phone ? p.now - Date.now() : 0; Object.assign(S, p); for (const f of subs) f(p); };
+export const duration = (r) => { const M = D.maps[r?.map]; return M ? M.durs?.[r.loc] ?? M.dur : null; }; // 밤 팩토리처럼 같은 자리라도 시간이 다른 맵이 있다
+const put = (p) => { if (p.now) skew = phone ? p.now - Date.now() : 0; Object.assign(S, p, { skew }); for (const f of subs) f(p); };
 function phoneApi() {
   const k = location.hash.slice(1) || localStorage.navi || ''; if (k) localStorage.navi = k; let first, es; const got = new Promise((r) => (first = r));
   const open = () => { es = new EventSource('/api/events?k=' + encodeURIComponent(k)); es.onmessage = (e) => { const p = JSON.parse(e.data); if (first) { first(p); first = null; } else put(p); put({ link: true }); }; es.onerror = () => { put({ link: false }); if (es.readyState === 2) setTimeout(open, 3000); }; }; open();

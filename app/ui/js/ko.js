@@ -4,8 +4,9 @@ export const MAPS = [
   ['ground-zero', '그라운드 제로', ['sandbox', 'sandbox_high', 'sandbox_start']], ['factory', '팩토리', ['factory4_day', 'factory4_night']], ['customs', '세관', ['bigmap']],
   ['interchange', '인터체인지', ['interchange']], ['woods', '삼림', ['woods']], ['shoreline', '해안선', ['shoreline']], ['reserve', '리저브', ['rezervbase']],
   ['lighthouse', '등대', ['lighthouse']], ['streets-of-tarkov', '스트리트', ['tarkovstreets']], ['the-lab', '연구소', ['laboratory']], ['the-labyrinth', '미궁', ['labyrinth']],
-  ['terminal', '터미널', ['terminal']], ['icebreaker', '쇄빙선', ['icebreaker']],
+  ['terminal', '터미널', ['terminal']], ['icebreaker', '쇄빙선', ['icebreaker']], ['end-of-the-line', '선로의 끝', ['end_of_line']],
 ];
+export const FLAT = new Set(['end-of-the-line']); // 아직 3D 지도가 없는 맵
 export const mapName = (key) => MAPS.find((m) => m[0] === key)?.[1] || key;
 export const mapByGameId = (id) => { const q = String(id || '').toLowerCase(); return MAPS.find((m) => m[2].includes(q))?.[0] || MAPS.find((m) => m[2].some((n) => q.startsWith(n)))?.[0] || null; };
 

@@ -18,7 +18,7 @@ class RaidTracker extends EventEmitter {
         const map = mapKey(e.location); if (!map) { this.emit('unknown', e.location); break; }
         if (c && !c.done) { if (c.id === e.id && c.map === map) break; this.finish(c, e.time); } // 끝난 기록이 없는 앞 레이드
         const from = this.lastTransit && e.time - this.lastTransit.time < 10 * 60e3 ? this.lastTransit : null, group = this.group || !!from?.group; this.group = false;
-        this.cur = { id: e.id || String(e.time), map, mode: this.mode, online: e.online, t: e.time, t0: null, t1: null, side: null, group, result: null, by: null, from: from?.id || null, state: 'loading' };
+        this.cur = { id: e.id || String(e.time), map, loc: String(e.location || '').toLowerCase(), mode: this.mode, online: e.online, t: e.time, t0: null, t1: null, side: null, group, result: null, by: null, from: from?.id || null, state: 'loading' };
         this.lastTransit = null; this.emit('raid', this.cur); break;
       }
       case 'starting': if (c && !c.done) { c.starting = e.time; c.state = 'countdown'; this.emit('change', c); } break;

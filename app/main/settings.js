@@ -7,6 +7,7 @@ const DEFAULTS = {
   keys: { overlay: 'F6', zoom: 'F7', big: 'F8', edit: 'F9', next: 'F10' },
   route: { mode: 'fast', end: true }, layers: { extract: true, transit: true, quest: true, boss: false, lock: false, switch: false, hazard: true, btr: false, gun: false },
   lan: { on: false, port: 31137, key: '' }, ocr: true, faction: 'pmc', lang: 'ko', window: null,
+  have: {}, // 탈출구에 필요한 것 가운데 갖춘 것
   start: true, told: { pos: false, test: false }, // 처음 준비 목록
 };
 const merge = (d, s) => { const o = { ...d }; for (const k in s || {}) o[k] = d[k] && typeof d[k] === 'object' && !Array.isArray(d[k]) && s[k] && typeof s[k] === 'object' ? merge(d[k], s[k]) : s[k]; return o; };
