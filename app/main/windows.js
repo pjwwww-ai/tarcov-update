@@ -31,7 +31,7 @@ function makeWindows({ ROOT, cfg, S, saveCfg, note, onClose, quit, toggle, hidde
   W.setEdit = (on) => { ov.setFocusable(on); ov.setIgnoreMouseEvents(!on); ov.setSkipTaskbar(true); if (on) { ov.show(); ov.focus(); } else { ov.blur(); if (!S.overlay.big) { const b = ov.getBounds(), a = (disp || screen.getPrimaryDisplay()).bounds; saveCfg({ overlay: { x: b.x - a.x, y: b.y - a.y, w: b.width, h: b.height } }); } } };
   let base = null; W.resizeBy = ({ start, dx = 0, dy = 0 }) => { if (start) { base = ov.getBounds(); return; } if (!base) return; ov.setBounds({ x: base.x, y: base.y, width: Math.max(200, Math.min(900, Math.round(base.width + dx))), height: Math.max(160, Math.min(900, Math.round(base.height + dy))) }); };
   W.send = (ch, p) => { for (const w of [main, ov]) if (!w.isDestroyed()) w.webContents.send(ch, p); };
-  W.open = () => { if (main.isMinimized()) main.restore(); main.show(); main.setAlwaysOnTop(true); main.moveTop(); main.focus(); main.setAlwaysOnTop(false); }; // 윈도우가 앞으로 나오는 것을 막아도 다른 창에 가려지지 않게
+  let up; W.open = () => { if (main.isMinimized()) main.restore(); main.show(); main.setAlwaysOnTop(true); main.moveTop(); main.focus(); clearTimeout(up); up = setTimeout(() => { main.setAlwaysOnTop(false); main.moveTop(); }, 300); }; // 윈도우가 앞으로 나오는 것을 막아도 다른 창에 가려지지 않게. 바로 되돌리면 순서가 안 바뀔 때가 있다
   try { const im = nativeImage.createFromPath(icon).resize({ width: 16, height: 16 }); const tray = (W.tray = new Tray(im)); tray.setToolTip('타르코프 내비'); tray.on('click', W.open); tray.setContextMenu(Menu.buildFromTemplate([{ label: '타르코프 내비 열기', click: W.open }, { label: '게임 위 작은 창 켜기/끄기', click: toggle }, { type: 'separator' }, { label: '끝내기', click: quit }])); } catch (e) { note('아이콘', e); }
   return W;
 }
