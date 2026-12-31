@@ -72,7 +72,7 @@ function friendAct(d) {
 }
 // 화면 보기: 보조 프로세스(eyes.js)가 게임이 맨 앞에 있고 볼 것이 있을 때만 게임 화면을 본다.
 const sight = new Sight(() => utilityProcess.fork(path.join(__dirname, 'eyes.js'), [front.file || ''], { serviceName: '타르코프 내비 눈', stdio: 'ignore' })); let sawAs = '';
-sight.on('ready', ({ ready: r }) => { const t = JSON.stringify(r); if (t !== sawAs) note('화면 보기', (sawAs = t)); if (S.blind) set({ blind: null }); }); sight.on('fell', (code) => note('화면 보기가 꺼짐', String(code))); sight.on('fail', ({ fail, n }) => { note('화면 보기', fail, `${n}번째`); if (n >= 10 && !S.blind) set({ blind: fail }); });
+sight.on('ready', ({ ready: r }) => { const t = JSON.stringify(r); if (t !== sawAs) note('화면 보기', (sawAs = t)); if (S.blind) set({ blind: null }); }); sight.on('fell', (code) => note('화면 보기가 꺼짐', String(code))); sight.on('fail', ({ fail, n }) => { note('화면 보기', fail, `${n}번째`); if (n >= 10 && !S.blind) { set({ blind: fail }); toast('게임 화면을 받지 못해 따라가기와 화면 읽기를 쉽니다. 스크린샷을 찍으면 위치는 그대로 나옵니다.', 'info', 9000); } });
 
 // 위치 따라가기: 화면을 작게 1초에 20번 본 숫자로 스크린샷 사이의 자리를 짐작한다.
 let seg = 0; const chase = new Follow({ file: (k) => path.join(ROOT, 'maps', `${k}.tnm`), dir: path.join(DATA, 'follow'), know: cfg.data.follow.know });

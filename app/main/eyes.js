@@ -6,7 +6,7 @@ const port = process.parentPort || { on: (e, f) => process.on(e, (data) => f({ d
 const STEP = 50, ROWS = 180, now = () => performance.now(), nap = (ms) => new Promise((r) => setTimeout(r, Math.max(0, ms)));
 // on: 게임이 맨 앞에 있음, game: 게임 창 자리(실제 점), watch: 따라가기 { fov, mask, film }, list: 탈출구 목록 자리, page: 결과 화면 자리(모두 게임 창에 대한 비율)
 const want = { on: false, game: null, watch: null, list: null, page: null }; let koffi = null, dup = null, up = false, area = null, W = null, C = {}, eye = null, going = false, moved = false, fails = 0, asks = [];
-let last = null, clock = 0, none = 0, born = 0, n = 0, t0 = 0, cpu = null; const kind = () => JSON.stringify([want.watch.fov, want.watch.mask]), busy = () => want.on && !!(want.watch || want.list || want.page);
+let last = null, clock = 0, none = 0, born = 0, n = 0, t0 = 0, cpu = 0; const used = () => { const c = process.cpuUsage(); return c.user + c.system; }; const kind = () => JSON.stringify([want.watch.fov, want.watch.mask]), busy = () => want.on && !!(want.watch || want.list || want.page);
 
 port.on('message', ({ data: m }) => {
   if (m.want) { const g = JSON.stringify(want.game); Object.assign(want, m.want); if (g !== JSON.stringify(want.game)) moved = true; }
@@ -14,7 +14,7 @@ port.on('message', ({ data: m }) => {
 });
 
 async function run() {
-  going = true; tick(1); for (let due = now(); busy(); ) {
+  going = true; tick(1); t0 = now(); cpu = used(); n = 0; for (let due = now(); busy(); ) {
     try { if (moved) shut(); if (!up) open(); await look(); } catch (e) { shut(); if (++fails === 1 || fails % 10 === 0) say({ fail: String(e.message || e), n: fails }); await nap(Math.min(3000, 250 * fails)); due = now(); continue; }
     due = Math.max(due + (want.watch ? STEP : 4 * STEP), now()); await nap(due - now());
   } shut(); tick(0); going = false;
@@ -49,7 +49,7 @@ async function look() {
 // 돈 각도와 움직인 쪽을 잰다. 그림이 한동안 그대로였으면(소지품 창) 그동안은 움직이지 않은 것으로 친다
 function see(Y, t) {
   const gap = last == null ? STEP : t - last; last = t; clock += none >= 3 && gap > 200 ? STEP : Math.max(5, gap); none = 0; n++; if (want.watch.film) say({ film: Buffer.from(Y), t: Date.now(), w: W.w, h: ROWS });
-  const r = eye.feed(Y, W.w, clock), T = now(); if (!r) return; delete r.e; delete r.g; if (T - t0 > 10e3) { const c = process.cpuUsage(); if (t0 && T - t0 < 15e3) r.cost = [Math.round((c.user + c.system - cpu) / (T - t0)) / 10, Math.round((n * 1e4) / (T - t0)) / 10]; t0 = T; cpu = c.user + c.system; n = 0; } say({ saw: r }); // cost: CPU 한 개의 몇 %, 1초에 본 장 수
+  const r = eye.feed(Y, W.w, clock), T = now(); if (!r) return; delete r.e; delete r.g; if (T - t0 > 10e3) { const c = used(); r.cost = [Math.round((c - cpu) / (T - t0)) / 10, Math.round((n * 1e4) / (T - t0)) / 10]; t0 = T; cpu = c; n = 0; } say({ saw: r }); // cost: CPU 한 개의 몇 %, 1초에 본 장 수
 }
 // 탈출구 목록: 1초에 한 번, 글줄이 여러 개 떠 있을 만한 그림일 때만 넘긴다. 놓칠 수 있으니 가끔은 그냥 넘겨 본다. 읽는 동안에는 기다린다
 async function rows(c, T) {

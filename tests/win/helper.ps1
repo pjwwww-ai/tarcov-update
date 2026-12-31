@@ -15,6 +15,8 @@ public class U {
  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int n);
  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int w, int d, uint f);
+ [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] public struct DEVMODE { [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName; public short dmSpecVersion, dmDriverVersion, dmSize, dmDriverExtra; public int dmFields, dmPositionX, dmPositionY, dmDisplayOrientation, dmDisplayFixedOutput; public short dmColor, dmDuplex, dmYResolution, dmTTOption, dmCollate; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName; public short dmLogPixels; public int dmBitsPerPel, dmPelsWidth, dmPelsHeight, dmDisplayFlags, dmDisplayFrequency, a, b, c, d, e, f, g, h; }
+ [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool EnumDisplaySettingsW(string n, int m, ref DEVMODE d);
  public delegate bool Each(IntPtr h, IntPtr p);
  [DllImport("user32.dll")] public static extern bool EnumWindows(Each f, IntPtr p);
  public static string List() { var o = new StringBuilder(); EnumWindows((h, p) => { if (IsWindowVisible(h)) { var s = new StringBuilder(200); if (GetWindowTextW(h, s, 200) > 0) o.Append(s).Append(" / "); } return true; }, IntPtr.Zero); return o.ToString(); }
@@ -25,7 +27,7 @@ $in = New-Object IO.StreamReader([Console]::OpenStandardInput(), (New-Object Tex
 while ($null -ne ($l = $in.ReadLine())) {
   $a = $l.Split('|'); $r = 'ok'
   try { switch ($a[0]) {
-    'shot' { $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object Drawing.Bitmap $b.Width, $b.Height; $g = [Drawing.Graphics]::FromImage($i); $g.CopyFromScreen(0, 0, 0, 0, $i.Size); $i.Save($a[1]); $g.Dispose(); $i.Dispose(); $r = "$($b.Width)x$($b.Height)" }
+    'shot' { $d = New-Object U+DEVMODE; $d.dmSize = [Runtime.InteropServices.Marshal]::SizeOf($d); [U]::EnumDisplaySettingsW([NullString]::Value, -1, [ref]$d) | Out-Null; $b = New-Object Drawing.Size $d.dmPelsWidth, $d.dmPelsHeight; $i = New-Object Drawing.Bitmap $b.Width, $b.Height; $g = [Drawing.Graphics]::FromImage($i); $g.CopyFromScreen(0, 0, 0, 0, $i.Size); $i.Save($a[1]); $g.Dispose(); $i.Dispose(); $r = "$($b.Width)x$($b.Height)" }
     'pixel' { $i = New-Object Drawing.Bitmap 1, 1; $g = [Drawing.Graphics]::FromImage($i); $g.CopyFromScreen([int]$a[1], [int]$a[2], 0, 0, $i.Size); $c = $i.GetPixel(0, 0); $r = "$($c.R),$($c.G),$($c.B)" }
     'click' { [U]::SetCursorPos([int]$a[1], [int]$a[2]) | Out-Null; Start-Sleep -m 80; [U]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -m 40; [U]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero) }
     'key' { $k = [byte][Convert]::ToInt32($a[1], 16); [U]::keybd_event($k, 0, 0, [UIntPtr]::Zero); Start-Sleep -m 50; [U]::keybd_event($k, 0, 2, [UIntPtr]::Zero) }
@@ -37,6 +39,8 @@ while ($null -ne ($l = $in.ReadLine())) {
       if ([U]::GetForegroundWindow() -ne $h) { [U]::SetCursorPos(6, 6) | Out-Null; Start-Sleep -m 60; [U]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [U]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -m 200 }
       $r = "$([U]::GetForegroundWindow() -eq $h) $h" }
     'list' { $r = [U]::List() }
+    'res' { Set-DisplayResolution -Width ([int]$a[1]) -Height ([int]$a[2]) -Force *> $null; Start-Sleep 2; $d = New-Object U+DEVMODE; $d.dmSize = [Runtime.InteropServices.Marshal]::SizeOf($d); [U]::EnumDisplaySettingsW([NullString]::Value, -1, [ref]$d) | Out-Null; $r = "$($d.dmPelsWidth)x$($d.dmPelsHeight)" }
+    'cpus' { $r = [Math]::Round((Get-Process $a[1] | ForEach-Object { $_.TotalProcessorTime.TotalMilliseconds } | Measure-Object -Sum).Sum) }
     'cpu' { $r = [Math]::Round((Get-Process -Id ([int]$a[1])).TotalProcessorTime.TotalMilliseconds) }
     'jpg' { $i = [Drawing.Image]::FromFile($a[1]); $e = [Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' }; $p = New-Object Drawing.Imaging.EncoderParameters 1; $p.Param[0] = New-Object Drawing.Imaging.EncoderParameter ([Drawing.Imaging.Encoder]::Quality), ([long]72); $i.Save($a[2], $e, $p); $i.Dispose() }
     'seen' { $h = [U]::FindWindowW([NullString]::Value, $a[1]); $r = "$([U]::IsWindowVisible($h))" }
