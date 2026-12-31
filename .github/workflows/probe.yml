@@ -1,0 +1,22 @@
+name: probe
+on:
+  push:
+    branches: [ci-probe]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: info
+        shell: pwsh
+        run: |
+          Get-ComputerInfo OsName,OsVersion,CsTotalPhysicalMemory | Format-List
+          Get-CimInstance Win32_VideoController | Format-List Name,CurrentHorizontalResolution,CurrentVerticalResolution
+          node -v; python --version; Get-Command makensis -ErrorAction SilentlyContinue | Format-List Source
+          query user
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+          [System.Windows.Forms.Screen]::AllScreens | Format-List
+          $b=New-Object System.Drawing.Bitmap 800,600; $g=[System.Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(0,0,0,0,$b.Size); "pixel " + $b.GetPixel(400,300)
+          Get-ChildItem 'C:\Program Files*\Microsoft\EdgeWebView\Application' -ErrorAction SilentlyContinue | Select Name
