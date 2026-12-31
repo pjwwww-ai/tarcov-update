@@ -31,17 +31,29 @@ function toast(t, kind = '', ms = 5000, btns = []) { $('.toast')?.remove(); cons
 
 // ── 탭 ─────────────────────────────────────────────
 const TABS = [['map', '지도', 'map'], ['quest', '퀘스트', 'quest'], ['record', '생존 기록', 'chart'], ['setup', '설정', 'gear']].filter((t) => (!phone || ['map', 'quest'].includes(t[0])) && (QUEST || t[0] !== 'quest'));
-const NEED = { map: ['raid', 'plan', 'settings', 'pos', 'quest', 'D'], quest: ['quest', 'D', 'mode', 'data'], record: ['raids', 'scan', 'mode'], setup: ['settings', 'game', 'keys', 'lan', 'update', 'data', 'scan'] };
+const NEED = { map: ['raid', 'plan', 'settings', 'pos', 'quest', 'D', 'game'], quest: ['quest', 'D', 'mode', 'data'], record: ['raids', 'scan', 'mode'], setup: ['settings', 'game', 'keys', 'lan', 'update', 'data', 'scan'] };
 function tabs() { fill($('#tabs'), TABS.map(([k, n, i]) => h('button', { role: 'tab', 'aria-selected': String(ui.tab === k), onclick: () => { const side = $('#side'); if (phone && ui.tab === k) side.classList.toggle('shut'); else { side.classList.remove('shut'); go(k); } if (phone) setTimeout(size, 0); } }, icon(i, 19), n))); }
 export function go(k) { ui.tab = mem.tab = k; save(); tabs(); tab(); ui.el.scrollTop = 0; }
 function tab(keep) { const y = ui.el.scrollTop; ({ map: mapTab, quest: questTab, record: recordTab, setup: setupTab })[ui.tab](ui); if (keep) ui.el.scrollTop = y; }
 
+// 처음 준비: 게임과 같이 쓰려면 한 번 해 둘 것들. 다 되면 스스로 줄어든다
+function first() {
+  if (phone || !S.settings.start) return null; const g = S.game || {}, t = S.settings.told || {}, only = !g.shotKey?.length || g.shotKey.every((k) => /^(SysReq|Print)$/.test(k)); const bye = () => act('settings', { start: false });
+  const L = [
+    [!!g.logs, '게임 기록 찾기', '타르코프가 깔린 폴더를 골라 주세요.', ['고르기', () => act('folder', { what: 'logs' })]],
+    [g.fs != null && g.fs !== 0, '게임 화면을 테두리 없음으로', g.fs === 0 ? '지금은 전체 화면이라 작은 창이 가려집니다. 게임 설정의 그래픽에서 바꿔 주세요.' : '게임을 한 번 켜면 확인합니다.'],
+    [!only, '스크린샷 키 넣기', '게임 설정의 조작에서 ‘스크린샷’ 둘째 칸에 마우스 옆 버튼처럼 누르기 쉬운 키를 넣어 주세요. PrtScn은 윈도우 캡처 도구가 가로챌 수 있습니다.'],
+    [t.test, '작은 창 시험', '누르고 게임으로 돌아가면 15초 동안 게임 위에 떠 있습니다.', ['시험', () => act('overlay', { cmd: 'test', map: ui.map })]],
+    [t.pos, '레이드에서 스크린샷 한 번', '누르면 내 위치와 보는 방향이 지도에 찍힙니다.'],
+  ], n = L.filter((x) => x[0]).length;
+  return h('section.s.first', {}, h('h3', {}, n === L.length ? '준비가 끝났습니다' : `타르코프와 같이 쓸 준비 ${n}/${L.length}`, h('button.link', { onclick: bye }, n === L.length ? '닫기' : '그만 보기')), L.map(([ok, name, sub, b]) => h(`div.li${ok ? '.done' : ''}`, {}, h('span.dot', { html: ok ? ic('check', 13, 2.8) : '' }), h('span.t', {}, h('b', {}, name), ok ? null : h('small', {}, sub)), b && (!ok || name === '작은 창 시험') ? h(`button.btn.sm${ok ? '' : '.pri'}`, { onclick: b[1] }, b[0]) : null)));
+}
 function mapTab() {
   const M = D.maps[ui.map], end = S.plan?.end, me = S.pos?.map === ui.map ? S.pos : null, gap = (e) => (me ? Math.hypot(e.x - me.x, e.z - me.z) : null); const scav = S.raid?.side === 'scav' || (!S.raid && S.settings.faction === 'scav'); const all = M ? M.ex : [], ex = all.filter((e) => e.f === 'shared' || e.f === (scav ? 'scav' : 'pmc')).sort((a, b) => (me ? gap(a) - gap(b) : 0));
   const row = (id, name, sub, cls, i, v, e) => h(`button.li${end === id ? '.on' : ''}`, { onclick: () => { act('end', { id }); if (e) fly(e); } }, h(`span.dot.${cls}`, { html: ic(i, 13, 2.4) }), h('span.t', {}, h('b', {}, name), sub ? h('small', {}, sub) : null), v != null ? h('span.v', {}, dist(v)) : null);
   const auto = guide?.end && end === 'auto' ? guide.end.name : null, L = S.settings.layers, lay = [['extract', '탈출구', 'exit'], ['transit', '맵 이동', 'swap'], ['quest', '퀘스트', 'target'], ['boss', '보스', 'skull'], ['lock', '잠긴 문', 'lock'], ['switch', '스위치', 'bolt'], ['hazard', '위험 지역', 'warn'], ['btr', 'BTR 정류장', 'bus'], ['gun', '거치 총', 'gun']].filter((l) => QUEST || l[0] !== 'quest');
   const extra = (S.plan?.extra || []).filter((x) => x.map === ui.map); const set = (p) => act('settings', p);
-  fill(ui.el,
+  fill(ui.el, first(),
     h('section.s', {}, h('h3', {}, '어디로 나갈까요', phone ? null : h('span.seg', { style: { padding: '2px' } }, [['pmc', 'PMC'], ['scav', '스캐브']].map(([k, n]) => h(`button${(scav ? 'scav' : 'pmc') === k ? '.on' : ''}`, { onclick: () => set({ faction: k }), disabled: !!S.raid?.side }, n)))),
       row('auto', '가까운 탈출구 자동', auto ? `지금은 ${auto}` : '들를 곳을 다 돈 뒤 가장 가까운 곳', 'pmc', 'flag'), ex.map((e) => row(e.id, e.name, [e.f === 'shared' ? (scav ? '스캐브·PMC 공용' : 'PMC와 스캐브가 함께 나가는 곳') : null, e.sw.length ? `스위치: ${e.sw.join(', ')}` : null].filter(Boolean).join(' · '), e.f, 'exit', gap(e), e)), M?.tr.map((e) => row(e.id, e.name, e.cond || '다른 맵으로 이동', 'tr', 'swap', gap(e), e)), h(`button.li${end == null ? '.on' : ''}`, { onclick: () => act('end', { id: null }) }, h('span.dot', { html: ic('x', 13, 2.6) }), h('span.t', {}, h('b', {}, '탈출구 안내 안 함'))),
       !M ? h('div.empty', {}, D.at ? '이 맵의 탈출구 자료가 아직 없습니다.' : '탈출구 자료를 아직 받지 못했습니다.', h('div', {}, h('button.btn', { onclick: () => act('data') }, '다시 받기'))) : null),

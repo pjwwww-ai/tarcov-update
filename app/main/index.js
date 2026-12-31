@@ -56,7 +56,7 @@ const RES = { survived: '생존', dead: '사망', mia: '실종', left: '이탈',
 function goMap(k) { if (k && S.map !== k) set({ map: k, pos: null, trail: [] }); }
 function position(p) {
   const map = S.raid?.map || S.map; if (!map) return; const pos = { x: p.x, y: p.y, z: p.z, yaw: p.yaw ?? S.pos?.yaw ?? 0, t: p.t || Date.now(), map, src: p.src || 'shot' };
-  const T = S.trail, l = T.at(-1); if (!l || Math.hypot(l[0] - pos.x, l[1] - pos.z) > 2) T.push([pos.x, pos.z, pos.y]); if (T.length > 400) T.shift(); set({ pos, trail: T });
+  const T = S.trail, l = T.at(-1); if (!l || Math.hypot(l[0] - pos.x, l[1] - pos.z) > 2) T.push([pos.x, pos.z, pos.y]); if (T.length > 400) T.shift(); set({ pos, trail: T }); if (pos.src === 'shot' && !cfg.data.told.pos) saveCfg({ told: { pos: true } });
 }
 
 // 결과 화면의 글자 읽기: 레이드가 끝난 직후 몇 초 동안, 게임이 맨 앞에 있을 때만 화면을 찍어 글자를 본다. 사진은 저장하지 않는다.
@@ -83,7 +83,7 @@ const isGame = (f) => !!f && /^escape\s?from\s?tarkov( \(live\))?$/i.test(f.titl
 const gameDisplay = () => { try { if (lastGame?.rect) { const p = screen.screenToDipPoint ? screen.screenToDipPoint({ x: lastGame.rect.x + lastGame.rect.w / 2, y: lastGame.rect.y + lastGame.rect.h / 2 }) : { x: lastGame.rect.x, y: lastGame.rect.y }; return screen.getDisplayNearestPoint({ x: Math.round(p.x), y: Math.round(p.y) }); } } catch {} return screen.getPrimaryDisplay(); };
 function tick() {
   const o = cfg.data.overlay, f = front.ready ? front.current() : null; if (isGame(f)) lastGame = f; const g = f ? isGame(f) : null;
-  const raid = S.raid && ['loading', 'countdown', 'in'].includes(S.raid.state); let show = S.overlay.edit || S.overlay.big || (o.on && (o.when === 'always' || o.when === 'game' || raid)); if (show && g === false && !S.overlay.edit && o.when !== 'always') show = false;
+  const raid = S.raid && ['loading', 'countdown', 'in'].includes(S.raid.state); let show = S.overlay.edit || S.overlay.big || (o.on && (o.when === 'always' || o.when === 'game' || raid)); if (show && g === false && !S.overlay.edit && o.when !== 'always') show = false; if (S.overlay.test > Date.now()) show = true;
   win.showOverlay(show, gameDisplay()); if (S.game.front !== g) set({ game: { ...S.game, front: g } });
 }
 
@@ -92,6 +92,8 @@ const DO = {
   overlay: () => { saveCfg({ overlay: { on: !cfg.data.overlay.on } }); tick(); }, zoom: () => { const Z = [60, 110, 200, 360], i = Z.findIndex((z) => z > cfg.data.overlay.zoom + 1); saveCfg({ overlay: { zoom: Z[i < 0 ? 0 : i] } }); },
   big: () => { set({ overlay: { ...S.overlay, big: !S.overlay.big } }); win.layout(gameDisplay()); tick(); }, edit: () => edit(!S.overlay.edit), next: () => act('skip'),
 };
+// 레이드에 들어가지 않고도 게임 위에 뜨는지 15초 동안 보여 준다
+let testT; function tryOverlay(map, ms = 15e3) { clearTimeout(testT); if (!S.map && map) set({ map }); set({ overlay: { ...S.overlay, test: Date.now() + ms } }); saveCfg({ overlay: { on: true }, told: { test: true } }); tick(); testT = setTimeout(() => { set({ overlay: { ...S.overlay, test: 0 } }); tick(); }, ms + 100); }
 function edit(on) { set({ overlay: { ...S.overlay, edit: on } }); win.setEdit(on); tick(); if (!on && lastGame && front.ready) front.activate(lastGame.h); }
 function bindKeys() { globalShortcut.unregisterAll(); const K = {}; for (const [id, key] of Object.entries(cfg.data.keys)) { let ok = false; if (key) try { ok = globalShortcut.register(key, DO[id]); } catch {} K[id] = { key, ok: !key || ok }; } set({ keys: K }); }
 
@@ -111,7 +113,7 @@ async function act(type, d = {}) {
     case 'raid': { const r = book.data.list.find((x) => x.id === d.id && (!d.t0 || x.t0 === d.t0)); if (!r) return false; if (d.remove) book.data.list = book.data.list.filter((x) => x !== r); else { if ('result' in d) { r.result = d.result; r.by = 'user'; } if ('side' in d) { r.side = d.side; r.by ||= 'user'; } if (tracker.cur?.id === r.id) { tracker.cur.result = r.result; tracker.cur.by = 'user'; } } book.save(); set({ raids: book.data.list }); return true; }
     case 'raidAdd': book.data.list.push({ id: 'u' + Date.now(), map: d.map, mode: S.mode, side: d.side || 'pmc', t0: d.t0 || Date.now(), t1: d.t0 || Date.now(), result: d.result, by: 'user' }); book.data.list.sort((a, b) => a.t0 - b.t0); book.save(); set({ raids: book.data.list }); return true;
     case 'scan': scan(true); return true;
-    case 'overlay': if (DO[d.cmd]) DO[d.cmd](); else if (d.cmd === 'done') edit(false); else if (d.cmd === 'size') win.resizeBy(d); else if (d.cmd === 'reset') { saveCfg({ overlay: { x: null, y: null, w: 330, h: 330 } }); win.layout(gameDisplay()); } return true;
+    case 'overlay': if (d.cmd === 'test') tryOverlay(d.map, d.ms); else if (DO[d.cmd]) DO[d.cmd](); else if (d.cmd === 'done') edit(false); else if (d.cmd === 'size') win.resizeBy(d); else if (d.cmd === 'reset') { saveCfg({ overlay: { x: null, y: null, w: 330, h: 330 } }); win.layout(gameDisplay()); } return true;
     case 'update': if (d.cmd === 'restart') { quit(true); } else if (d.cmd === 'full') shell.openExternal(S.update.full?.url || 'https://github.com/pjwwww-ai/tarcov-update/releases/latest'); else if (d.cmd === 'install') updater.install(); else updater.check(false); return true;
     case 'lan': await phone(d.on); return S.lan;
     case 'data': refresh(true); return true;
