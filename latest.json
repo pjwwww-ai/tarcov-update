@@ -1,4 +1,4 @@
 {
- "내용": "{\"version\":\"1.5.0\",\"notes\":[\"이 프로그램 때문에 게임 프레임이 얼마나 떨어지는지 스스로 잽니다. 레이드 중 가만히 서 있을 때 재어 설정에 적습니다.\",\"5 넘게 떨어지면 레이드 중에는 지도를 덜 자주 그려 게임을 먼저 챙깁니다.\",\"업데이트를 받다가 끊기면 몇 분 뒤에 저절로 다시 받습니다.\"],\"minRuntime\":1,\"setup\":{\"url\":\"https://github.com/pjwwww-ai/tarcov-update/releases/download/v1.5.0/tarkov-navi-setup.exe\"},\"app\":{\"url\":\"https://github.com/pjwwww-ai/tarcov-update/releases/download/v1.5.0/app-1.5.0.asar.gz\",\"size\":13548004,\"sha256\":\"9c7319736a1437a359441530625954e2a52584afad49317a844b44bddc87edae\"}}",
- "서명": "ltJ61GHrpE98jtjzBS/cujQcuX3vIKjUGV9IIXemBBSfbqwcWHH1fOIELSLWZXGWUj2q9gpMqO746RoBWJkdBA=="
+ "내용": "{\"version\":\"1.6.0\",\"notes\":[\"화면만 보고 따라가는 위치가 더 정확해졌습니다. 발밑 땅의 무늬로 걸은 빠르기를 재고, 보이는 벽을 지도와 견줘 방향을 바로잡습니다.\",\"아래나 위를 보며 빠르게 돌아도 방향을 놓치지 않습니다.\",\"공장과 연구실 같은 실내 맵에서도 방향을 바로잡습니다.\"],\"minRuntime\":1,\"setup\":{\"url\":\"https://github.com/pjwwww-ai/tarcov-update/releases/download/v1.6.0/tarkov-navi-setup.exe\"},\"app\":{\"url\":\"https://github.com/pjwwww-ai/tarcov-update/releases/download/v1.6.0/app-1.6.0.asar.gz\",\"size\":13561488,\"sha256\":\"7e4e3470097e202106c45b5b4905b18c23a9a4ef053bc11ada1958367424a4b5\"}}",
+ "서명": "+PKAbEdNvPh+ck9sh8By7vqbu74FCXf6pX+hk2S692WRjOXQ05bzDIRt2WqpQKKsoLbUkAR32FCR8U8P7tsABg=="
 }
