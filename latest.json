@@ -1,4 +1,4 @@
 {
- "내용": "{\"version\":\"1.2.0\",\"notes\":[\"시작할 때 스크린샷을 한 번 찍으면, 그 뒤로는 화면을 보고 내 위치를 이어서 따라갑니다\",\"친구 코드를 나눠 가진 친구와 같은 판에 있으면 서로의 위치가 내비 창에 보입니다\",\"화면을 더 가볍게 받아 게임에 주는 부담을 줄였습니다\",\"탈출구 목록을 더 빨리 읽습니다\"],\"minRuntime\":1,\"setup\":{\"url\":\"https://github.com/pjwwww-ai/tarcov-update/releases/download/v1.2.0/tarkov-navi-setup.exe\"},\"app\":{\"url\":\"https://github.com/pjwwww-ai/tarcov-update/releases/download/v1.2.0/app-1.2.0.asar.gz\",\"size\":13290136,\"sha256\":\"641616baca72195e08e240aa6ca004fb2d1ed6eabd67a21821dcf14d040ec11e\"}}",
- "서명": "N5vsOPwd/lGwPupa0rtEMBVeQWEiNJXZUONAqACainzurCyVm1EIy+N8zNIAvclqOUpEvHe2iB+1o+Mh+uCAAA=="
+ "내용": "{\"version\":\"1.3.0\",\"notes\":[\"퀘스트 탭에 받는 것, 할 일, 필요한 물건, 앞뒤 퀘스트, 위치 사진이 나옵니다. 내용은 타르코프 위키를 따릅니다.\",\"물건 이름으로도 퀘스트를 찾을 수 있습니다. 예를 들어 LEDX를 넣으면 내야 하는 퀘스트와 주는 퀘스트가 함께 나옵니다.\",\"지도에서 같은 자리에 겹치던 퀘스트 표시를 하나로 모았습니다.\"],\"minRuntime\":1,\"setup\":{\"url\":\"https://github.com/pjwwww-ai/tarcov-update/releases/download/v1.3.0/tarkov-navi-setup.exe\"},\"app\":{\"url\":\"https://github.com/pjwwww-ai/tarcov-update/releases/download/v1.3.0/app-1.3.0.asar.gz\",\"size\":13535562,\"sha256\":\"0ccfdcef4a295b8c9b7b085d5a600c81a4ced93b257aca3d11bf887b91135539\"}}",
+ "서명": "u2CwZTgg3GKapUsf+SocHBygaYnyvsFrwKQo2l2IWnZ61G387kJaV97J+Id/yiQIs+9nEf1eOJRxygRwTClNBw=="
 }
