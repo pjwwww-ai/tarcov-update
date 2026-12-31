@@ -30,6 +30,8 @@ function normMaps(raw, ids) {
 const SLUG = new Set(['ground-zero', 'factory', 'customs', 'interchange', 'woods', 'shoreline', 'reserve', 'lighthouse', 'streets-of-tarkov', 'the-lab', 'the-labyrinth', 'terminal', 'icebreaker']);
 const slugKey = (s) => { s = String(s || '').toLowerCase(); if (SLUG.has(s)) return s; if (/^night-factory/.test(s)) return 'factory'; if (/^ground-zero/.test(s)) return 'ground-zero'; if (/labyrinth/.test(s)) return 'the-labyrinth'; if (/^lab/.test(s)) return 'the-lab'; return null; };
 
+// 위키 주소에서 영어 이름을 얻는다: .../wiki/Delivery_from_the_Past -> Delivery from the Past
+const wikiName = (u) => { try { return decodeURIComponent(String(u || '').split('/wiki/')[1] || '').replace(/_/g, ' ').replace(/ \((quest|event).*\)$/i, '').trim(); } catch { return ''; } };
 function normTasks(raw, ids) {
   const items = raw?.questItems || {}; const Q = [];
   const mk = (m) => (m == null ? null : ids[typeof m === 'object' ? m.id : m] || slugKey(m.normalizedName) || null);
@@ -42,7 +44,7 @@ function normTasks(raw, ids) {
       return { id: o.id, type: String(o.type || ''), text: String(o.description || ''), n: o.count > 1 ? o.count : undefined, opt: o.optional || undefined, maps: [...new Set(vals(o.maps).map(mk).filter(Boolean))], item: it?.name || undefined, at };
     });
     const maps = [...new Set([mk(t.map), ...obj.flatMap((o) => [...o.maps, ...o.at.map((a) => a.map)])].filter(Boolean))];
-    Q.push({ id: t.id, name: String(t.name || ''), trader: String(t.trader?.name || t.trader || ''), lvl: t.minPlayerLevel || 0, kappa: t.kappaRequired || undefined, fac: /bear|usec/i.test(t.factionName || '') ? t.factionName.toLowerCase() : undefined, wiki: t.wikiLink || undefined, req: vals(t.taskRequirements).map((r) => r.task?.id || r.task).filter(Boolean), maps, keys: [...new Set(vals(t.neededKeys).flatMap((k) => vals(k.keys).map((x) => x.shortName || x.name || '')).filter(Boolean))], obj });
+    Q.push({ id: t.id, name: String(t.name || ''), trader: String(t.trader?.name || t.trader || ''), lvl: t.minPlayerLevel || 0, kappa: t.kappaRequired || undefined, fac: /bear|usec/i.test(t.factionName || '') ? t.factionName.toLowerCase() : undefined, wiki: t.wikiLink || undefined, en: wikiName(t.wikiLink) || undefined, req: vals(t.taskRequirements).map((r) => r.task?.id || r.task).filter(Boolean), maps, keys: [...new Set(vals(t.neededKeys).flatMap((k) => vals(k.keys).map((x) => x.shortName || x.name || '')).filter(Boolean))], obj });
   }
   return Q;
 }

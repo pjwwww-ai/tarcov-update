@@ -2,6 +2,10 @@
 
 이스케이프 프롬 타르코프를 하면서 같이 켜 두는 Windows용 3D 지도입니다. 스크린샷을 한 번 찍으면 내가 있는 곳과 보는 방향이 지도에 찍히고, 고른 곳까지 가는 길을 자동차 내비처럼 보여 줍니다.
 
+![게임 위에 뜨는 작은 창과 큰 지도](docs/preview.jpg)
+
+시험용으로 만든 가짜 타르코프 창 위에서 찍은 화면입니다.
+
 ## 설치
 
 1. [tarkov-navi-setup.exe](https://github.com/pjwwww-ai/tarcov-update/releases/latest/download/tarkov-navi-setup.exe)를 내려받아 실행합니다. 관리자 권한은 필요 없습니다.
