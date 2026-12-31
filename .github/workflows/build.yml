@@ -13,7 +13,21 @@ env:
   ELECTRON_SHA: ecd177071a451c969516cc945187ea1c9dcd5c95804c852081e8d36a994c7600
   KOFFI: 3.6.0
 jobs:
+  screen: # 화면 받기만 고칠 때: 설치 파일을 만들지 않고 그 부분만 본다
+    if: contains(github.event.head_commit.message, '[화면만]')
+    runs-on: windows-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: 화면 받기
+        shell: bash
+        run: |
+          mkdir -p /tmp/koffi && (cd /tmp/koffi && npm pack --silent "@koromix/koffi-win32-x64@$KOFFI" && tar xzf *.tgz)
+          node tests/win/screen.mjs "$(cygpath -w /tmp/koffi/package/win32_x64/koffi.node)" win-out
   build:
+    if: ${{ !contains(github.event.head_commit.message, '[화면만]') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
