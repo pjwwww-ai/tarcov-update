@@ -11,7 +11,7 @@ class Sight extends EventEmitter {
     let k; try { k = this.kid = this.start(); } catch (e) { this.kid = null; this.falls++; this.emit('fell', String(e.message || e)); return; } k.on('message', (m) => { if (this.kid === k) this.got(m); });
     k.once('exit', (code) => { if (this.kid !== k) return; this.kid = null; this.falls++; this.emit('fell', code); clearTimeout(this.back); this.back = setTimeout(() => this.push(), 1500 * this.falls); }); k.postMessage({ want: this.want });
   }
-  got(m) { if (m.page) { this.wait.get(m.page)?.(m.data ? m : null); return; } for (const k of ['saw', 'film', 'list', 'fail', 'ready']) if (k in m) this.emit(k, m); }
+  got(m) { if (m.page) { this.wait.get(m.page)?.(m.data ? m : null); return; } for (const k of ['saw', 'look', 'film', 'list', 'fail', 'ready']) if (k in m) this.emit(k, m); }
   tell(m) { this.kid?.postMessage(m); }
   // 결과 화면을 지금 한 장
   ask(ms = 6000) { if (!this.kid) return Promise.resolve(null); const id = ++this.n; return new Promise((ok) => { const t = setTimeout(() => done(null), ms), done = (v) => { clearTimeout(t); this.wait.delete(id); ok(v); }; this.wait.set(id, done); this.kid.postMessage({ ask: id }); }); }

@@ -2,38 +2,54 @@
 // 스크린샷과 스크린샷 사이의 위치를 짐작한다. 보이지 않는 창이 게임 화면을 작게 보고 숫자(돈 각도, 움직인 쪽)만 보내오면 그것을 지도 위의 움직임으로 바꾼다.
 // 게임의 메모리, 통신, 입력은 읽지 않는다. 남기는 것은 지난 몇 판의 숫자뿐이고 이 컴퓨터를 떠나지 않는다.
 const { EventEmitter } = require('events'); const fs = require('fs'); const path = require('path'); const zlib = require('zlib'); const { promisify } = require('util');
-const { Tracker, Grid } = require('./track'); const gunzip = promisify(zlib.gunzip);
+const { Tracker, Grid, wrap } = require('./track'); const gunzip = promisify(zlib.gunzip);
 const EYE = 1.6, KEEP = 6, FILM = 15 * 60e3; // 선 키의 눈높이(m), 숫자를 남겨 둘 판 수, 시험 영상 길이
 const r1 = (v) => Math.round(v * 10) / 10;
 
 class Follow extends EventEmitter {
-  constructor({ file, dir = null, know = {}, now = Date.now }) { super(); Object.assign(this, { file, dir, know, now, cur: null, grids: new Map() }); }
+  constructor({ file, dir = null, know = {}, views = null, now = Date.now }) { super(); Object.assign(this, { file, dir, know, views, now, cur: null, grids: new Map() }); }
   // 걷기 격자. 맵 파일에서 머리와 그 칸들만 꺼낸다
   async grid(map) {
     if (this.grids.has(map)) return this.grids.get(map); const b = await gunzip(await fs.promises.readFile(this.file(map))), n = b.readUInt32LE(4), m = JSON.parse(b.toString('utf8', 8, 8 + n)), [o, len] = m.buf.nav;
     const G = new Grid(m, new Uint8Array(b.subarray(8 + n + o, 8 + n + o + len))); G.indoor = !!m.indoor; G.floors = (m.floors || []).map((f) => [f.level, f.y]).sort((p, q) => p[1] - q[1]); this.grids.clear(); this.grids.set(map, G); return G;
   }
-  // 판이 시작됨. spots: 출발했을 만한 자리들(모르면 비워 둔다)
-  async begin(id, map, spots = []) {
-    if (this.cur?.id === id && this.cur.map === map) return; this.stop(); const c = (this.cur = { id, map, t0: this.now(), T: null, H: [], sent: 0, fixed: 0, text: '', log: null }); let G; try { G = await this.grid(map); } catch { if (this.cur === c) this.cur = null; return; } if (this.cur !== c) return;
-    c.T = new Tracker(G, this.know, spots.length > 8 ? 2200 : 900); this.log(c, { 판: map, 시작: c.t0, 앎: c.T.know }); if (spots.length) c.T.begin(spots); if (c.pend) this.fix(c.pend); this.emit('watch', true);
+  // 판이 시작됨. spots: 출발했을 만한 자리들(모르면 비워 둔다), fresh: 막 시작했음(처음 보이는 화면을 알아보거나 기억한다)
+  async begin(id, map, spots = [], fresh = false) {
+    if (this.cur?.id === id && this.cur.map === map) return; this.stop(); const c = (this.cur = { id, map, t0: this.now(), T: null, H: [], sent: 0, fixed: 0, known: 0, text: '', log: null, spots, first: fresh && this.views ? id : null, turn: 0, len: 0, looks: [], kept: [], base: null }); let G; try { G = await this.grid(map); } catch { if (this.cur === c) this.cur = null; return; } if (this.cur !== c) return;
+    c.T = new Tracker(G, this.know, spots.length > 8 ? 2200 : 900); this.log(c, { 판: map, 시작: c.t0, 앎: c.T.know }); if (spots.length) c.T.begin(spots); for (const b of c.wait || []) this.look(b); c.wait = null; if (c.pend) this.fix(c.pend); this.emit('watch', true);
   }
   level(G, y) { if (!G.indoor || y == null) return 1; let l = G.floors[0]?.[0] ?? 1; for (const [k, fy] of G.floors) if (y >= fy - 0.6) l = k; return l; }
   // 정확한 위치(스크린샷). 찍고 나서 읽기까지 그새 움직인 만큼은 옮겨 준다
   fix(p) {
     const c = this.cur; if (!c) return null; if (!c.T) { c.pend = p; return null; } const T = c.T, now = this.now(), old = c.H.find((q) => q.t >= (p.t ?? now)), nw = c.H.at(-1); let dx = 0, dz = 0, dy = 0; if (old && nw && now - (p.t ?? now) < 5000) { dx = nw.x - old.x; dz = nw.z - old.z; dy = nw.turn - old.turn; if (Math.hypot(dx, dz) > 20) dx = dz = 0; }
-    const yaw = p.yaw == null ? null : p.yaw + dy, far = T.sinceFix, r = T.fix({ x: p.x + dx, z: p.z + dz, yaw, level: this.level(T.G, p.y) }), off = r.was && c.fixed ? Math.hypot(r.was.x - p.x - dx, r.was.z - p.z - dz) : null; c.fixed = p.t ?? now; c.y = p.y ?? null; c.H.length = 0; c.miss = off;
+    const yaw = p.yaw == null ? null : p.yaw + dy, far = T.sinceFix, home = c.fixed ? null : this.home(c, { ...p, yaw }), r = T.fix({ x: p.x + dx, z: p.z + dz, yaw, level: this.level(T.G, p.y) }), off = r.was && (c.fixed || c.known) ? Math.hypot(r.was.x - p.x - dx, r.was.z - p.z - dz) : null; c.fixed = p.t ?? now; c.y = p.y ?? null; c.H.length = 0; c.miss = off; if (home) { if (c.start && r.was && Math.hypot(r.was.x - p.x, r.was.z - p.z) > 40) { this.views.drop(c.start.e); this.log(c, { 잘못알아봄: 1 }); } c.base = home; this.keep(c); }
     this.log(c, { 정확: [r1(p.x), r1(p.z), r1(p.y ?? 0), p.yaw == null ? null : r1(p.yaw)], t: (p.t ?? now) - c.t0, 짐작: r.was && [r1(r.was.x), r1(r.was.z), r1(r.was.yaw), r1(r.was.r), +r.was.p.toFixed(2)], 어긋남: off == null ? null : r1(off), 간거리: r1(far) }); if (r.good) { this.know = { ...T.know }; this.emit('know', this.know); } this.emit('anchor'); this.emit('fixed', { off, far }); this.tell(c, true); return off;
   }
   // 화면에서 온 숫자 한 토막
   see(r) {
-    const c = this.cur; if (!c?.T) return; const T = c.T; T.sight({ ...r, v: (r.v || 0) * EYE }); const now = this.now(); if (!T.on) { this.line(c, r, null, now); return; }
+    const c = this.cur; if (!c?.T) return; const T = c.T; T.sight({ ...r, v: (r.v || 0) * EYE }); const now = this.now(); c.turn += (r.dyaw || 0) + (r.fix || 0); if (r.see && r.dir != null) c.len += Math.min(6, (r.v || 1.5) * EYE * 1.3) * r.dt; if (!T.on) { this.line(c, r, null, now); return; }
     c.n = (c.n || 0) + 1; const e = c.n % 2 ? c.e : (c.e = T.get()); if (e) { c.H.push({ t: now, x: e.x, z: e.z, turn: T.turn }); if (c.H.length > 60) c.H.shift(); } this.line(c, r, c.n % 2 ? null : e, now); if (now - c.sent >= 190) this.tell(c);
   }
   tell(c, force) {
     const T = c.T, e = (c.e = T.get()); if (!e) return; const now = this.now(), r = Math.round((c.fixed ? 2 : 4) + 1.7 * e.r); c.sent = now;
-    const good = c.fixed ? e.p > 0.5 && r < 80 : e.p > 0.75 && r < 45 && T.sinceFix > 80;
-    this.emit('est', { map: c.map, x: r1(e.x), z: r1(e.z), yaw: Math.round(e.yaw), r, p: +e.p.toFixed(2), level: e.level ?? 1, y: c.y, d: Math.round(T.sinceFix), t: now, from: c.fixed, good }, force);
+    const good = c.fixed || c.known ? e.p > 0.5 && r < 80 : e.p > 0.75 && r < 45 && T.sinceFix > 80;
+    this.emit('est', { map: c.map, x: r1(e.x), z: r1(e.z), yaw: Math.round(e.yaw), r, p: +e.p.toFixed(2), level: e.level ?? 1, y: c.y, d: Math.round(T.sinceFix), t: now, from: c.fixed || c.known, seen: !c.fixed && !!c.known, good }, force);
+  }
+  // 막 시작한 화면의 무늬. 본 적 있는 곳이면 거기서 시작한 것으로 본다. 두 번 이어서 같은 곳이라고 하거나 아주 닮았을 때만. 이미 스크린샷으로 자리를 찍었으면 바로 기억한다
+  look(b) {
+    const c = this.cur; if (!c?.first) return; const o = new Int8Array(b.buffer, b.byteOffset, b.length).slice(); if (!c.T) { if (c.wait?.push(b) === undefined) c.wait = [b]; return; } if (c.len < 1.2) { c.looks.push({ turn: c.turn, o }); if (c.base) this.keep(c); } if (c.fixed || c.known || c.len > 4) return; const r = this.views.find(c.map, o); if (!r) return; this.log(c, { 닮음: [r1(r.x), r1(r.z), +r.c.toFixed(2), +r.gap.toFixed(2)] });
+    if (!r.sure) { c.maybe = null; return; } if (r.c < 0.75 && !(c.maybe && Math.hypot(c.maybe.x - r.x, c.maybe.z - r.z) < 9)) { c.maybe = r; return; }
+    c.known = this.now(); c.start = r; const n = c.spots.length; c.T.begin([{ x: r.x, z: r.z, yaw: r.yaw, level: r.l ?? 1, r: r.r ?? 0.7, dy: 4, p: 0.94 }, ...c.spots.map((s) => ({ ...s, yaw: s.yaw == null ? null : s.yaw + c.turn, p: 0.06 / n }))]); c.y = r.y ?? null; this.log(c, { 알아봄: [r1(r.x), r1(r.z), Math.round(wrap(r.yaw))] }); this.emit('start', { map: c.map, x: r.x, y: r.y ?? 0, z: r.z, yaw: r.yaw, c: r.c }); this.tell(c, true);
+  }
+  // 처음 찍힌 정확한 위치에서 거슬러 올라가 시작한 자리를 안다. 거기까지 살아남은 짐작들이 거의 다 한 자리(8 m 안)에서 나왔거나, 아직 거의 움직이지 않았을 때만
+  home(c, p) {
+    if (!c.first || p.yaw == null) return null; const T = c.T, yaw = p.yaw - c.turn, level = this.level(T.G, p.y); if (c.len < 3) return { x: p.x, z: p.z, y: p.y, yaw, level }; if (!T.on || c.known) return null;
+    const s = Math.max(4, T.sinceFix * 0.06), W = new Map(); let all = 0; for (let i = 0; i < T.n; i++) { const d2 = (T.x[i] - p.x) ** 2 + (T.z[i] - p.z) ** 2, dy = wrap(T.off[i] + T.turn * T.gain[i] - p.yaw), w = T.w[i] * Math.exp(-d2 / (2 * s * s) - (dy * dy) / 200); W.set(T.src[i], (W.get(T.src[i]) || 0) + w); all += w; }
+    const q = c.spots[[...W].sort((a, b) => b[1] - a[1])[0][0]]; let m = 0; for (const [k, w] of W) if (q && Math.hypot(c.spots[k].x - q.x, c.spots[k].z - q.z) < 8) m += w; if (!(all > 1e-5) || m / all < 0.85 || q.yaw == null || Math.abs(wrap(q.yaw - yaw)) > 25) return null; return { x: q.x, z: q.z, y: q.y, yaw: q.yaw, r: 3, level: q.level ?? 1 };
+  }
+  // 시작한 자리와 그때 본 화면을 기억한다. 고개를 돌려 가며 본 것까지 한 판에 세 장
+  keep(c) {
+    const h = c.base; let n = 0; for (const q of c.looks.splice(0)) if (c.kept.length < 3 && c.kept.every((t) => Math.abs(wrap(t - q.turn)) > 15) && c.kept.push(q.turn) && this.views.learn({ m: c.map, x: r1(h.x), z: r1(h.z), y: h.y == null ? undefined : r1(h.y), r: h.r, l: h.level, yaw: r1(wrap(h.yaw + q.turn)), at: this.now(), o: q.o })) n++; if (n) { this.log(c, { 기억함: n }); this.emit('learned', n); }
   }
   stop() { const c = this.cur; if (!c) return; this.cur = null; this.flush(c); this.filmEnd(c); this.emit('watch', false); this.emit('est', null); }
   // 지난 몇 판의 숫자를 남긴다. 어디서 어긋나는지 고치는 데만 쓴다. 조금씩 모아 덧붙이므로 갑자기 꺼져도 앞부분은 남는다

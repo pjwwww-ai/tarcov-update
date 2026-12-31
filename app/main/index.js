@@ -10,7 +10,7 @@ process.on('uncaughtException', (e) => note('오류', e)); process.on('unhandled
 if (!app.requestSingleInstanceLock()) { app.exit(0); return; }
 
 const { settingsFile, merge, JsonFile } = require('./settings'); const { findLogs, shotDirs } = require('./paths'); const { LogWatcher, history, sessions } = require('./logwatch'); const { RaidTracker, record, readResult, stats } = require('./raids');
-const { ShotWatcher } = require('./shots'); const { Updater } = require('./updater'); const { Data } = require('./data'); const { Wiki } = require('./wiki'); const { Book } = require('./quests'); const { startSide, sideName } = require('./exits'); const { ListReader } = require('./exitlist'); const { Follow } = require('./follow'); const { Friends, COLORS, newCode, okCode } = require('./friends'); const SPAWN = require('./spawns.json'); const { Sight } = require('./sight'); const { Lan } = require('./lan'); const front = require('./front'); const { mapName, mapKey } = require('./maps'); const { makeWindows } = require('./windows');
+const { ShotWatcher } = require('./shots'); const { Updater } = require('./updater'); const { Data } = require('./data'); const { Wiki } = require('./wiki'); const { Book } = require('./quests'); const { startSide, sideName } = require('./exits'); const { ListReader } = require('./exitlist'); const { Follow } = require('./follow'); const { Views } = require('./views'); const { Friends, COLORS, newCode, okCode } = require('./friends'); const SPAWN = require('./spawns.json'); const { Sight } = require('./sight'); const { Lan } = require('./lan'); const front = require('./front'); const { mapName, mapKey } = require('./maps'); const { makeWindows } = require('./windows');
 
 const cfg = settingsFile(DATA), quests = new JsonFile(path.join(DATA, 'quests.json'), { modes: {}, scanned: 0 }), book = new JsonFile(path.join(DATA, 'raids.json'), { list: [], scanned: 0 });
 const qs = (m = S.mode) => (quests.data.modes[m] ||= { status: {}, objs: {}, picks: [] });
@@ -60,8 +60,9 @@ tracker.on('drop', () => { list.stop(); chase.stop(); team(); set({ raid: null }
 tracker.on('unknown', (id) => note('모르는 맵', id));
 const RES = { survived: '생존', dead: '사망', mia: '실종', left: '이탈', run: '도주', transit: '다른 맵으로 이동' };
 function goMap(k) { if (k && S.map !== k) set({ map: k, pos: null, est: null, trail: [] }); }
+function sided(map, p, sec) { if (!S.raid || from || S.raid.side === 'scav') return; from = startSide(map, p, sec); if (from) set({ raid: { ...S.raid, from, fromKo: sideName(map, from) } }); } // 어느 쪽에서 출발했는지
 function position(p) {
-  const map = S.raid?.map || S.map; if (!map) return; if (S.raid && !from && p.src !== 'demo' && S.raid.side !== 'scav') { from = startSide(map, p, S.raid.t0 ? ((p.t || Date.now()) - S.raid.t0) / 1000 : 0); if (from) set({ raid: { ...S.raid, from, fromKo: sideName(map, from) } }); } const pos = { x: p.x, y: p.y, z: p.z, yaw: p.yaw ?? S.pos?.yaw ?? 0, t: p.t || Date.now(), map, src: p.src || 'shot' };
+  const map = S.raid?.map || S.map; if (!map) return; if (p.src !== 'demo') sided(map, p, S.raid?.t0 ? ((p.t || Date.now()) - S.raid.t0) / 1000 : 0); const pos = { x: p.x, y: p.y, z: p.z, yaw: p.yaw ?? S.pos?.yaw ?? 0, t: p.t || Date.now(), map, src: p.src || 'shot' };
   const T = S.trail, k = T.length - seg; if (seg) { const e = T.at(-1), dx = pos.x - e[0], dz = pos.z - e[1]; for (let i = 0; i < seg; i++) { const q = T[k + i], a = (i + 1) / seg; q[0] += dx * a; q[1] += dz * a; } } seg = 0; // 짐작하며 온 길을 정확한 자리에 맞춰 편다
   const l = T.at(-1); if (!l || Math.hypot(l[0] - pos.x, l[1] - pos.z) > 2) T.push([pos.x, pos.z, pos.y]); while (T.length > 600) T.shift(); set({ pos, trail: T }); if (p.src !== 'demo') { chase.fix({ ...pos, yaw: p.yaw ?? null }); friends.here({ x: pos.x, z: pos.z, y: pos.y, yaw: p.yaw ?? null, r: 2, level: null, t: pos.t, est: false }); } if (pos.src === 'shot' && !cfg.data.told.pos) saveCfg({ told: { pos: true } });
 }
@@ -80,15 +81,16 @@ const sight = new Sight(() => utilityProcess.fork(path.join(__dirname, 'eyes.js'
 sight.on('ready', ({ ready: r }) => { const t = JSON.stringify(r); if (t !== sawAs) note('화면 보기', (sawAs = t)); if (S.blind) set({ blind: null }); }); sight.on('fell', (code) => note('화면 보기가 꺼짐', String(code))); sight.on('fail', ({ fail, n }) => { note('화면 보기', fail, `${n}번째`); if (n >= 10 && !S.blind) { set({ blind: fail }); toast('게임 화면을 받지 못해 따라가기와 화면 읽기를 쉽니다. 스크린샷을 찍으면 위치는 그대로 나옵니다.', 'info', 9000); } });
 
 // 위치 따라가기: 화면을 작게 1초에 20번 본 숫자로 스크린샷 사이의 자리를 짐작한다.
-let seg = 0; const chase = new Follow({ file: (k) => path.join(ROOT, 'maps', `${k}.tnm`), dir: path.join(DATA, 'follow'), know: cfg.data.follow.know });
-function chaseOn(c, fresh) { if (!cfg.data.follow.on || !c || c.done || c.over || !c.t0) return; const L = fresh ? SPAWN[c.map]?.[c.side === 'scav' ? 'scav' : 'pmc'] || [] : []; seg = 0; chase.begin(c.id, c.map, L.map(([x, , z, yaw, level]) => ({ x, z, yaw, level }))).then(() => { const p = S.pos; if (p && p.src !== 'demo' && Date.now() - p.t < 3e4) chase.fix(p); }); }
+let seg = 0; const views = new Views({ file: path.join(DATA, 'views.json.gz') }), chase = new Follow({ file: (k) => path.join(ROOT, 'maps', `${k}.tnm`), dir: path.join(DATA, 'follow'), know: cfg.data.follow.know, views });
+chase.on('start', (p) => { sided(p.map, p, 0); toast('전에 본 시작 화면이라 위치를 바로 잡았습니다. 다르면 스크린샷 키를 눌러 주세요.', 'good', 9000); note('시작 화면', `알아봄 ${p.c.toFixed(2)}`); }); chase.on('learned', () => set({ looks: views.size }));
+function chaseOn(c, fresh) { if (!cfg.data.follow.on || !c || c.done || c.over || !c.t0) return; const L = fresh ? SPAWN[c.map]?.[c.side === 'scav' ? 'scav' : 'pmc'] || [] : []; seg = 0; chase.begin(c.id, c.map, L.map(([x, y, z, yaw, level]) => ({ x, y, z, yaw, level })), fresh && cfg.data.follow.first).then(() => { const p = S.pos; if (p && p.src !== 'demo' && Date.now() - p.t < 3e4) chase.fix(p); }); }
 chase.on('know', (k) => saveCfg({ follow: { know: k } })); chase.on('anchor', () => sight.tell({ anchor: true })); chase.on('fixed', (r) => { if (r.off != null) note('따라가기', `${Math.round(r.far)} m 를 가는 동안 ${Math.round(r.off)} m 어긋남`); });
 chase.on('est', (e) => { if (!e) { seg = 0; if (S.est) set({ est: null }); return; } const p = { est: e }; if (e.good && e.d > 1.5) friends.here({ x: e.x, z: e.z, y: e.d < 25 ? e.y : null, yaw: e.yaw, r: e.r, level: e.level, t: e.t, est: true }); if (e.good && e.d > 3) { const T = S.trail, l = T.at(-1); if (!l || Math.hypot(l[0] - e.x, l[1] - e.z) > 5) { T.push([e.x, e.z, 0]); seg++; while (T.length > 600) T.shift(); seg = Math.min(seg, T.length); p.trail = T; } } set(p); });
-let cost = null; chase.on('watch', () => { sight.falls = 0; watch(); }); sight.on('saw', ({ saw: r }) => { if (r.cost) { cost = r.cost; if (ENV.NAVI_DEBUG) note('화면 보기에 쓴 CPU', r.cost.join('% · 1초에 '), '장'); } chase.see(r); });
+let cost = null; chase.on('watch', () => { sight.falls = 0; watch(); }); sight.on('look', (m) => chase.look(m.look)); sight.on('saw', ({ saw: r }) => { if (r.cost) { cost = r.cost; if (ENV.NAVI_DEBUG) note('화면 보기에 쓴 CPU', r.cost.join('% · 1초에 '), '장'); } chase.see(r); });
 sight.on('film', (m) => win.overlay.webContents.send('film', m)); ipcMain.on('filmed', (_, r) => chase.film(r)); chase.on('filmed', () => { saveCfg({ follow: { film: false } }); win.overlay.webContents.send('film', null); watch(); note('시험 영상을 남김'); });
 function watch() {
   if (!chase.cur || !cfg.data.follow.on) return sight.set({ watch: null }); const mask = [[0.42, 0.5, 1, 1]]; // 총이 가리는 자리
-  if (cfg.data.overlay.on) { const o = win.overlay.getBounds(), a = gameDisplay().bounds; mask.push([(o.x - a.x) / a.width, (o.y - a.y) / a.height, (o.x + o.width - a.x) / a.width, (o.y + o.height - a.y) / a.height]); } sight.set({ watch: { fov: S.game.fov || 60, mask, film: !!cfg.data.follow.film } });
+  if (cfg.data.overlay.on) { const o = win.overlay.getBounds(), a = gameDisplay().bounds; mask.push([(o.x - a.x) / a.width, (o.y - a.y) / a.height, (o.x + o.width - a.x) / a.width, (o.y + o.height - a.y) / a.height]); } sight.set({ watch: { fov: S.game.fov || 60, mask, film: !!cfg.data.follow.film, first: chase.cur.first } });
 }
 
 // 탈출구 목록 읽기: 레이드가 시작되고 몇 분 동안만 화면 오른쪽 위를 1초에 한 번 본다. 읽고 나면 그만둔다.
@@ -160,7 +162,7 @@ async function act(type, d = {}) {
     case 'update': if (d.cmd === 'restart') { quit(true); } else if (d.cmd === 'full') shell.openExternal(S.update.full?.url || 'https://github.com/pjwwww-ai/tarcov-update/releases/latest'); else if (d.cmd === 'install') updater.install(); else updater.check(false); return true;
     case 'exits': { const c = tracker.cur; if (!c?.t0 || c.over) return false; c.open = undefined; list.stop(); set({ raid: raidView(c) }); return peek(60e3); } // 탈출구 목록 다시 읽기
     case 'lan': await phone(d.on); return S.lan;
-    case 'data': refresh(true); return true;
+    case 'data': refresh(true); return true; case 'looks': if (d.clear) views.clear(); set({ looks: views.size }); return true;
     case 'folder': { const r = await dialog.showOpenDialog(win.main, { title: d.what === 'logs' ? '타르코프가 깔린 폴더(또는 Logs 폴더)를 골라 주세요' : '스크린샷 폴더를 골라 주세요', properties: ['openDirectory'] }); if (r.canceled) return null; saveCfg({ [d.what]: r.filePaths[0] }); await locate(); return r.filePaths[0]; }
     case 'open': { const p = { shots: S.game.shots, logs: S.game.logs, data: DATA }[d.what]; if (p) shell.openPath(p); return !!p; }
     case 'link': { const u = String(d.url || ''); if (/^https:\/\/(github\.com|tarkov\.dev|reemr\.se|(www\.)?re3mr\.com|escapefromtarkov\.fandom\.com|creativecommons\.org)\//.test(u)) shell.openExternal(u); return true; }
@@ -216,7 +218,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('get', () => S); ipcMain.handle('act', (_, t, d) => act(t, d));
   win = makeWindows({ ROOT, cfg, S, saveCfg, note, onClose: () => { if (!cfg.data.tray) quit(); else if (!cfg.data.trayTold) { saveCfg({ trayTold: true }); win.tray?.displayBalloon?.({ title: '타르코프 내비', content: '창을 닫아도 계속 켜져 있습니다. 끄려면 오른쪽 아래 아이콘을 눌러 주세요.' }); } }, quit: () => quit(), toggle: () => DO.overlay(), hidden: process.argv.includes('--hidden') });
   S.data = { at: data.load(S.mode).at, mode: S.mode, busy: false, v: 1 }; bindKeys(); friends.set(cfg.data.friend); screen.on('display-metrics-changed', () => win.layout(gameDisplay()));
-  await locate(); shots.start(); watcher.start(); setInterval(tick, 400); setInterval(calm, 30e3); setTimeout(calm, 4000);
+  await locate(); shots.start(); watcher.start(); set({ looks: views.size }); setInterval(tick, 400); setInterval(calm, 30e3); setTimeout(calm, 4000);
   setTimeout(() => { refresh(); updater.check(true); }, ENV.NAVI_FEED ? 1500 : 6000); setInterval(() => { updater.check(true); refresh(); }, 3 * 36e5); if (cfg.data.lan.on) phone(true); autostart();
   note('시작', VERSION, `런타임 ${BOOT.runtime || '-'}`, `앞창 확인 ${front.ready}`, `기록 ${logs}`);
 });

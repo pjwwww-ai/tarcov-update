@@ -24,10 +24,10 @@ class Tracker {
     this.turn = 0; this.on = false; this.pose = 'stand'; this.slow = false; this.level = 1; this.aim = false; this.moved = 0; this.sinceFix = 0;
   }
   prior(i) { const k = this.know, s = k.runs > 2 ? 0.035 : k.runs ? 0.06 : 0.13; this.gain[i] = k.gain * (1 + gauss() * (k.runs > 2 ? 0.012 : 0.035)); this.kw[i] = k.walk * Math.exp(gauss() * s); this.ks[i] = k.sprint * Math.exp(gauss() * s); this.cap[i] = 100 + rnd() * 70; this.st[i] = this.cap[i]; this.run[i] = 0; }
-  // 출발 자리 후보들: [{x, z, yaw(모르면 null), level, p}]
+  // 출발 자리 후보들: [{x, z, yaw(모르면 null), level, p(그럴듯함), r(자리가 어긋났을 만큼 m), dy(방향이 어긋났을 만큼 도)}]
   begin(spots) {
     const P = spots.map((s) => s.p ?? 1), sum = P.reduce((a, b) => a + b, 0); this.turn = 0; this.moved = 0; this.sinceFix = 0; this.pose = 'stand'; this.slow = false; this.level = 1; this.aim = false; this.off0 = null; this.dir = null; this.on = spots.length > 0; let j = 0, c = P[0]; const u0 = rnd();
-    for (let i = 0; i < this.n; i++) { const u = ((i + u0) / this.n) * sum; while (u > c && j < spots.length - 1) c += P[++j]; const s = spots[j]; this.x[i] = s.x + gauss() * 0.5; this.z[i] = s.z + gauss() * 0.5; this.off[i] = s.yaw == null ? rnd() * 360 : s.yaw + gauss() * (s.dy ?? 5); this.lv[i] = this.G.lay(s.level ?? 1); this.src[i] = j < 255 ? j : 255; this.w[i] = 1 / this.n; this.prior(i); }
+    for (let i = 0; i < this.n; i++) { const u = ((i + u0) / this.n) * sum; while (u > c && j < spots.length - 1) c += P[++j]; const s = spots[j]; this.x[i] = s.x + gauss() * (s.r ?? 0.5); this.z[i] = s.z + gauss() * (s.r ?? 0.5); this.off[i] = s.yaw == null ? rnd() * 360 : s.yaw + gauss() * (s.dy ?? 5); this.lv[i] = this.G.lay(s.level ?? 1); this.src[i] = j < 255 ? j : 255; this.w[i] = 1 / this.n; this.prior(i); }
   }
   // 정확한 위치. yaw 를 모르면 null
   fix(p) {
