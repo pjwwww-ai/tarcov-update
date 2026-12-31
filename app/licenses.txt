@@ -18,7 +18,7 @@ Escape from Tarkov is EXPLICITLY DISALLOWED." (tarkov-dev-svg-maps README)
 This program never reads the game's memory and never shows other players.
 
 ==============================================================================
-땅 높이 (SPT database)
+땅 높이, 출발한 쪽과 탈출구 이름 (SPT database)
 NCSA Open Source License
 ==============================================================================
 

@@ -2,7 +2,9 @@
 import { createRequire } from 'node:module'; import { serve, state, bridge } from './mock.mjs'; const { chromium } = createRequire('/tmp/npm/')('playwright-core');
 const [out, which] = process.argv.slice(2); const now = Date.now(); const inRaid = { raid: { id: 'x', map: 'customs', side: 'pmc', t0: now - 7.6e5, state: 'in', group: true }, pos: { x: 200, y: 2, z: 125, yaw: 200, t: now - 8000, map: 'customs' }, trail: [[230, 150, 2], [215, 140, 2], [200, 125, 2]] };
 const picks = (...p) => ({ quest: { status: { q1: { s: 'active', t: 1 }, q2: { s: 'active', t: 1 }, q3: { s: 'active', t: 1 } }, objs: {}, picks: p } });
+const side = (from, fromKo) => { const o = structuredClone(inRaid); o.raid.from = from; o.raid.fromKo = fromKo; return o; };
 const SC = {
+  exits: [state(side(['Boiler Tanks'], '서쪽')), 'map', async (p) => p.waitForTimeout(400)], exitsx: [state(inRaid), 'map', async (p) => { await p.waitForTimeout(400); await p.click('.guide .btn'); await p.waitForTimeout(600); }], ovexit: [state({ ...side(['Boiler Tanks'], '서쪽'), plan: { visited: [], shut: [], extra: [], end: 'e8' } }), 'overlay', null, { width: 330, height: 330 }],
   map: [state({ ...inRaid, ...picks('q1', 'q2', 'q3') }), 'map'], idle: [state(), 'map'], quest: [state(picks('q1', 'q3')), 'quest', async (p) => p.click('.q .li')], record: [state(), 'record'], setup: [state(), 'setup'],
   maps: [state(), 'map', async (p) => p.click('.mapbtn')], phone: [state({ ...inRaid, ...picks('q1', 'q2') }), 'map', null, { width: 390, height: 780 }], ov: [state({ ...inRaid, ...picks('q1', 'q2', 'q3') }), 'overlay', null, { width: 330, height: 330 }], ovwait: [state({ map: 'customs' }), 'overlay', null, { width: 330, height: 330 }], ovbig: [state({ ...inRaid, ...picks('q1', 'q2', 'q3'), overlay: { big: true, edit: false } }), 'overlay', null, { width: 1360, height: 907 }],
 };

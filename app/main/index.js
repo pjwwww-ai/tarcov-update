@@ -10,14 +10,14 @@ process.on('uncaughtException', (e) => note('오류', e)); process.on('unhandled
 if (!app.requestSingleInstanceLock()) { app.exit(0); return; }
 
 const { settingsFile, merge, JsonFile } = require('./settings'); const { findLogs, shotDirs } = require('./paths'); const { LogWatcher, history, sessions } = require('./logwatch'); const { RaidTracker, record, readResult, stats } = require('./raids');
-const { ShotWatcher } = require('./shots'); const { Updater } = require('./updater'); const { Data } = require('./data'); const { Lan } = require('./lan'); const front = require('./front'); const { mapName, mapKey } = require('./maps'); const { makeWindows } = require('./windows');
+const { ShotWatcher } = require('./shots'); const { Updater } = require('./updater'); const { Data } = require('./data'); const { startSide, sideName } = require('./exits'); const { Lan } = require('./lan'); const front = require('./front'); const { mapName, mapKey } = require('./maps'); const { makeWindows } = require('./windows');
 
 const cfg = settingsFile(DATA), quests = new JsonFile(path.join(DATA, 'quests.json'), { modes: {}, scanned: 0 }), book = new JsonFile(path.join(DATA, 'raids.json'), { list: [], scanned: 0 });
 const qs = (m = S.mode) => (quests.data.modes[m] ||= { status: {}, objs: {}, picks: [] });
 
-const S = { ver: VERSION, now: Date.now(), settings: cfg.data, mode: 'regular', game: { logs: null, shots: null, session: null, live: false, fs: null, shotKey: null }, map: null, pos: null, trail: [], raid: null, plan: { visited: [], extra: [], end: 'auto' }, quest: null, raids: null, update: { step: 'idle' }, keys: {}, lan: { on: false, clients: 0 }, overlay: { big: false, edit: false }, toast: null, data: { at: 0, busy: false }, scan: null };
+const S = { ver: VERSION, now: Date.now(), settings: cfg.data, mode: 'regular', game: { logs: null, shots: null, session: null, live: false, fs: null, shotKey: null }, map: null, pos: null, trail: [], raid: null, plan: { visited: [], shut: [], extra: [], end: 'auto' }, quest: null, raids: null, update: { step: 'idle' }, keys: {}, lan: { on: false, clients: 0 }, overlay: { big: false, edit: false }, toast: null, data: { at: 0, busy: false }, scan: null };
 S.quest = qs(); S.raids = book.data.list;
-let win = null; const lan = new Lan({ serve, state: () => pub(S), act: (t, d) => (['map', 'pick', 'visit', 'end', 'obj', 'target', 'skip'].includes(t) ? act(t, d) : null) });
+let win = null; const lan = new Lan({ serve, state: () => pub(S), act: (t, d) => (['map', 'pick', 'visit', 'end', 'shut', 'obj', 'target', 'skip'].includes(t) ? act(t, d) : null) });
 const pub = (s) => { const o = { ...s }; if (o.settings) o.settings = { ...o.settings, lan: { ...o.settings.lan, key: undefined } }; return o; };
 function set(p) { Object.assign(S, p); win?.send('patch', { ...p, now: Date.now() }); lan.send({ ...pub(p), now: Date.now() }); }
 const toast = (text, kind = 'info', ms = 6000, more) => set({ toast: { text, kind, id: Date.now(), ms, ...more } });
@@ -41,10 +41,11 @@ function setMode(m) { if (S.mode === m) return; set({ mode: m, quest: qs(m), dat
 // ── 레이드 ─────────────────────────────────────────
 const tracker = new RaidTracker(); let quiet = true;
 function keep(c) { const r = record(c), L = book.data.list, i = L.findIndex((x) => x.id === r.id && x.map === r.map && Math.abs((x.t0 || 0) - (r.t0 || 0)) < 6e4); if (i >= 0) { if (L[i].by === 'user') { r.result = L[i].result; r.by = 'user'; r.side = L[i].side; } L[i] = { ...L[i], ...r }; } else if (r.t0) { L.push(r); L.sort((a, b) => a.t0 - b.t0); } book.save(); set({ raids: L }); }
-const raidView = (c) => (c && !c.done ? { id: c.id, map: c.map, side: c.side, t: c.t, t0: c.t0, state: c.state, group: c.group, online: c.online } : null);
+let from = null; // 출발한 쪽. 쪽마다 열리는 탈출구가 다르다
+const raidView = (c) => (c && !c.done ? { from, fromKo: sideName(c.map, from), id: c.id, map: c.map, side: c.side, t: c.t, t0: c.t0, state: c.state, group: c.group, online: c.online } : null);
 tracker.on('mode', (m) => setMode(m)); tracker.on('hint', (k) => { if (!quiet) goMap(k); });
 let last = null; // 마지막으로 찍은 위치. 게임 기록보다 사진이 먼저 보일 때가 있어, 방금 찍은 것이면 새 판의 위치로 쓴다
-tracker.on('raid', (c) => { goMap(c.map); set({ raid: raidView(c), pos: null, trail: [], plan: { ...S.plan, visited: [] } }); if (last && Date.now() - last.t < 1e4) position(last); });
+tracker.on('raid', (c) => { from = null; goMap(c.map); set({ raid: raidView(c), pos: null, trail: [], plan: { ...S.plan, visited: [], shut: [] } }); if (last && Date.now() - last.t < 1e4) position(last); });
 tracker.on('change', (c) => set({ raid: raidView(c) }));
 tracker.on('start', (c) => { set({ raid: raidView(c) }); if (!quiet) keep(c); });
 tracker.on('pos', (p) => position({ ...p, yaw: null, src: 'log' }));
@@ -55,7 +56,7 @@ tracker.on('unknown', (id) => note('모르는 맵', id));
 const RES = { survived: '생존', dead: '사망', mia: '실종', left: '이탈', run: '도주', transit: '다른 맵으로 이동' };
 function goMap(k) { if (k && S.map !== k) set({ map: k, pos: null, trail: [] }); }
 function position(p) {
-  const map = S.raid?.map || S.map; if (!map) return; const pos = { x: p.x, y: p.y, z: p.z, yaw: p.yaw ?? S.pos?.yaw ?? 0, t: p.t || Date.now(), map, src: p.src || 'shot' };
+  const map = S.raid?.map || S.map; if (!map) return; if (S.raid && !from && p.src !== 'demo' && S.raid.side !== 'scav') { from = startSide(map, p, S.raid.t0 ? ((p.t || Date.now()) - S.raid.t0) / 1000 : 0); if (from) set({ raid: { ...S.raid, from, fromKo: sideName(map, from) } }); } const pos = { x: p.x, y: p.y, z: p.z, yaw: p.yaw ?? S.pos?.yaw ?? 0, t: p.t || Date.now(), map, src: p.src || 'shot' };
   const T = S.trail, l = T.at(-1); if (!l || Math.hypot(l[0] - pos.x, l[1] - pos.z) > 2) T.push([pos.x, pos.z, pos.y]); if (T.length > 400) T.shift(); set({ pos, trail: T }); if (pos.src === 'shot' && !cfg.data.told.pos) saveCfg({ told: { pos: true } });
 }
 
@@ -111,7 +112,8 @@ async function act(type, d = {}) {
     case 'obj': { const q = qs(); if (d.on) q.objs[d.id] = 1; else delete q.objs[d.id]; quests.save(); set({ quest: q }); return true; }
     case 'visit': { const v = new Set(S.plan.visited); d.on === false ? v.delete(d.id) : v.add(d.id); set({ plan: { ...S.plan, visited: [...v] } }); return true; }
     case 'skip': win.send('patch', { skip: Date.now() }); lan.send({ skip: Date.now() }); return true;
-    case 'end': set({ plan: { ...S.plan, end: d.id ?? null } }); return true;
+    case 'end': set({ plan: { ...S.plan, end: d.id ?? null, shut: (S.plan.shut || []).filter((x) => x !== d.id) } }); return true;
+    case 'shut': { const v = new Set(S.plan.shut); d.on === false ? v.delete(d.id) : v.add(d.id); set({ plan: { ...S.plan, shut: [...v], end: S.plan.end === d.id ? 'auto' : S.plan.end } }); return true; }
     case 'target': { let L = S.plan.extra; if (d.remove) L = L.filter((x) => x.id !== d.remove); else if (d.clear) L = []; else L = [...L.filter((x) => x.id !== d.id), d].slice(-20); set({ plan: { ...S.plan, extra: L, visited: S.plan.visited.filter((x) => x !== d.id) } }); return true; }
     case 'raid': { const r = book.data.list.find((x) => x.id === d.id && (!d.t0 || x.t0 === d.t0)); if (!r) return false; if (d.remove) book.data.list = book.data.list.filter((x) => x !== r); else { if ('result' in d) { r.result = d.result; r.by = 'user'; } if ('side' in d) { r.side = d.side; r.by ||= 'user'; } if (tracker.cur?.id === r.id) { tracker.cur.result = r.result; tracker.cur.by = 'user'; } } book.save(); set({ raids: book.data.list }); return true; }
     case 'raidAdd': book.data.list.push({ id: 'u' + Date.now(), map: d.map, mode: S.mode, side: d.side || 'pmc', t0: d.t0 || Date.now(), t1: d.t0 || Date.now(), result: d.result, by: 'user' }); book.data.list.sort((a, b) => a.t0 - b.t0); book.save(); set({ raids: book.data.list }); return true;

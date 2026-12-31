@@ -3,6 +3,7 @@ import { Nav, nextTurn } from './nav.js';
 import { toWorld, yawToHeading, angDiff } from './view.js';
 import { ic, dist, josa } from './util.js';
 import { FLOOR } from './ko.js';
+import { gate, isScav, pickExit } from './exits.js';
 
 const SPEED = 3.9; // 걷고 뛰는 평균 빠르기(m/s)
 export class Guide {
@@ -16,7 +17,7 @@ export class Guide {
     for (const x of S.plan?.extra || []) if (x.map === this.key) out.push({ id: x.id, name: x.name, text: x.text || '직접 찍은 곳', own: true, spots: [this.spot(x)], seen: skip.has(x.id) });
     return out;
   }
-  exits(S, D) { const M = D.maps[this.key]; if (!M) return []; const scav = S.raid?.side === 'scav' || (!S.raid && S.settings?.faction === 'scav'); return M.ex.filter((e) => e.f === 'shared' || e.f === (scav ? 'scav' : 'pmc')).map((e) => ({ ...e, w: this.spot(e) })); }
+  exits(S, D) { const M = D.maps[this.key]; if (!M) return []; const scav = isScav(S); return M.ex.filter((e) => e.f === 'shared' || e.f === (scav ? 'scav' : 'pmc')).map((e) => ({ ...e, w: this.spot(e) })); }
 
   async plan(S, D) {
     const run = ++this.n, v = this.v; if (!this.nav) return; const pos = S.pos && S.pos.map === this.key ? this.spot(S.pos) : null, me = pos || this.from, heading = pos ? yawToHeading(S.pos.yaw) : null;
@@ -26,7 +27,7 @@ export class Guide {
     let stops = todo.map((t) => ({ t, ...(base ? near(t, base) : t.spots[0]) }));
     if (want && want !== 'auto') { const all = [...(D.maps[this.key]?.ex || []), ...(D.maps[this.key]?.tr || [])]; const e = all.find((x) => x.id === want); end = e ? { ...e, w: this.spot(e) } : null; }
     if (stops.length > 1) stops = this.nav.tour(me, stops, end?.w, S.settings.route.mode); let p = me; for (const s of stops) { if (s.t.spots.length > 1 && p) Object.assign(s, near(s.t, p)); p = s; }
-    if (want === 'auto' && (stops.length || me)) { const p0 = stops.at(-1) || me; const L = EX.filter((e) => e.f !== 'shared'); end = (L.length ? L : EX).reduce((a, b) => (!a || gap(p0, b.w) < gap(p0, a.w) ? b : a), null); }
+    if (want === 'auto' && (stops.length || me)) { const p0 = stops.at(-1) || me; end = pickExit(S, EX, (e) => gap(p0, e.w)); } if (end) end.gate = gate(S, end);
     const chain = [...stops]; if (end && (stops.length || me)) chain.push({ ...end.w, exit: end }); if (S.settings.route.end === false && stops.length) chain.pop();
     this.end = end; this.order = stops.map((s) => s.t.id); const segs = []; let a = me; if (!a) a = chain.shift(); this.chain = chain;
     const show = () => { v.setRoute(segs.filter((s) => s.pts).map((s, i) => ({ pts: s.pts, kind: i ? 'later' : 'next' }))); v.setBeacon(chain[0] || null, chain[0]?.exit ? '#35c26b' : '#ffc531'); };
@@ -38,25 +39,26 @@ export class Guide {
     const total = segs.reduce((q, x) => q + (x.len || 0), 0), t = s.to, turn = s.pts ? nextTurn(s.pts, heading) : null; const pts = s.pts || [[me.x, me.z], [t.x, t.z]];
     let k = 1, run = 0; while (k < pts.length - 1 && run < 14) { run += Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]); if (run >= 14) break; k++; }
     const dir = ((Math.atan2(pts[k][0] - me.x, -(pts[k][1] - me.z)) * 180) / Math.PI + 360) % 360, rel = heading == null ? null : angDiff(heading, dir); const m = this.v.map, dy = (t.y ?? 0) - (me.y ?? 0);
-    this.info = { name: t.exit ? t.exit.name : t.t.name, text: t.exit ? '탈출구' : t.t.item ? `${t.t.item} 찾기` : t.t.text, exit: !!t.exit, id: t.exit?.id || t.t.id, len: s.len, total, left: segs.length, stops: chain.length, rel, turn, dir, floor: t.level != null && (m.indoor || t.level !== 1) ? FLOOR(m, t.level) : null, dy: Math.abs(dy) > 3 ? Math.round(dy) : 0, live: !!pos, time: (total / SPEED) * 1000, nextTime: (s.len / SPEED) * 1000 };
+    this.info = { name: t.exit ? t.exit.name : t.t.name, text: t.exit ? t.exit.gate?.how || '탈출구' : t.t.item ? `${t.t.item} 찾기` : t.t.text, exit: !!t.exit, warn: t.exit?.gate?.how || null, id: t.exit?.id || t.t.id, len: s.len, total, left: segs.length, stops: chain.length, rel, turn, dir, floor: t.level != null && (m.indoor || t.level !== 1) ? FLOOR(m, t.level) : null, dy: Math.abs(dy) > 3 ? Math.round(dy) : 0, live: !!pos, time: (total / SPEED) * 1000, nextTime: (s.len / SPEED) * 1000 };
     this.onInfo?.(this.info);
   }
 }
 const gap = (a, b) => Math.hypot(a.x - b.x, a.z - b.z) + (a.level != null && b.level != null && a.level !== b.level ? 14 : 0);
+const WAY = (r) => { const w = turnWord(r); return /앞으로|뒤로/.test(w) ? w : w + (/[쪽앞]$/.test(w) ? '으로' : '로'); };
 export const turnWord = (r) => { const a = Math.abs(r); return a < 22 ? '앞으로' : a < 67 ? (r > 0 ? '오른쪽 앞' : '왼쪽 앞') : a < 113 ? (r > 0 ? '오른쪽' : '왼쪽') : a < 158 ? (r > 0 ? '오른쪽 뒤' : '왼쪽 뒤') : '뒤로'; };
 // 다음 움직임을 한 문장으로
 export function say(i) {
-  if (!i) return ''; if (i.rel == null) return ''; const t = i.turn; if (Math.abs(i.rel) > 40) return `${turnWord(i.rel)}로 도세요`.replace('앞으로로', '앞으로').replace('뒤로로', '뒤로');
+  if (!i) return ''; if (i.rel == null) return ''; const t = i.turn; if (Math.abs(i.rel) > 40) return `${WAY(i.rel)} 도세요`;
   if (!t || t.arrive) return `곧장 ${dist(i.len)}`; if (t.stairs) return `${dist(t.dist)} 앞에서 계단으로 ${t.stairs > 0 ? '올라가세요' : '내려가세요'}`; return `${dist(t.dist)} 앞에서 ${t.turn > 0 ? '오른쪽' : '왼쪽'}`;
 }
 export const voiceLine = (i) => (i ? `${josa(i.name, '까지', '까지')} ${Math.round(i.len / 10) * 10 || 10} 미터. ${say(i)}` : '');
 
 // 지도 위 표시들
 export function pins(S, D, key, g, { onPick, big } = {}) {
-  const M = D.maps[key], L = S.settings.layers, out = [], v = g.v, m = v.map; if (!m) return out; const scav = S.raid?.side === 'scav' || (!S.raid && S.settings.faction === 'scav');
+  const M = D.maps[key], L = S.settings.layers, out = [], v = g.v, m = v.map; if (!m) return out; const scav = isScav(S);
   const put = (p, cls, icon, text, o = {}) => { const w = g.spot(p); const y = m.indoor ? v.map.floors.find((f) => f.level === w.level)?.y ?? w.y : Math.max(w.y, v.gy(w.x, w.z)); out.push({ x: w.x, z: w.z, y: y + (m.indoor ? 1.4 : 2.2), level: w.level ?? undefined, cls: `pin ${cls}`, html: `<b>${icon}</b>${text ? `<span></span>` : ''}`, label: text, pin: true, ...o, click: onPick && ((e) => { e.stopPropagation(); onPick({ p, w, cls, text, ...o.data }); }) }); };
   if (M) {
-    if (L.extract) for (const e of M.ex) { const mine = e.f === 'shared' || e.f === (scav ? 'scav' : 'pmc'); if (!mine && !S.settings.layers.allExits) continue; put(e, `${e.f === 'pmc' ? 'ex' : e.f === 'scav' ? 'scav' : 'co'}${g.end?.id === e.id ? ' on' : ''}`, ic('exit', 13, 2.4), e.name, { pr: g.end?.id === e.id ? 22 : 12, force: g.end?.id === e.id, anyLevel: true, data: { kind: 'exit', e } }); }
+    if (L.extract) for (const e of M.ex) { const mine = e.f === 'shared' || e.f === (scav ? 'scav' : 'pmc'); if (!mine && !S.settings.layers.allExits) continue; const w = gate(S, e); put(e, `${e.f === 'pmc' ? 'ex' : e.f === 'scav' ? 'scav' : 'co'}${g.end?.id === e.id ? ' on' : w.t > 2 ? ' off' : ''}`, ic('exit', 13, 2.4), e.name, { pr: g.end?.id === e.id ? 22 : w.t > 2 ? 8 : 12, force: g.end?.id === e.id, anyLevel: true, data: { kind: 'exit', e } }); }
     if (L.transit) for (const e of M.tr) put(e, 'tr', ic('swap', 13, 2.4), e.name, { pr: 11, anyLevel: true, data: { kind: 'transit', e } });
     if (L.boss) for (const b of M.boss) for (const a of b.at) for (const p of a.pts.slice(0, 1)) put(p, 'boss', ic('skull', 13, 2.2), `${b.name}${a.ch ? ` ${Math.round((b.ch ?? 1) * a.ch * 100)}%` : ''}`, { pr: 7, data: { kind: 'boss', b, a } });
     if (L.lock) for (const l of M.lock) put(l, 'lock mini', ic('lock', 12, 2.4), '', { pr: 3, max: m.indoor ? 1e9 : 520, data: { kind: 'lock', l, text: l.key } });

@@ -3,7 +3,7 @@ import { S, D, QUEST, act } from './store.js';
 import { h, fill, icon, day, ago } from './util.js';
 import qrcode from '../vendor/qrcode.js';
 const KEYN = { SysReq: 'PrtScn', Print: 'PrtScn', Mouse3: '마우스 옆 버튼', Mouse4: '마우스 옆 버튼 2', Mouse2: '휠 버튼' }; const keyName = (k) => k.split('+').map((x) => KEYN[x] || x).join('+');
-const FN = { overlay: ['작은 창 켜기/끄기', ''], zoom: ['가까이·멀리', '누를 때마다 60 · 110 · 200 · 360 m'], big: ['큰 지도', '한 번 더 누르면 닫힘'], edit: ['작은 창 옮기기', '게임에서 마우스를 빼 와 창을 끌 수 있음'], next: ['다음 목표로', '지금 목표는 다녀온 것으로 함'] };
+const FN = { overlay: ['작은 창 켜기/끄기', ''], zoom: ['가까이·멀리', '누를 때마다 60 · 110 · 200 · 360 m'], big: ['큰 지도', '한 번 더 누르면 닫힘'], edit: ['작은 창 옮기기', '게임에서 마우스를 빼 와 창을 끌 수 있음'], next: ['다음 목표로', '지금 목표는 다녀온 것으로 함. 닫힌 탈출구면 다른 탈출구로'] };
 export function setupTab(ui) {
   const s = S.settings, g = S.game || {}, o = s.overlay, put = (p) => act('settings', p), u = S.update || {}, tog = (v, f) => h(`button.tog${v ? '.on' : ''}`, { role: 'switch', 'aria-checked': String(!!v), onclick: () => f(!v) });
   const row = (t, sub, c) => h('div.set', {}, h('div.t', {}, t, sub ? h('small', {}, sub) : null), c); const seg = (v, items, f) => h('div.seg', {}, items.map(([k, n]) => h(`button${v === k ? '.on' : ''}`, { onclick: () => f(k) }, n)));

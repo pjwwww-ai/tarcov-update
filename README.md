@@ -31,9 +31,13 @@
 | F7 | 가까이, 멀리 |
 | F8 | 큰 지도 열기, 닫기 |
 | F9 | 작은 창 옮기기 |
-| F10 | 다음 목표로 |
+| F10 | 다음 목표로. 가던 탈출구가 닫혀 있으면 다른 탈출구로 |
 
 설정에서 다른 키로 바꿀 수 있습니다.
+
+### 탈출구
+
+출발하자마자 한 번 찍어 두면, 출발한 쪽에서 열리는 탈출구 가운데 가까운 곳으로 안내합니다. 차, 신호탄, 열쇠처럼 준비물이 있어야 하는 곳은 목록에 그 조건을 적어 두었습니다. 판마다 달라지는 것까지는 알 수 없으니, 게임에서 O 키를 두 번 눌러 나오는 목록과 견주어 보세요.
 
 ## 읽는 것과 읽지 않는 것
 
@@ -46,7 +50,7 @@
 ## 자료 출처
 
 - 지도: [the-hideout/tarkov-dev-svg-maps](https://github.com/the-hideout/tarkov-dev-svg-maps)와 [re3mr](https://reemr.se/)의 도면을 3D로 바꿨습니다.
-- 탈출구 자료: [tarkov.dev](https://tarkov.dev/)
-- 땅 높이: SPT 팀의 공개 자료
+- 탈출구 자료: [tarkov.dev](https://tarkov.dev/), 조건은 re3mr의 지도 설명
+- 땅 높이와 출발한 쪽: SPT 팀의 공개 자료
 
 지도와 3D로 바꾼 자료는 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)을 따릅니다. 출처를 밝히고, 돈을 받지 않고, 같은 조건으로만 나눌 수 있습니다. 함께 들어 있는 다른 것들의 조건은 [licenses.txt](app/licenses.txt)에 있습니다.
