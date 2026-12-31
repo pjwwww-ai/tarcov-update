@@ -8,7 +8,7 @@ const DEFAULTS = {
   keys: { overlay: 'F6', zoom: 'F7', big: 'F8', edit: 'F9', next: 'F10' },
   route: { mode: 'fast', end: true }, layers: { extract: true, transit: true, quest: true, boss: false, lock: false, switch: false, hazard: true, btr: false, gun: false },
   lan: { on: false, port: 31137, key: '' }, ocr: true, exits: true, faction: 'pmc', lang: 'ko', window: null,
-  follow: { on: true, first: true, film: false, know: {} }, // 스크린샷 사이의 위치를 화면 그림으로 따라가기, 시작 화면 기억하기, 시험 영상 한 판 남기기, 배운 걸음 빠르기
+  follow: { on: true, first: true, film: false, know: {}, pace: null }, // 스크린샷 사이의 위치를 화면 그림으로 따라가기, 시작 화면 기억하기, 시험 영상 한 판 남기기, 배운 걸음 빠르기, 게임 프레임에 주는 영향을 잰 것
   friend: { on: false, code: '', id: '', name: '', color: '', show: true }, // 친구와 위치 나누기: 코드, 이 컴퓨터의 번호, 보일 이름과 색
   have: {}, // 탈출구에 필요한 것 가운데 갖춘 것
   start: true, told: { pos: false, test: false }, // 처음 준비 목록

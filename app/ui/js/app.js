@@ -34,7 +34,7 @@ function toast(t, kind = '', ms = 5000, btns = []) { $('.toast')?.remove(); cons
 
 // ── 탭 ─────────────────────────────────────────────
 const TABS = [['map', '지도', 'map'], ['quest', '퀘스트', 'quest'], ['friend', '친구', 'users'], ['record', '생존 기록', 'chart'], ['setup', '설정', 'gear']].filter((t) => !phone || ['map', 'quest'].includes(t[0]));
-const WATCH = { friend: ['settings', 'friends', 'raid', 'pos'], map: ['raid', 'plan', 'settings', 'pos', 'quest', 'D', 'game', 'peek', 'screens'], quest: ['quest', 'D', 'mode', 'data'], record: ['raids', 'scan', 'mode'], setup: ['settings', 'game', 'keys', 'lan', 'update', 'data', 'scan'] };
+const WATCH = { friend: ['settings', 'friends', 'raid', 'pos'], map: ['raid', 'plan', 'settings', 'pos', 'quest', 'D', 'game', 'peek', 'screens'], quest: ['quest', 'D', 'mode', 'data'], record: ['raids', 'scan', 'mode'], setup: ['settings', 'game', 'keys', 'lan', 'update', 'data', 'scan', 'fps'] };
 function tabs() { fill($('#tabs'), TABS.map(([k, n, i]) => h('button', { role: 'tab', 'aria-selected': String(ui.tab === k), onclick: () => { const side = $('#side'); if (phone && ui.tab === k) side.classList.toggle('shut'); else { side.classList.remove('shut'); go(k); } if (phone) setTimeout(size, 0); } }, icon(i, 19), n))); }
 export function go(k) { ui.tab = mem.tab = k; save(); tabs(); tab(); ui.el.scrollTop = 0; }
 function tab(keep) { const y = ui.el.scrollTop; ({ map: mapTab, quest: questTab, friend: friendTab, record: recordTab, setup: setupTab })[ui.tab](ui); if (keep) ui.el.scrollTop = y; }
@@ -136,15 +136,17 @@ function tap(px, py) {
 }
 
 // ── 그리기 ─────────────────────────────────────────
-// 게임을 하는 동안에는 1초에 열두 번까지만 그린다(지도를 직접 만질 때만 빼고). 게임의 프레임을 아끼려고
+// 게임을 하는 동안에는 1초에 열두 번까지만 그린다(지도를 직접 만질 때만 빼고). 게임의 프레임을 아끼려고. 게임 프레임이 많이 떨어지는 컴퓨터에서는 더 드물게(S.ease)
+// S.pace: 게임 프레임을 재는 중. 1 이면 그대로 있어도 계속 그리고, 2 면 그리지 않는다
 let raf = 0, anim = 0, wait = 0, drawn = 0, busy = 0; const dirty = () => { if (!raf && !wait) raf = requestAnimationFrame(draw); };
 function draw(t) {
-  raf = 0; if (!view.map || document.hidden) return; const gap = S.game?.front && t > busy ? 80 - (t - drawn) : 0; if (gap > 4) { wait = setTimeout(() => { wait = 0; dirty(); }, gap - 3); return; } drawn = t; const more = view.render(t); const n = $('#nd'); if (n) n.style.transform = `rotate(${view.map.up - view.cam.heading}deg)`; movePop(); if (more || t < anim) dirty();
+  raf = 0; if (!view.map || document.hidden || (S.pace === 2 && !phone && t > busy)) return; const gap = S.game?.front && t > busy ? [80, 160, 330, 500][(!phone && S.ease) || 0] - (t - drawn) : 0; if (gap > 4) { wait = setTimeout(() => { wait = 0; dirty(); }, gap - 3); return; } drawn = t; const more = view.render(t); const n = $('#nd'); if (n) n.style.transform = `rotate(${view.map.up - view.cam.heading}deg)`; movePop(); if (more || t < anim || (S.pace === 1 && !phone)) dirty();
 }
 for (const e of ['pointerdown', 'pointermove', 'wheel']) $('#stage').addEventListener(e, () => { busy = performance.now() + 1500; if (wait) { clearTimeout(wait); wait = 0; dirty(); } }, { passive: true, capture: true });
 const size = () => { view.resize($('#stage').clientWidth, $('#stage').clientHeight); dirty(); };
 
 function patch(p) {
+  if ('pace' in p) dirty();
   if (p.quest || p.plan || p.settings || p.D || p.raid !== undefined || p.pos !== undefined) replan(p.pos ? 0 : 30);
   if (p.map && (S.raid || !loaded)) openMap(p.map); if ('pos' in p) { if (p.pos && p.pos.map !== loaded) openMap(p.pos.map); else if (p.pos) { const first = !view.player; view.setPlayer(p.pos, first ? 0 : 900); trail(); if (first || view.follow) view.setFollow(true); anim = performance.now() + 4000; hud(); if (!phone && !S.settings.overlay.on) setTimeout(() => talk(S, guide.info), 500); } else { view.setPlayer(null); view.setTrail(null); hud(); } }
   if (p.friends || 'raid' in p) mates(true); if ('est' in p) { walk(); if (S.friends?.list?.length) mates(); } if ('raid' in p || p.game || p.update || p.link !== undefined || p.D) bar(); if (p.peek || ('raid' in p && !p.pos)) hud(); if (p.skip) skip(); if (p.key === 'zoom') { view.cycle(); mem.nav = view.navDist; save(); } if (p.key === 'all') view.follow ? view.fit() : view.setFollow(true); if (p.settings) quality();

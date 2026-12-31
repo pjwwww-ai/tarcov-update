@@ -3,20 +3,21 @@
 // 따로 둔 까닭: 그래픽 카드나 모니터 쪽에서 탈이 나도 내비는 멈추지 않는다. 그림은 저장하지도 인터넷으로 보내지도 않는다.
 const { Dup, Shrink } = require((process.platform !== 'win32' && process.env.NAVI_DUP) || './dxgi'); const { Eye, lines } = require('./eye'), { sketch, LOW, LIST } = require('./views'); // 다른 컴퓨터에서 시험할 때만 가짜 화면을 쓴다
 const port = process.parentPort || { on: (e, f) => process.on(e, (data) => f({ data })), postMessage: (m) => process.send(m) }, say = (m) => port.postMessage(m);
-const STEP = 50, ROWS = 180, now = () => performance.now(), nap = (ms) => new Promise((r) => setTimeout(r, Math.max(0, ms)));
-// on: 게임이 맨 앞에 있음, game: 게임 창 자리(실제 점), watch: 따라가기 { fov, mask, film, first(막 시작한 판) }, list: 탈출구 목록 자리, page: 결과 화면 자리(모두 게임 창에 대한 비율)
+const STEP = 50, ROWS = 180, now = () => performance.now(), nap = (ms) => new Promise((r) => setTimeout(r, Math.max(0, ms))); let wake = null; const rest = (ms) => new Promise((r) => { const t = setTimeout(r, Math.max(0, ms)); wake = () => { clearTimeout(t); r(); }; }); // 드물게 보다가 다시 자주 보라고 하면 바로 일어난다
+// on: 게임이 맨 앞에 있음, game: 게임 창 자리(실제 점), watch: 따라가기 { fov, mask, film, first(막 시작한 판), step(보는 사이 ms) }, list: 탈출구 목록 자리, page: 결과 화면 자리(모두 게임 창에 대한 비율)
 const want = { on: false, game: null, watch: null, list: null, page: null }; let koffi = null, dup = null, up = false, area = null, W = null, C = {}, eye = null, going = false, moved = false, fails = 0, asks = [];
 let last = null, clock = 0, none = 0, born = 0, n = 0, t0 = 0, cpu = 0; const used = () => { const c = process.cpuUsage(); return c.user + c.system; }; const kind = () => JSON.stringify([want.watch.fov, want.watch.mask]), busy = () => want.on && !!(want.watch || want.list || want.page);
 
 port.on('message', ({ data: m }) => {
-  if (m.want) { const g = JSON.stringify(want.game); Object.assign(want, m.want); if (g !== JSON.stringify(want.game)) moved = true; }
+  if (m.want) { const g = JSON.stringify(want.game), s = pause(); Object.assign(want, m.want); if (g !== JSON.stringify(want.game)) moved = true; if (pause() < s) wake?.(); }
   if (m.anchor) eye?.anchor(); if (m.next && C.list) { C.list.wait = 0; C.list.next = now() + 300; } if (m.ask) asks.push({ id: m.ask, t: now() }); if (busy() && !going) run();
 });
 
+const pause = () => (want.watch ? want.watch.step || STEP : 4 * STEP);
 async function run() {
   going = true; tick(1); t0 = now(); cpu = used(); n = 0; for (let due = now(); busy(); ) {
     try { if (moved) shut(); if (!up) open(); await look(); } catch (e) { shut(); if (++fails === 1 || fails % 10 === 0) say({ fail: String(e.message || e), n: fails }); await nap(Math.min(3000, 250 * fails)); due = now(); continue; }
-    due = Math.max(due + (want.watch ? STEP : 4 * STEP), now()); await nap(due - now());
+    due = Math.max(due + pause(), now()); await rest(due - now()); due = Math.min(due, now());
   } shut(); tick(0); going = false;
 }
 // 1초에 20번을 고르게 보려면 윈도우 시계가 촘촘해야 한다. 보는 동안만 켠다
@@ -49,7 +50,7 @@ async function look() {
 // 돈 각도와 움직인 쪽을 잰다. 그림이 한동안 그대로였으면(소지품 창) 그동안은 움직이지 않은 것으로 친다
 function see(Y, t) {
   const gap = last == null ? STEP : t - last; last = t; clock += none >= 3 && gap > 200 ? STEP : Math.max(5, gap); none = 0; n++; if (want.watch.film) say({ film: Buffer.from(Y), t: Date.now(), w: W.w, h: ROWS });
-  const r = eye.feed(Y, W.w, clock), T = now(); if (want.watch.first) glimpse(Y, r, T); if (!r) return; delete r.e; delete r.g; if (T - t0 > 10e3) { const c = used(); r.cost = [Math.round((c - cpu) / (T - t0)) / 10, Math.round((n * 1e4) / (T - t0)) / 10]; t0 = T; cpu = c; n = 0; } say({ saw: r }); // cost: CPU 한 개의 몇 %, 1초에 본 장 수
+  const r = eye.feed(Y, W.w, clock), T = now(); if (want.watch.first) glimpse(Y, r, T); if (!r) return; delete r.e; delete r.g; if (T - t0 > 10e3) { const c = used(); r.cost = [Math.round((c - cpu) / (T - t0)) / 10, Math.round((n * 1e4) / (T - t0)) / 10]; t0 = T; cpu = c; n = 0; } r.f = dup.frames; r.at = t; r.hz = dup.hz; say({ saw: r }); // cost: CPU 한 개의 몇 %, 1초에 본 장 수
 }
 // 시작 화면: 판이 막 시작됐을 때만 0.6초에 한 번, 스물여섯 번까지 아주 작은 무늬로 줄여 넘긴다. 화면이 확 바뀐 순간의 장은 건너뛴다
 let first = { n: 0 }; function glimpse(Y, r, T) { const { first: id, fov, mask } = want.watch; if (first.id !== id) first = { id, n: 0, next: 0 }; if (first.n >= 26 || T < first.next || (r ? r.lost : first.n)) return; const o = sketch(Y, W.w, ROWS, fov, [...mask, LOW, LIST]); first.next = T + (o ? 600 : 200); if (o) { first.n++; say({ look: Buffer.from(o.buffer) }); } }

@@ -36,10 +36,10 @@ function foot() { const p = S.pos?.map === loaded ? S.pos : null, r = S.raid, du
 function note(t) { const n = $('#note'); n.className = `on ${t.kind || ''}`; n.textContent = t.text; clearTimeout(noteT); noteT = setTimeout(() => (n.className = ''), t.ms || 6000); }
 
 const dirty = () => { if (!raf) raf = requestAnimationFrame(draw); };
-function draw(t) { raf = 0; if (!view.map || (!shown && !G.test)) return; if (t - prev < 31) return dirty(); prev = t; if (view.render(t) || t < anim) dirty(); }
+function draw(t) { raf = 0; if (!view.map || (!shown && !G.test) || (S.pace === 2 && !G.test)) return; if (t - prev < [31, 60, 120, 200][S.ease || 0]) return dirty(); prev = t; if (view.render(t) || t < anim || S.pace === 1) dirty(); }
 const size = () => { view.resize(innerWidth, innerHeight, { low: 1, mid: Math.min(1.25, devicePixelRatio), high: Math.min(2, devicePixelRatio) }[S.settings.quality] || 1); frame(); dirty(); };
 function patch(p) {
-  if ('shown' in p) shown = p.shown; if (!view) { if (!need()) return; make(); return; } if ('shown' in p) { dirty(); return; } const k = want(); if (k && k !== loaded) { open(k); return; } if ('pos' in p) { me(); if (p.pos) { if (!S.overlay.big) view.setFollow(true); setTimeout(() => S.settings.overlay.on && talk(S, guide.info), 500); } else frame(); hud(); }
+  if ('shown' in p) shown = p.shown; if (!view) { if (!need()) return; make(); return; } if ('pace' in p) dirty(); if ('shown' in p) { dirty(); return; } const k = want(); if (k && k !== loaded) { open(k); return; } if ('pos' in p) { me(); if (p.pos) { if (!S.overlay.big) view.setFollow(true); setTimeout(() => S.settings.overlay.on && talk(S, guide.info), 500); } else frame(); hud(); }
   if (p.quest || p.plan || p.D || p.raid !== undefined || 'pos' in p || p.settings) replan(p.pos ? 0 : 40); if (p.overlay || p.settings) { if (p.settings) turn(); p.settings ? size() : frame(); hud(); } if ('raid' in p || p.peek) hud(); if (p.toast) note(p.toast); if (p.skip) { const i = guide.info; if (i) act(i.exit ? 'shut' : 'visit', { id: i.id }); }
 }
 // 큰 건물 안에서 가까이·멀리 키: 건물 보기에서 지도로 넘어가고, 한 바퀴 돌면 건물 보기로 돌아온다
