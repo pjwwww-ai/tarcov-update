@@ -1,4 +1,4 @@
 {
- "내용": "{\"version\":\"1.1.0\",\"notes\":[\"게임 화면 위에는 아무것도 띄우지 않고 옆 모니터의 내비 창에서만 안내합니다\",\"시작하자마자 O를 두 번 누르면 탈출구 목록을 읽어 가장 가까운 곳으로 안내합니다\",\"큰 건물에 들어가면 지도 대신 그 건물의 층 구조를 보여 줍니다\",\"연구소는 층별로 안내합니다\",\"맵마다 건물 구조를 어디서 얻었는지 설정 맨 아래에 적었습니다\"],\"minRuntime\":1,\"setup\":{\"url\":\"https://github.com/pjwwww-ai/tarcov-update/releases/download/v1.1.0/tarkov-navi-setup.exe\"},\"app\":{\"url\":\"https://github.com/pjwwww-ai/tarcov-update/releases/download/v1.1.0/app-1.1.0.asar.gz\",\"size\":13262564,\"sha256\":\"c946221561c364afa19107626fba183175634d82e32d6a42c8facc5f5863e61e\"}}",
- "서명": "sqF8mpv3s1w21bNuawOls403SQUABFwULkrGNEp6CyJyvGbKlcyr6GVE64urmAqMDxr58YLpyKkDFIxd/GQSAA=="
+ "내용": "{\"version\":\"1.2.0\",\"notes\":[\"시작할 때 스크린샷을 한 번 찍으면, 그 뒤로는 화면을 보고 내 위치를 이어서 따라갑니다\",\"친구 코드를 나눠 가진 친구와 같은 판에 있으면 서로의 위치가 내비 창에 보입니다\",\"화면을 더 가볍게 받아 게임에 주는 부담을 줄였습니다\",\"탈출구 목록을 더 빨리 읽습니다\"],\"minRuntime\":1,\"setup\":{\"url\":\"https://github.com/pjwwww-ai/tarcov-update/releases/download/v1.2.0/tarkov-navi-setup.exe\"},\"app\":{\"url\":\"https://github.com/pjwwww-ai/tarcov-update/releases/download/v1.2.0/app-1.2.0.asar.gz\",\"size\":13290136,\"sha256\":\"641616baca72195e08e240aa6ca004fb2d1ed6eabd67a21821dcf14d040ec11e\"}}",
+ "서명": "N5vsOPwd/lGwPupa0rtEMBVeQWEiNJXZUONAqACainzurCyVm1EIy+N8zNIAvclqOUpEvHe2iB+1o+Mh+uCAAA=="
 }
