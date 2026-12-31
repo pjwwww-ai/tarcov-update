@@ -15,7 +15,7 @@ The 3D maps in this program are shared under the same licence.
 
 "Use of these assets in software designed to facilitate cheating or gaining an unfair advantage in the game
 Escape from Tarkov is EXPLICITLY DISALLOWED." (tarkov-dev-svg-maps README)
-This program never reads the game's memory and never shows other players.
+This program never reads the game's memory. The only other players it can show are friends who chose to share their own position with each other.
 
 ==============================================================================
 땅 높이, 출발한 쪽과 탈출구 이름 (SPT database)
