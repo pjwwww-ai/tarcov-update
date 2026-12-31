@@ -1,0 +1,16 @@
+// 진짜 윈도우에서: 예전 버전 설치 -> 켜기 -> 새 버전을 저절로 받음 -> 다시 시작 -> 새 버전으로 켜졌는지
+import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import { spawn, execFileSync } from 'node:child_process';
+const from = process.argv[2] || 'v1.0.0', root = path.resolve(import.meta.dirname, '../..'), want = JSON.parse(JSON.parse(fs.readFileSync(path.join(root, 'latest.json'), 'utf8'))['내용']).version, t0 = Date.now(); let bad = 0;
+const wait = (ms) => new Promise((r) => setTimeout(r, ms)), say = (...a) => console.log(`${((Date.now() - t0) / 1000).toFixed(1).padStart(6)}s ${a.join(' ')}`), ok = (n, v, more = '') => { if (!v) bad++; say(v ? '통과' : '실패', n, more); return v; };
+const until = async (f, ms, step = 400) => { const e = Date.now() + ms; let v; while (Date.now() < e) { try { v = await f(); if (v) return v; } catch {} await wait(step); } return v; };
+const evalIn = async (x) => { const l = await (await fetch('http://127.0.0.1:9444/json/list')).json(), t = l.find((p) => /index/.test(p.url)); return new Promise((ok, no) => { const ws = new WebSocket(t.webSocketDebuggerUrl); ws.onerror = no; ws.onopen = () => ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: x, awaitPromise: true, returnByValue: true } })); ws.onmessage = (e) => { ws.close(); ok(JSON.parse(e.data).result?.result?.value); }; }); };
+const S = (k) => evalIn(`JSON.parse(JSON.stringify(window.app.S.${k} ?? null))`), dir = path.join(process.env.LOCALAPPDATA, 'TarkovNavi'), exe = path.join(dir, 'TarkovNavi.exe'), setup = path.join(os.tmpdir(), 'setup.exe');
+try {
+  const r = await fetch(`https://github.com/pjwwww-ai/tarcov-update/releases/download/${from}/tarkov-navi-setup.exe`); fs.writeFileSync(setup, Buffer.from(await r.arrayBuffer())); ok('예전 설치 파일 받기', r.ok, `${from} ${fs.statSync(setup).size}`);
+  execFileSync(setup, ['/S'], { timeout: 240000 }); ok('설치', fs.existsSync(exe)); spawn(exe, ['--hidden', '--remote-debugging-port=9444', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'], { stdio: 'ignore', detached: true }).unref();
+  ok('켜짐', await until(() => S('ver'), 60000), await S('ver')); let u, tick = 0;
+  await until(async () => { u = await S('update'); if (['ready', 'latest'].includes(u?.step) && u.version === want) return true; if (tick++ % 50 === 49 || u?.step === 'error') { say('지금', JSON.stringify(u)); await wait(3000); await evalIn("navi.act('update', { cmd: 'check' })"); } return false; }, 420000);
+  say('업데이트 상태', JSON.stringify(u)); ok('새 버전을 알아챔', u?.version === want, want);
+  if (u?.step === 'ready') { await evalIn("navi.act('update', { cmd: 'restart' })").catch(() => {}); await wait(3000); ok('다시 시작한 뒤 새 버전', await until(async () => (await S('ver')) === want, 60000), await S('ver').catch(() => '-')); await wait(16000); const st = JSON.parse(fs.readFileSync(path.join(dir, 'versions', 'state.json'), 'utf8')); ok('정상 시작으로 표시됨', !st.trying && !Object.keys(st.bad || {}).length, JSON.stringify(st)); ok('맵도 열림', await until(() => evalIn('!!window.app.ready'), 20000)); }
+} catch (e) { bad++; say('멈춤', e.stack); }
+try { execFileSync('taskkill', ['/F', '/T', '/IM', 'TarkovNavi.exe'], { stdio: 'ignore' }); } catch {} say(bad ? `실패 ${bad}개` : '모두 통과'); process.exit(bad ? 1 : 0);

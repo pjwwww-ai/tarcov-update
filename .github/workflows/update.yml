@@ -1,0 +1,17 @@
+name: 업데이트 확인
+# latest.json 을 올릴 때마다, 처음 버전을 깔아 둔 컴퓨터가 정말 새 버전으로 바뀌는지 본다
+on:
+  push:
+    branches: [main]
+    paths: [latest.json]
+  workflow_dispatch:
+jobs:
+  update:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: 처음 버전에서 새 버전으로
+        run: node tests/win/update.mjs v1.0.0
