@@ -12,7 +12,7 @@ class RaidTracker extends EventEmitter {
     const c = this.cur;
     switch (e.t) {
       case 'mode': this.mode = e.mode; this.emit('mode', e.mode); break;
-      case 'group': this.group = true; break;
+      case 'group': this.group = e.on !== false; break;
       case 'loading': { const k = mapKey(e.location) || mapKey(e.bundle); if (k) this.emit('hint', k, e.time); break; }
       case 'raid': {
         const map = mapKey(e.location); if (!map) { this.emit('unknown', e.location); break; }
