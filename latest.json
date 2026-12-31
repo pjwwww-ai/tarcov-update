@@ -1,4 +1,4 @@
 {
- "내용": "{\"version\":\"1.0.2\",\"notes\":[\"탈출구 안내가 출발한 쪽에서 열리는 곳만 고릅니다\",\"탈출구마다 필요한 준비물과 조건을 적었습니다\",\"가던 탈출구가 닫혀 있으면 F10으로 다른 탈출구를 찾습니다\",\"큰 창이 게임 위로 바로 뜹니다\"],\"minRuntime\":1,\"setup\":{\"url\":\"https://github.com/pjwwww-ai/tarcov-update/releases/download/v1.0.2/tarkov-navi-setup.exe\"},\"app\":{\"url\":\"https://github.com/pjwwww-ai/tarcov-update/releases/download/v1.0.2/app-1.0.2.asar.gz\",\"size\":10260331,\"sha256\":\"c8942df23520513b3ceb5f7edbcf6fa11ac762d586966f543160a3b7d49255c4\"}}",
- "서명": "SELX73SJ56OaB2byt09glzqPpN6xu14iUa+VvFy7XNCqhvp9Nd0uu8OKpU/PWT2NDeNkS/jtLBZZaH/RBhGfDg=="
+ "내용": "{\"version\":\"1.0.3\",\"notes\":[\"시즌 2에서 바뀐 탈출구 조건을 넣었습니다\",\"연구소 탈출구가 나오지 않던 것을 고쳤습니다\",\"갖춘 것(GPS 등)을 눌러 두면 그 탈출구도 자동 안내에 들어갑니다\",\"큰 창이 게임 뒤에 숨는 일을 고쳤습니다\"],\"minRuntime\":1,\"setup\":{\"url\":\"https://github.com/pjwwww-ai/tarcov-update/releases/download/v1.0.3/tarkov-navi-setup.exe\"},\"app\":{\"url\":\"https://github.com/pjwwww-ai/tarcov-update/releases/download/v1.0.3/app-1.0.3.asar.gz\",\"size\":10263810,\"sha256\":\"7b7dc90e5ffefbc75cc199738ddec74a0929b473ec1ff4a25d1ddfed5719475a\"}}",
+ "서명": "tJjOyKD7cL1tiTKwt1xe3YOYeXSY8Cpl8nwGq822tZnwe6V5/+WxE1NuKbUl5Sq9sktksyxfkf5Ki8GErCcXCA=="
 }
