@@ -144,7 +144,7 @@ def water_pins(cfg, mats, t):
         q = np.array([p.exterior.interpolate(i / n, normalized=True).coords[0] for i in range(n)])
         by = t.at(q[:, 0], q[:, 1])
         a, b, c, d = p.bounds
-        big = max(c - a, d - b) > 170
+        big = max(c - a, d - b) > 170 and p.area < .42 * (c - a) * (d - b)     # 강은 자리마다, 호수는 한 높이로
         drop = cfg.get("water_drop", .7)
         for X, Z in zip(x, z):
             s = by[np.hypot(q[:, 0] - X, q[:, 1] - Z) < 60] if big else by

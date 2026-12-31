@@ -20,6 +20,8 @@ export function parseMap(raw) {
   m.lightWebp = at('light', Uint8Array);
   m.navGrid = at('nav', Uint8Array);
   m.trees = at('trees', Uint16Array);
+  m.rpos = at('rpos', Uint16Array);
+  m.ridx = at('ridx', Uint32Array);
   m.w = m.nx * m.cell;
   m.d = m.nz * m.cell;
   return m;

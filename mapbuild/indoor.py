@@ -1,0 +1,283 @@
+"""실내 맵(팩토리, 연구소, 미궁, 쇄빙선): 층마다 바닥, 벽, 문, 계단을 만든다.
+
+연구소 도면은 좌표가 맞춰져 있지 않아서, 게임 안 물건 좌표 1,585개가 방 안에 가장 잘 들어가는
+배율과 위치(3.0 단위/m)를 찾아 썼다. 미궁과 쇄빙선은 도면 파일이 없어 re3mr 2D 지도 그림에서 바닥을 따냈다.
+"""
+import io
+import math
+import os
+
+import numpy as np
+import shapely
+from PIL import Image, ImageDraw
+from shapely.geometry import MultiPolygon, Polygon, box
+from shapely.ops import unary_union
+
+import build as B
+from heights import Levels, load_points, low_cluster
+from svgmap import Georef, SvgMap, polygons, reproject
+
+LAB_FLOOR = {"#595959": 0, "#404040": 0, "#6b6348": 2, "#435570": 3, "#337bcc": 3, "#264a73": 3, "#0dcaf2": 3, "#2f6020": 2, "#8c8573": 2,
+             "#6b4848": 0, "#4c3333": 0, "#1a1a1a": 0, "#2c8217": 0, "#0d79f2": 3, "#4b8edb": 3}
+
+
+def mk(g):
+    return polygons(shapely.make_valid(g)) if g is not None and not g.is_empty else MultiPolygon()
+
+
+def levels_factory(cfg, mj, svgdir):
+    s = SvgMap(os.path.join(svgdir, "Factory.svg"))
+    geo = Georef(s.viewbox, mj.get("svgBounds") or mj["bounds"], mj["coordinateRotation"])
+    k = geo.scale()
+    out = []
+    for lid, lev, ko, dy in cfg["floors"]:
+        L = [x for x in s.shapes if x.layer == lid]
+        W = lambda g: mk(reproject(g, geo.world))
+        rooms = W(unary_union([x.poly for x in L if x.poly is not None and ("floor" in x.cls or "cement" in x.cls)] or [Polygon()]))
+        stairs = W(unary_union([x.poly for x in L if x.poly is not None and "stairs" in x.cls] or [Polygon()]))
+        lines = [reproject(ln, geo.world) for x in L if ("wall" in x.cls) for ln in x.line if ln.length > 0]
+        inner = unary_union([ln.buffer(.12, cap_style="square") for ln in lines] or [Polygon()])
+        objs = [W(x.poly) for x in L if x.poly is not None and "building" in x.cls and "wall" not in x.cls]
+        out.append(dict(level=lev, ko=ko, dy=dy, rooms=[(rooms, 0)], stairs=stairs, inner=mk(inner), doors=[], glass=MultiPolygon(), objs=[p for o in objs for p in o.geoms if p.area > .15]))
+    return out, geo.rot
+
+
+def levels_labs(cfg, mj, svgdir):
+    s = SvgMap(os.path.join(svgdir, "Labs.svg"))
+    k, a, b = cfg["fit"]
+    # u = k*z + a, v = k*x + b  ->  월드 X = -x, Z = z
+    W = lambda g: mk(shapely.affinity.affine_transform(shapely.affinity.affine_transform(g, [1 / k, 0, 0, 1 / k, -a / k, -b / k]), [0, -1, 1, 0, 0, 0]))
+    out = []
+    for lid, lev, ko, dy in cfg["floors"]:
+        L = [x for x in s.shapes if x.layer == lid and x.poly is not None and not x.poly.is_empty]
+        black = mk(unary_union([x.poly for x in L if x.fill is None] or [Polygon()]))
+        doors = [x.poly for x in L if str(x.fill) == "#8c737c"]
+        keyed = [p for x in L if str(x.fill) == "red" for p in polygons(x.poly).geoms if p.area > 20 and p.area / p.minimum_rotated_rectangle.area > .9]
+        stairs = mk(unary_union([x.poly for x in L if str(x.fill) == "#ccc"] or [Polygon()]))
+        glass = mk(unary_union([x.poly for x in L if str(x.fill) == "#4da1b3"] or [Polygon()]))
+        dd = unary_union(doors + keyed) if doors or keyed else Polygon()
+        groups = {}
+        for x in L:     # 뒤에 그린 것이 위에 온다
+            f = str(x.fill)
+            if f in LAB_FLOOR:
+                for c in groups:
+                    groups[c] = groups[c].difference(x.poly)
+                groups[LAB_FLOOR[f]] = groups.get(LAB_FLOOR[f], Polygon()).union(x.poly)
+        walls = mk(black.difference(dd).difference(glass))
+        rooms = [(W(mk(g.union(dd.intersection(g.buffer(3))) if c == 0 else g).difference(walls)), c) for c, g in groups.items()]
+        out.append(dict(level=lev, ko=ko, dy=dy, rooms=rooms, stairs=W(stairs), inner=W(walls), glass=W(glass),
+                        doors=[(W(d), 0) for d in doors] + [(W(d), 1) for d in keyed], objs=[]))
+    return out, 270
+
+
+def trace(mask, sx, fx, simplify=.12, minarea=1.2):
+    """그림의 켜진 부분을 도형으로. fx(px, py) -> 월드"""
+    from skimage import measure
+    m = np.pad(mask.astype(np.uint8), 1)
+    polys = []
+    for c in measure.find_contours(m.astype(float), .5):
+        if len(c) < 6:
+            continue
+        c = c - 1
+        X, Z = fx(c[:, 1] + .5, c[:, 0] + .5)
+        p = Polygon(np.stack([X, Z], 1))
+        if p.is_valid and p.area > .05:
+            polys.append(p)
+        elif p.area > .05:
+            polys += [q for q in polygons(p.buffer(0)).geoms if q.area > .05]
+    polys.sort(key=lambda p: -p.area)
+    out = Polygon()
+    for p in polys:          # 바깥 테두리와 구멍이 번갈아 나온다
+        out = out.symmetric_difference(p)
+    g = mk(mk(out).simplify(simplify))
+    return MultiPolygon([Polygon(p.exterior, [r for r in p.interiors if Polygon(r).area > .5]) for p in g.geoms if p.area > minarea])
+
+
+def build(key, cfg, mj, svgdir, imgdir, outdir):
+    maker = globals()["levels_" + cfg["maker"]]
+    lv, rot = maker(cfg, mj, svgdir) if cfg["maker"] in ("factory", "labs") else maker(cfg, mj, imgdir)
+    P = load_points(key)
+    rng = Levels(mj, {**{f[0]: f[1] for f in cfg["floors"]}, **cfg.get("layer_level", {})})
+    all_r = unary_union([r for f in lv for r, _ in f["rooms"]] + [f["stairs"] for f in lv])
+    x0, z0, x1, z1 = all_r.bounds
+    pad, cell = 4, cfg.get("cell", 4)
+    x0, z0 = math.floor((x0 - pad) / cell) * cell, math.floor((z0 - pad) / cell) * cell
+    nx, nz = math.ceil((x1 + pad - x0) / cell), math.ceil((z1 + pad - z0) / cell)
+    W, D = nx * cell, nz * cell
+    r = cfg.get("nav", .5)
+    nw, nh = int(round(W / r)), int(round(D / r))
+    nf = lambda x, z: ((x - x0) / r, (z - z0) / r)
+    floors, navs = [], []
+
+    def ypts(poly, lo, hi, need=2):
+        if P is None:
+            return None
+        b = poly.bounds
+        s = P[(P[:, 0] >= b[0]) & (P[:, 0] <= b[2]) & (P[:, 1] >= b[1]) & (P[:, 1] <= b[3]) & (P[:, 2] >= lo) & (P[:, 2] < hi)]
+        if not len(s):
+            return None
+        s = s[shapely.contains_xy(poly.buffer(.3), s[:, 0], s[:, 1])]
+        return low_cluster(s[:, 2], need) if len(s) else None
+
+    for f in lv:
+        lo, hi = cfg["yrange"][f["level"]]
+        base = cfg["ybase"][f["level"]]
+        rooms = []
+        whole = unary_union([g for g, _ in f["rooms"]])
+        for g, c in f["rooms"]:
+            for p in B.clean(g, .03).geoms:
+                if p.area > .6:
+                    rooms.append(dict(r=B.rings10(p), y=round(base, 2), k=c))
+        solid = unary_union([whole.buffer(.02), f["stairs"]])
+        t = cfg.get("wall", .3)
+        outer = mk(solid.buffer(t, join_style="mitre").difference(solid.buffer(.01)))
+        inner = f["inner"]
+        doors = unary_union([d for d, _ in f["doors"]]) if f["doors"] else Polygon()
+        deck = unary_union([g for g, c in f["rooms"] if c == 5] or [Polygon()])
+        low = MultiPolygon()
+        if not deck.is_empty:          # 바깥 갑판 둘레는 낮은 난간
+            low = mk(outer.difference(unary_union([g for g, c in f["rooms"] if c != 5] + [f["stairs"]]).buffer(t + .06, join_style="mitre")))
+            outer = mk(outer.difference(low))
+        walls = mk(unary_union([outer.difference(inner.buffer(.05)), inner]).difference(doors).difference(f["glass"]).difference(cfg_open(f)))
+        rec = dict(level=f["level"], ko=f["ko"], y=round(base, 2), dy=f["dy"], rooms=rooms,
+                   walls=[dict(r=B.rings10(p), y=round(base, 2)) for p in B.clean(walls, .03).geoms if p.area > .06],
+                   low=[dict(r=B.rings10(p), y=round(base, 2)) for p in B.clean(low, .03).geoms if p.area > .1],
+                   stairs=[dict(r=B.rings10(p), y=round(base, 2)) for p in B.clean(f["stairs"], .03).geoms if p.area > .3],
+                   doors=[dict(r=B.rings10(p), y=round(base, 2), k=c) for d, c in f["doors"] for p in d.geoms if p.area > .1],
+                   glass=[dict(r=B.rings10(p), y=round(base, 2)) for p in f["glass"].geoms if p.area > .05],
+                   objs=[dict(r=B.rings10(p), y=round(base, 2), h=round(min(3.2, .9 + .32 * math.sqrt(p.area)), 1)) for p in f["objs"]],
+                   pits=[dict(r=B.rings10(p), y=round(base, 2)) for p in f.get("pits", [])])
+        floors.append(rec)
+        nav = np.zeros((nh, nw), np.uint8)
+        nav[B.raster([solid], nw, nh, nf, scale=2) > 0] = 5
+        if not inner.is_empty:
+            nav[B.raster([inner], nw, nh, nf, scale=2) > 0] = 40
+        if f["objs"]:
+            nav[B.raster(f["objs"], nw, nh, nf, scale=2) > 0] = 20
+        if f["doors"]:
+            nav[B.raster([doors], nw, nh, nf, scale=2) > 0] = 5
+        if not f["stairs"].is_empty:
+            nav[B.raster([f["stairs"]], nw, nh, nf, scale=2) > 0] = 7
+        navs.append(nav)
+        hits = None if P is None else sum(1 for q in P if lo <= q[2] < hi and whole.buffer(.3).contains(shapely.geometry.Point(q[0], q[1])))
+        tot = None if P is None else int(((P[:, 2] >= lo) & (P[:, 2] < hi)).sum())
+        print(f"   {f['ko']}: 방 {len(rooms)} 벽 {len(rec['walls'])} 문 {len(rec['doors'])} 계단 {len(rec['stairs'])} 물건 {len(rec['objs'])}, 좌표 표본 {hits}/{tot} 이 바닥 안", flush=True)
+    T = []
+    for lb in mj.get("labels", []):
+        gx, gz = lb["position"]
+        T.append(dict(t=lb["text"], x=round(-gx, 1), z=round(gz, 1), r=float(lb.get("rotation") or 0), top=lb.get("top"), bottom=lb.get("bottom")))
+    img = Image.new("L", (4, 4), 220)
+    bio = io.BytesIO()
+    img.save(bio, "WEBP")
+    J = dict(v=1, key=key, ko=cfg["ko"], id=cfg.get("id"), x0=x0, z0=z0, cell=cell, nx=nx, nz=nz, rot=rot, indoor=True, city=False, flat=True, style=cfg.get("style", "lab"),
+             nav=dict(w=nw, h=nh, r=r, levels=[f["level"] for f in floors]), light=dict(w=4, h=4), buildings=[], floors=floors, fences=[], rails=[], wires=[], pylons=[],
+             props=[], danger=[], border=[], labels=T, roads=[], extra=dict(ranges={str(k): v for k, v in cfg["yrange"].items()}, **cfg.get("extra", {})))
+    if cfg.get("hull"):
+        J["extra"]["hull"] = [B.rings10(Polygon(p.exterior)) for p in B.clean(cfg["hull"], .1).geoms]
+    bufs = dict(pos=b"", mat=b"", idx=b"", height=np.full((nz + 1, nx + 1), cfg.get("ground", 0), "<f4").tobytes(), light=bio.getvalue(),
+                nav=np.concatenate([n.ravel() for n in navs]).tobytes(), trees=b"", rpos=b"", ridx=b"")
+    size, head = B.save(J, bufs, outdir, key)
+    print(f"{key}: 층 {[f['level'] for f in floors]} 크기 {size//1024}KB (머리 {head//1024}KB)", flush=True)
+
+
+def cfg_open(f):
+    return f.get("open") or Polygon()
+
+
+# ── 그림에서 따내는 맵 ───────────────────────────
+def picture(imgdir, name, width):
+    Image.MAX_IMAGE_PIXELS = None
+    im = Image.open(os.path.join(imgdir, name)).convert("RGB")
+    if im.size[0] != width:
+        im = im.resize((width, round(im.size[1] * width / im.size[0])), Image.LANCZOS)
+    return np.asarray(im).astype(int)
+
+
+def fill_icons(floor, a, s, small=.3, big=9):
+    """바닥 위에 그려진 글자와 아이콘 자리를 메운다. 안이 새까만 섬은 벽이므로 남긴다."""
+    from scipy import ndimage
+    lab, n = ndimage.label(~floor)
+    sat = a.max(2) - a.min(2)
+    dark = a.max(2) < 48
+    idx = np.arange(1, n + 1)
+    size = ndimage.sum(np.ones_like(lab), lab, idx) / s / s
+    ds = ndimage.mean(dark, lab, idx)
+    cs = ndimage.mean((sat > 60) & (a.max(2) > 110), lab, idx)
+    edge = set(np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]])))
+    ok = [i for i, z, d, c in zip(idx, size, ds, cs) if i not in edge and (z < small or (z < big and (c > .22 or d < .12)))]
+    return floor | np.isin(lab, ok)
+
+
+def levels_labyrinth(cfg, mj, imgdir):
+    from scipy import ndimage
+    a = picture(imgdir, "labyrinth-2d.jpg", 2400)
+    s, ax, az = cfg["fit"]
+    mx, sat = a.max(2), a.max(2) - a.min(2)
+    F = (mx > 52) & (mx < 135) & (sat < 22) & (a[..., 2] >= a[..., 0] - 3)
+    F = ndimage.binary_opening(F, iterations=2)
+    lab, n = ndimage.label(F)
+    F = np.isin(lab, 1 + np.where(ndimage.sum(F, lab, range(1, n + 1)) > 2500)[0])
+    red = (a[..., 0] > 130) & (a[..., 1] < 60) & (a[..., 2] < 65)
+    red = ndimage.binary_opening(red, iterations=9)          # 위험 구역만 남기고 점선은 버린다
+    red = ndimage.binary_dilation(red, iterations=4)
+    F = ndimage.binary_closing(F | red, iterations=3)
+    F = fill_icons(F, a, s)
+    for x0, y0, x1, y1 in cfg["open"]:                       # 자물쇠 그림에 가린 문
+        F[y0:y1, x0:x1] = True
+    pit = []
+    for x0, y0, x1, y1 in cfg["pits"]:
+        F[y0:y1, x0:x1] = True
+        pit.append((x0, y0, x1, y1))
+    # u = s*z + ax, v = s*x + az,  월드 X = -x
+    fx = lambda u, v: (-(np.asarray(v) - az) / s, (np.asarray(u) - ax) / s)
+    top = np.zeros_like(F)
+    x0, y0, x1, y1 = cfg["upper"]
+    dv = cfg["upper_shift"]
+    top[y0 + dv:y1 + dv, x0:x1] = F[y0:y1, x0:x1]
+    F[y0:y1, x0:x1] = False
+    lv = []
+    for m, lev, ko in ((F, 1, "1층"), (top, 2, "2호실 위층")):
+        g = trace(m, s, fx, .06, 1.5)
+        rr = trace(m & red, s, fx, .06, 1.) if lev == 1 else MultiPolygon()
+        lv.append(dict(level=lev, ko=ko, dy=0, rooms=[(mk(g.difference(rr)), 0), (rr, 4)], stairs=MultiPolygon(), inner=MultiPolygon(), doors=[], glass=MultiPolygon(), objs=[],
+                       pits=[box(*sorted_box(fx([x0, x1], [y0, y1]))) for x0, y0, x1, y1 in pit] if lev == 1 else []))
+    return lv, 270
+
+
+def sorted_box(q):
+    (a, b), (c, d) = q
+    return min(a, b), min(c, d), max(a, b), max(c, d)
+
+
+def levels_icebreaker(cfg, mj, imgdir):
+    from scipy import ndimage
+    a = picture(imgdir, "icebreaker-2d.jpg", 7680)
+    s, cy = cfg["fit"]
+    lv = []
+    hull = None
+    for left, lev, ko, y in cfg["decks"]:
+        c = a[60:2760, left - 26:left + 517]
+        mx, sat = c.max(2), c.max(2) - c.min(2)
+        F = (mx > 92) & (c[..., 2] > c[..., 0] - 14)
+        white = ndimage.binary_opening((c.min(2) > 188), iterations=3)
+        F = ndimage.binary_opening(F, iterations=1)
+        F = fill_icons(F, c, s, .12, 12)
+        lab, n = ndimage.label(F)
+        F = np.isin(lab, 1 + np.where(ndimage.sum(F, lab, range(1, n + 1)) > 500)[0])
+        F[(2570 if lev == 1 else 2490) - 60:] = False     # 아래쪽 글자
+        fx = lambda u, v: ((np.asarray(u) - 26 - 245.5) / s, (np.asarray(v) + 60 - cy) / s)
+        if lev == 1:
+            H = (c[..., 2] > c[..., 0] + 9) & (mx > 40)
+            hull = trace(ndimage.binary_closing(H, iterations=6), s, fx, .3, 500)
+        if lev == 10:
+            F[:1650] = False            # 손전등 그림과 글자
+        out = F & (c[..., 2] < 170) & (sat > 22)              # 바깥 갑판은 어두운 파랑
+        out = ndimage.binary_opening(ndimage.binary_closing(out, iterations=4), iterations=5) & F
+        g = trace(F, s, fx, .07, .8)
+        deck = trace(out, s, fx, .1, 2.5)
+        st = trace(white & F, s, fx, .07, .8)
+        st = MultiPolygon([p for p in st.geoms if p.area > .9 and p.area / max(p.minimum_rotated_rectangle.area, .01) > .72 and p.area < 9])
+        lv.append(dict(level=lev, ko=ko, dy=y, rooms=[(mk(g.difference(st).difference(deck)), 0), (mk(deck.difference(st)), 5)], stairs=st, inner=MultiPolygon(), doors=[], glass=MultiPolygon(), objs=[]))
+    cfg["hull"] = hull
+    lv.sort(key=lambda f: f["level"])
+    return lv, 180

@@ -107,7 +107,7 @@ export function buildScene(m, U, opt = {}) {
   const solid = (extra = {}) => keep(new T.ShaderMaterial({
     side: extra.side ?? T.FrontSide, transparent: !!extra.alpha, depthWrite: extra.depthWrite ?? true,
     defines: { ...(extra.inst ? { INST: 1 } : {}), ...(extra.peek ? { PEEKED: 1 } : {}) },
-    uniforms: { ...U, uAlpha: { value: extra.alpha ?? 1 } },
+    uniforms: { ...U, uAlpha: { value: extra.alpha ?? 1 }, uDim: { value: 1 } },
     vertexShader: /* glsl */`attribute vec3 color; varying vec3 vW,vN,vC;
       void main(){ vec4 p=vec4(position,1.); vN=normal; vC=color;
       #ifdef INST
@@ -117,7 +117,7 @@ export function buildScene(m, U, opt = {}) {
         #endif
       #endif
       vW=(modelMatrix*p).xyz; gl_Position=projectionMatrix*viewMatrix*vec4(vW,1.); }`,
-    fragmentShader: /* glsl */`precision highp float; uniform vec3 uSun; uniform float uAlpha; varying vec3 vW,vN,vC; ${FOG}
+    fragmentShader: /* glsl */`precision highp float; uniform vec3 uSun; uniform float uAlpha,uDim; varying vec3 vW,vN,vC; ${FOG}
       #ifdef PEEKED
       ${PEEK}
       #endif
@@ -127,19 +127,23 @@ export function buildScene(m, U, opt = {}) {
       #endif
         vec3 n=normalize(vN); if(!gl_FrontFacing) n=-n; float s=max(dot(n,uSun),0.); float h=.5+.5*n.y;
         vec3 c=vC*(mix(vec3(.40,.44,.54),vec3(.62,.66,.72),h)+vec3(.58,.54,.46)*s);
+        c=mix(uSky*1.25,c,uDim);
         gl_FragColor=vec4(fogged(c,vW),uAlpha); }`,
   }));
   out.solid = solid;
 
   // ── 건물 ────────────────────────────────
   if (m.buildings.length) {
+    const KIND = { tower: 3, res: 1, brick: 2, ind: 4, house: 5, tank: 6, pool: 6, frame: 7, shop: 8, mall: 9 };
     const P = [], N = [], A = [], B = [], I = [];
     const roofs = { P: [], N: [], C: [], I: [] };
     let seed = 1;
     const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
     for (const b of m.buildings) {
-      const s = rnd(), kind = b.s === 'tower' ? 3 : b.h >= 30 ? 0 : s < 0.42 ? 1 : s < 0.64 ? 2 : 0;
-      const y0 = b.b - 1.5, y1 = b.b + b.h, ry = y1 - (b.h > 6 ? 0.8 : 0.25);
+      const s = rnd(), kind = KIND[b.s] ?? (b.h >= 30 ? 0 : s < 0.42 ? 1 : s < 0.64 ? 2 : 0);
+      const tank = kind === 6, flatTop = tank || kind === 7;
+      const pitch = b.g ? Math.min(b.g[4] * (kind === 5 ? 0.62 : 0.22), kind === 5 ? 3.4 : 2.2) : 0, wh = Math.max(b.h * 0.55, b.h - pitch);
+      const y0 = b.b - 1.5, y1 = b.b + (b.g ? wh : b.h), ry = y1 - (flatTop || b.g ? 0 : b.h > 6 ? 0.8 : 0.25);
       for (const r of b.r) {
         const n = r.length / 2; let u = s * 40;
         let area = 0;
@@ -152,18 +156,19 @@ export function buildScene(m, U, opt = {}) {
           P.push(ax, y0, az, bx, y0, bz, bx, y1, bz, ax, y1, az);
           for (let q = 0; q < 4; q++) N.push(nx, 0, nz);
           A.push(u, y0 - b.b, u + L, y0 - b.b, u + L, y1 - b.b, u, y1 - b.b);
-          for (let q = 0; q < 4; q++) B.push(b.h, s, kind, L);
+          for (let q = 0; q < 4; q++) B.push(y1 - b.b, s, kind, tank ? 1e3 : L);
           if (flip > 0) I.push(k, k + 2, k + 1, k, k + 3, k + 2); else I.push(k, k + 1, k + 2, k, k + 2, k + 3);
           u += L;
         }
       }
-      const c = hex(s < 0.5 ? pal.roof : pal.roof2).multiplyScalar(0.9 + 0.25 * rnd());
-      flatPoly(roofs, b.r, ry, c);
+      const tint = kind === 5 ? ['#5f4a42', '#4b5550', '#5d5a4e', '#57464c'][Math.floor(s * 4)] : kind === 4 ? ['#58626a', '#54605a', '#66625a', '#5d666e'][Math.floor(s * 4)] : tank ? (b.s === 'pool' ? '#2c5866' : '#8b9296') : kind === 9 ? '#59636a' : s < 0.5 ? pal.roof : pal.roof2;
+      const c = hex(tint).multiplyScalar(0.9 + 0.25 * rnd());
+      if (b.g && pitch > 0.05) gableTo(roofs, b.g, y1, pitch, kind === 5 ? 0.45 : 0.2, c); else flatPoly(roofs, b.r, ry, c);
       // 옥상 설비
-      if (b.h > 8 && !m.indoor) {
+      if (b.h > 8 && !m.indoor && !flatTop && !b.g) {
         const R = b.r[0]; let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
         for (let i = 0; i < R.length; i += 2) { x0 = Math.min(x0, R[i]); x1 = Math.max(x1, R[i]); z0 = Math.min(z0, R[i + 1]); z1 = Math.max(z1, R[i + 1]); }
-        const area = ((x1 - x0) * (z1 - z0)) / 100, cnt = Math.min(5, Math.floor(area / 420));
+        const area = ((x1 - x0) * (z1 - z0)) / 100, cnt = Math.min(kind === 9 ? 26 : 5, Math.floor(area / 420));
         for (let q = 0; q < cnt; q++) {
           const x = (x0 + (x1 - x0) * (0.15 + 0.7 * rnd())) / 10, z = (z0 + (z1 - z0) * (0.15 + 0.7 * rnd())) / 10, w = 1.6 + 2.6 * rnd(), d = 1.6 + 2 * rnd();
           if ([[-w, -d], [w, -d], [w, d], [-w, d]].every(([a, e]) => inRings(b.r, (x + a) * 10, (z + e) * 10))) boxTo(roofs, x, ry, z, w, 0.8 + 1.5 * rnd(), d, c.clone().multiplyScalar(1.22));
@@ -175,23 +180,46 @@ export function buildScene(m, U, opt = {}) {
     g.setAttribute('aUv', new T.Float32BufferAttribute(A, 2)); g.setAttribute('aB', new T.Float32BufferAttribute(B, 4)); g.setIndex(I);
     const wall = keep(new T.ShaderMaterial({
       side: T.DoubleSide,
-      uniforms: { ...U, uW: { value: [hex(pal.wall), hex(pal.wall2), hex(pal.wall3), hex('#6f7f88')] }, uGlass: { value: hex(pal.glass) }, uLit: { value: hex(pal.lit) }, uLit2: { value: hex(pal.lit2) } },
+      uniforms: { ...U, uW: { value: [pal.wall, pal.wall2, pal.wall3, '#6f7f88', '#7d878a', '#a08f74', '#a3a9ab', '#8a8c8a', '#b3aca0', '#99a2a8'].map(hex) }, uGlass: { value: hex(pal.glass) }, uLit: { value: hex(pal.lit) }, uLit2: { value: hex(pal.lit2) } },
       vertexShader: /* glsl */`attribute vec2 aUv; attribute vec4 aB; varying vec3 vW,vN; varying vec2 vU; flat varying vec4 vB;
         void main(){ vW=position; vN=normal; vU=aUv; vB=aB; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }`,
-      fragmentShader: /* glsl */`precision highp float; uniform vec3 uW[4],uGlass,uLit,uLit2,uSun; varying vec3 vW,vN; varying vec2 vU; flat varying vec4 vB; ${FOG}${NOISE}${PEEK}
+      fragmentShader: /* glsl */`precision highp float; uniform vec3 uW[10],uGlass,uLit,uLit2,uSun; varying vec3 vW,vN; varying vec2 vU; flat varying vec4 vB; ${FOG}${NOISE}${PEEK}
         void main(){
           peek(vW);
-          int k=int(vB.z+.5); vec3 c=uW[k]*(.86+.3*fract(vB.y*7.3));
+          int k=int(vB.z+.5); float id=fract(vB.y*7.3); vec3 c=uW[k]*(.86+.3*id);
           vec3 n=normalize(vN); bool inner=!gl_FrontFacing;
           float s=max(dot(inner?-n:n,uSun),0.);
           vec3 lightc=vec3(.44,.49,.60)+vec3(.62,.57,.46)*s;
-          float px=max(fwidth(vU.x),fwidth(vU.y));
-          vec3 em=vec3(0.);
-          if(inner){ c*=.55; }
+          float px=max(fwidth(vU.x),fwidth(vU.y)), far=smoothstep(.5,1.6,px);
+          bool done=false;
+          if(inner&&k!=7){ c*=.55; }
+          else if(k==4||k==9){                      // 철판 벽과 높은 띠창
+            if(k==4) c=mix(c,c*(id<.33?vec3(.82,.98,.90):id<.66?vec3(1.06,1.,.86):vec3(.88,.95,1.08)),.9);
+            float rib=smoothstep(.0,.12+px,abs(fract(vU.x/(k==4?.9:3.2))-.5)-.36); c*=1.-.16*rib*(1.-far);
+            float band=smoothstep(vB.x-1.9-px,vB.x-1.9+px,vU.y)*(1.-smoothstep(vB.x-.9-px,vB.x-.9+px,vU.y))*step(4.5,vB.x)*step(6.,vB.w);
+            float pane=smoothstep(.06,.10+px,abs(fract(vU.x/2.4)-.5)*-1.+.5); float r=h21(vec2(floor(vU.x/2.4),vB.y*91.));
+            vec3 gl=mix(uGlass*(1.+.7*s),uLit*.8,step(.93,r)); c=c*lightc; c=mix(c,gl,band*mix(pane,.8,far)*.9); done=true;
+            float door=step(3.2,abs(fract(vU.x/27.+id)*27.-13.5)); if(k==4&&vB.w>14.) c=mix(c*.72,c,max(door,smoothstep(3.6,3.6+px,vU.y)));
+          }
+          else if(k==5){                             // 살림집
+            c=mix(c,c*(id<.25?vec3(.72,.84,.80):id<.5?vec3(1.05,.92,.78):id<.75?vec3(.82,.80,.86):vec3(1.1,1.06,.98)),.9);
+            float pl=smoothstep(.40,.48,abs(fract(vU.y/.24)-.5)); c*=1.-.13*pl*(1.-smoothstep(.05,.22,px));
+            float cw=3.4, ci=floor(vU.x/cw), u=abs(vU.x-ci*cw-cw*.5), e=px*.75+.02;
+            float win=(1.-smoothstep(.55-e,.55+e,u))*smoothstep(1.-e,1.+e,vU.y)*(1.-smoothstep(2.15-e,2.15+e,vU.y))*step(2.9,vB.w)*step(2.4,vB.x);
+            float r=h21(vec2(ci,floor(vB.y*991.))); c*=lightc; c=mix(c,mix(uGlass*(1.+.7*s),uLit*.9,step(.78,r)),win*(1.-far*.6)*.95); done=true;
+          }
+          else if(k==6){ float sm=smoothstep(.46,.49,abs(fract(vU.y/1.8)-.5)); c*=1.-.14*sm*(1.-far); }
+          else if(k==7){                             // 뼈대만 있는 건물
+            float fl=abs(fract(vU.y/3.3)-.5)*3.3, co=abs(fract(vU.x/4.6)-.5)*4.6; float slab=step(1.65-.22-px*.5,fl), col=step(2.3-.22-px*.5,co);
+            if(max(slab,col)<.5) discard; c*=inner?.6:1.; }
+          else if(k==8){                             // 가게
+            float fas=step(3.2,vU.y)*step(vU.y,4.3); float gl=step(.5,vU.y)*step(vU.y,2.9)*step(.07,abs(fract(vU.x/2.)-.5)*-1.+.5);
+            c=mix(c,vec3(.62,.24,.18)*(.8+.5*id),fas*.85); c*=lightc; c=mix(c,mix(uGlass*1.3,uLit*.95,.55),gl*.85); done=true;
+          }
           else if(vB.x>2.8){
             float fh=vB.x<7.?vB.x:3.3, fl=floor(vU.y/fh), v=vU.y-fl*fh;
             float cw=k==3?1.6:(k==2?2.5:3.0), ci=floor(vU.x/cw), u=vU.x-ci*cw;
-            float hw=k==3?.62:(k==1?.62:.82), lo=k==3?.35:1.0, hi=k==3?3.05:2.45; if(fh<3.2){lo=.8;hi=min(2.,fh-.5);} 
+            float hw=k==3?.62:(k==1?.62:.82), lo=k==3?.35:1.0, hi=k==3?3.05:2.45; if(fh<3.2){lo=.8;hi=min(2.,fh-.5);}
             float e=px*.75+.02;
             float win=smoothstep(cw*.5-hw-e,cw*.5-hw+e,u)*(1.-smoothstep(cw*.5+hw-e,cw*.5+hw+e,u))*smoothstep(lo-e,lo+e,v)*(1.-smoothstep(hi-e,hi+e,v));
             win*=step(0.,vU.y)*step(fl*fh+hi,vB.x-.3)*step(cw,vB.w);
@@ -199,23 +227,36 @@ export function buildScene(m, U, opt = {}) {
             float lit=step(.9,r)*step(vB.x,60.)+step(.8,r)*step(60.,vB.x);
             vec3 gl=uGlass*(1.+.8*s)+vec3(.02,.03,.04)*r*3.;
             vec3 lc=mix(uLit,uLit2,step(.965,r))*(.62+.38*fract(r*31.));
-            float far=smoothstep(.5,1.6,px);
             vec3 wc=mix(gl,lc*.92,lit);
             float cover=(2.*hw/cw)*((hi-lo)/fh);
-            c=c*lightc; 
+            c=c*lightc;
             c*=1.-.16*(1.-smoothstep(.0,.16+px,abs(v-.08)))*(1.-far);
             c=mix(c,wc,win*(1.-far)*.94);
-            c=mix(c,mix(c,gl+lc*.10,cover*.9),far);
-            em=vec3(1.); 
+            c=mix(c,mix(c,gl+lc*.10,cover*.9),far); done=true;
           }
-          if(em.x<.5) c*=lightc;
-          c*=.62+.38*smoothstep(-1.,9.,vU.y);
-          if(vU.y>vB.x-.35&&!inner&&vB.x>6.) c*=1.28;
+          if(!done) c*=lightc;
+          c*=.62+.38*smoothstep(-1.,min(9.,vB.x),vU.y);
+          if(vU.y>vB.x-.35&&!inner&&vB.x>6.&&k<4) c*=1.28;
           gl_FragColor=vec4(fogged(c,vW),1.);
         }`,
     }));
     const wm = new T.Mesh(g, wall), rg = keep(toGeo(roofs)), rm = new T.Mesh(rg, solid({ peek: true, side: T.DoubleSide }));
     const grp = new T.Group(); grp.add(wm, rm); grp.name = 'buildings'; root.add(grp); out.buildings = grp;
+  }
+
+  // ── 굴뚝, 등대, 돔, 철탑 ─────────────────
+  if (m.props?.length) {
+    const O = { P: [], N: [], C: [], I: [] }, red = hex('#8e3b33'), wt = hex('#c9c7c0'), brick = hex('#7d4f40');
+    const at = (x, z, y, fn) => { const q = { P: [], N: [], C: [], I: [] }; fn(q); const k = O.P.length / 3; for (let i = 0; i < q.P.length; i += 3) O.P.push(q.P[i] + x, q.P[i + 1] + y, q.P[i + 2] + z); O.N.push(...q.N); O.C.push(...q.C); O.I.push(...q.I.map((i) => i + k)); };
+    for (const [kind, x, z, y, a, b, h] of m.props) at(x, z, y, (q) => {
+      if (kind === 'chimney') { const n = 7; for (let i = 0; i < n; i++) { const t = i / n, u = (i + 1) / n; cone(q, a + (b - a) * t, a + (b - a) * u, h * t, h * u, 12, i >= n - 3 ? (i % 2 ? wt : red) : brick); } cone(q, b, b * 0.7, h, h + 0.02, 12, hex('#1a1512')); }
+      else if (kind === 'lighthouse') { cone(q, a, b, 0, h, 16, wt); cone(q, b * 1.35, b * 1.35, h, h + 0.5, 16, hex('#555b60')); cone(q, b * 0.75, b * 0.75, h + 0.5, h + 3, 12, hex('#ffe2a0')); cone(q, b * 0.95, 0.05, h + 3, h + 4.8, 12, red); }
+      else if (kind === 'dome') { const n = 7, c = hex('#b9bfc2'); for (let i = 0; i < n; i++) { const t0 = -0.35 + (i / n) * 1.92, t1 = -0.35 + ((i + 1) / n) * 1.92; cone(q, Math.cos(t0) * a, Math.max(0.02, Math.cos(t1) * a), Math.sin(t0) * a + a * 0.3, Math.sin(t1) * a + a * 0.3, 18, c.clone().multiplyScalar(i % 2 ? 1 : 0.93), 0.5 * (i % 2)); } }
+      else if (kind === 'mast') { const bar = (p, r) => { const d = [r[0] - p[0], r[1] - p[1], r[2] - p[2]]; const L = Math.hypot(...d), w = 0.11, u = Math.abs(d[1]) > L * 0.9 ? [w, 0, 0] : [0, w, 0], v = [((d[1] * u[2] - d[2] * u[1]) / L), ((d[2] * u[0] - d[0] * u[2]) / L), ((d[0] * u[1] - d[1] * u[0]) / L)]; const mid = [(p[0] + r[0]) / 2, (p[1] + r[1]) / 2, (p[2] + r[2]) / 2]; const cs = [[1, 1], [-1, 1], [-1, -1], [1, -1]].map(([i, j]) => [0, 1, 2].map((k) => u[k] * i + v[k] * j)); for (let i = 0; i < 4; i++) { const e = cs[i], f = cs[(i + 1) % 4], A1 = p.map((o, k) => o + e[k]), B1 = p.map((o, k) => o + f[k]), C1 = r.map((o, k) => o + f[k]), D1 = r.map((o, k) => o + e[k]); const col = Math.floor(mid[1] / 6) % 2 ? red : wt; tri(q, A1, B1, C1, col, mid); tri(q, A1, C1, D1, col, mid); } };
+        const n = Math.max(4, Math.round(h / 6)), w = (t) => a + (b - a) * t; const c = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+        for (let i = 0; i < n; i++) { const t = i / n, u = (i + 1) / n; for (let e = 0; e < 4; e++) { const [p, r] = c[e], [p2, r2] = c[(e + 1) % 4]; bar([p * w(t), h * t, r * w(t)], [p * w(u), h * u, r * w(u)]); bar([p * w(t), h * t, r * w(t)], [p2 * w(u), h * u, r2 * w(u)]); } } }
+    });
+    const o = new T.Mesh(keep(toGeo(O)), solid({ side: T.DoubleSide, peek: true })); root.add(o); out.props = o;
   }
 
   // ── 울타리, 철길, 차선, 경계선 ─────────────
@@ -260,16 +301,16 @@ export function buildScene(m, U, opt = {}) {
   }
 
   // ── 바위 ────────────────────────────────
-  if (m.rocks.length) {
-    const R = { P: [], N: [], C: [], I: [] }, base = hex(pal.rock); let sd = 5; const rn = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
-    for (const k of m.rocks) {
-      const p = dm(k.r), n = p.length; if (n < 3) continue; let cx = 0, cz = 0; for (const [x, z] of p) { cx += x / n; cz += z / n; }
-      const col = base.clone().multiplyScalar(0.78 + 0.4 * rn()), y = gy(cx, cz);
-      const lv = [0, 0.3, 0.72].map((t, q) => p.map(([x, z]) => { const f = t * (0.85 + 0.3 * rn()); const X = x + (cx - x) * f, Z = z + (cz - z) * f; return [X, (q ? y : Math.min(gy(X, Z), y) - 0.6) + (q === 1 ? k.h * (0.5 + 0.25 * rn()) : q === 2 ? k.h * (0.85 + 0.2 * rn()) : 0), Z]; }));
-      for (let q = 0; q < 2; q++) for (let i = 0; i < n; i++) { const j = (i + 1) % n; tri(R, lv[q][i], lv[q + 1][i], lv[q][j], col, [cx, y, cz]); tri(R, lv[q][j], lv[q + 1][i], lv[q + 1][j], col, [cx, y, cz]); }
-      const topc = [cx, y + k.h, cz]; for (let i = 0; i < n; i++) tri(R, lv[2][i], topc, lv[2][(i + 1) % n], col, [cx, y, cz]);
-    }
-    const o = new T.Mesh(keep(toGeo(R)), solid({ side: T.DoubleSide })); root.add(o); out.rocks = o;
+  if (m.ridx.length) {
+    const g = keep(new T.BufferGeometry());
+    g.setAttribute('aPos', new T.BufferAttribute(m.rpos, 3)); g.setIndex(new T.BufferAttribute(m.ridx, 1));
+    const o = new T.Mesh(g, keep(new T.ShaderMaterial({ side: T.DoubleSide, uniforms: { ...U, uC: { value: hex(pal.rock) }, uOrg: { value: new T.Vector2(m.x0, m.z0) } },
+      vertexShader: `attribute vec3 aPos; uniform vec2 uOrg; varying vec3 vW; void main(){ vW=vec3(uOrg.x+aPos.x/32., aPos.y/100.-200., uOrg.y+aPos.z/32.); gl_Position=projectionMatrix*viewMatrix*vec4(vW,1.); }`,
+      fragmentShader: /* glsl */`precision highp float; uniform vec3 uC,uSun; varying vec3 vW; ${FOG}${NOISE}
+        void main(){ vec3 n=normalize(cross(dFdx(vW),dFdy(vW))); if(n.y<0.) n=-n; float s=max(dot(n,uSun),0.); vec3 c=uC*(.78+.34*vnoise(vW.xz*.23));
+          c=mix(c,c*vec3(.72,.86,.62),smoothstep(.55,.95,n.y)*smoothstep(.45,.8,vnoise(vW.xz*.4+3.))*.7);
+          c*=mix(vec3(.36,.41,.50),vec3(.52,.56,.62),.5+.5*n.y)+vec3(.62,.58,.48)*s; gl_FragColor=vec4(fogged(c,vW),1.); }` })));
+    o.frustumCulled = false; root.add(o); out.rocks = o;
   }
 
   // ── 나무 ────────────────────────────────
@@ -302,16 +343,29 @@ export function buildScene(m, U, opt = {}) {
   }
 
   // ── 실내 층 ─────────────────────────────
+  const FL = [pal.floor, '#9a7f4e', '#8a8068', '#66798f', '#8e3b38', '#5f7085'].map(hex);
+  const wallH = m.style === 'ship' ? 2.1 : m.indoor ? 2.6 : 2.4;
   for (const f of m.floors) {
-    const S = { P: [], N: [], C: [], I: [] }, W = { P: [], N: [], C: [], I: [] };
-    const cf = hex(pal.floor), cl = hex(pal.floorLocked), cs = hex(pal.stair), cw = hex(pal.inwall), wh = m.indoor ? 2.7 : 2.4;
-    const yOf = (e) => (m.flat ? e.y : e.y);
-    for (const r of f.rooms) flatPoly(S, r.r, yOf(r) + 0.12, r.k ? cl : cf);
-    for (const r of f.stairs) flatPoly(S, r.r, yOf(r) + 0.2, cs);
-    for (const w of f.walls) { const y = yOf(w); wallsTo(W, w.r, y, y + wh, cw); flatPoly(W, w.r, y + wh, cw.clone().multiplyScalar(1.12)); }
+    const S = { P: [], N: [], C: [], I: [] }, W = { P: [], N: [], C: [], I: [] }, G = { P: [], N: [], C: [], I: [] };
+    const cs = hex(pal.stair), cw = hex(pal.inwall), top = cw.clone().multiplyScalar(1.15), th = m.indoor ? 0.3 : 0.12;
+    for (const r of f.rooms) { const c = FL[r.k] || FL[0]; flatPoly(S, r.r, r.y + 0.1, c); if (m.indoor) wallsTo(S, r.r, r.y + 0.1 - th, r.y + 0.1, c.clone().multiplyScalar(0.6)); }
+    for (const r of f.stairs) { flatPoly(S, r.r, r.y + 0.16, cs); stairMarks(S, r.r, r.y, cs); }
+    for (const w of f.walls) { wallsTo(W, w.r, w.y, w.y + wallH, cw); flatPoly(W, w.r, w.y + wallH, top); }
+    for (const w of f.low || []) { wallsTo(W, w.r, w.y, w.y + 0.9, hex('#8f9aa6')); flatPoly(W, w.r, w.y + 0.9, hex('#a5b0bb')); }
+    for (const d of f.doors || []) { const c = d.k ? hex('#d04a3c') : hex('#c08a5a'); flatPoly(S, d.r, d.y + 0.13, c); wallsTo(W, d.r, d.y + 2.1, d.y + wallH, c); flatPoly(W, d.r, d.y + wallH, c); }
+    for (const o of f.objs || []) { const c = hex('#6b7478'); wallsTo(W, o.r, o.y, o.y + o.h, c); flatPoly(W, o.r, o.y + o.h, c.clone().multiplyScalar(1.2)); }
+    for (const o of f.pits || []) flatPoly(S, o.r, o.y + 0.13, hex('#241c1e'));
+    for (const o of f.glass || []) wallsTo(G, o.r, o.y, o.y + wallH, hex('#86c8dc'));
     const g = new T.Group(); g.visible = false;
-    g.add(new T.Mesh(keep(toGeo(S)), solid({ side: T.DoubleSide })), new T.Mesh(keep(toGeo(W)), solid({ side: T.DoubleSide })));
-    g.userData = f; root.add(g); out.floors.set(f.level, g);
+    const mats = [solid({ side: T.DoubleSide, floor: true }), solid({ side: T.DoubleSide, floor: true })];
+    g.add(new T.Mesh(keep(toGeo(S)), mats[0]), new T.Mesh(keep(toGeo(W)), mats[1]));
+    if (G.P.length) { const gm = solid({ side: T.DoubleSide, alpha: 0.38, depthWrite: false }); g.add(new T.Mesh(keep(toGeo(G)), gm)); mats.push(gm); }
+    g.userData = { f, mats }; root.add(g); out.floors.set(f.level, g);
+  }
+  if (m.extra?.hull) {
+    const H = { P: [], N: [], C: [], I: [] }, lo = Math.min(...m.floors.map((f) => f.y)) - 1.5, hi = 17.2;
+    for (const r of m.extra.hull) wallsTo(H, r, lo, hi, hex('#5d6f86'));
+    const o = new T.Mesh(keep(toGeo(H)), solid({ side: T.DoubleSide, alpha: 0.2, depthWrite: false })); o.renderOrder = 6; root.add(o); out.hull = o;
   }
   return out;
 }
@@ -337,6 +391,21 @@ export function wallsTo(o, rings, y0, y1, c) {
     const s = (area > 0) === (r === rings[0]) ? 1 : -1;
     for (let i = 0; i < n; i++) { const j = (i + 1) % n, ax = r[i * 2] / 10, az = r[i * 2 + 1] / 10, bx = r[j * 2] / 10, bz = r[j * 2 + 1] / 10, L = Math.hypot(bx - ax, bz - az); if (L < 0.02) continue;
       const k = o.P.length / 3, nx = ((bz - az) / L) * s, nz = (-(bx - ax) / L) * s; o.P.push(ax, y0, az, bx, y0, bz, bx, y1, bz, ax, y1, az); for (let q = 0; q < 4; q++) { o.N.push(nx, 0, nz); const d = q < 2 ? 0.72 : 1; o.C.push(c.r * d, c.g * d, c.b * d); } o.I.push(k, k + 1, k + 2, k, k + 2, k + 3); } }
+}
+// 계단은 줄무늬로
+function stairMarks(o, rings, y, c) {
+  const r = rings[0]; let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+  for (let i = 0; i < r.length; i += 2) { x0 = Math.min(x0, r[i]); x1 = Math.max(x1, r[i]); z0 = Math.min(z0, r[i + 1]); z1 = Math.max(z1, r[i + 1]); }
+  if (r.length !== 8 || rings.length > 1) return;
+  const lx = x1 - x0, lz = z1 - z0, d = c.clone().multiplyScalar(0.55), n = Math.floor(Math.max(lx, lz) / 4);
+  for (let i = 1; i < n; i++) { const t = i / n, q = lx > lz ? [x0 + lx * t - 0.6, z0, x0 + lx * t + 0.6, z0, x0 + lx * t + 0.6, z1, x0 + lx * t - 0.6, z1] : [x0, z0 + lz * t - 0.6, x1, z0 + lz * t - 0.6, x1, z0 + lz * t + 0.6, x0, z0 + lz * t + 0.6]; flatPoly(o, [q], y + 0.19, d); }
+}
+function gableTo(o, g, y, h, ov, c) {
+  let [ax, az, bx, bz, w] = g; const L = Math.hypot(bx - ax, bz - az) || 1, dx = (bx - ax) / L, dz = (bz - az) / L; ax -= dx * ov; az -= dz * ov; bx += dx * ov; bz += dz * ov;
+  const drop = (h * ov) / w, W = w + ov, px = -dz * W, pz = dx * W, m = [(ax + bx) / 2, y - 2, (az + bz) / 2];
+  const A = [ax, y + h, az], B = [bx, y + h, bz], c2 = c.clone().multiplyScalar(0.72);
+  for (const s of [1, -1]) { const p = [ax + px * s, y - drop, az + pz * s], q = [bx + px * s, y - drop, bz + pz * s]; tri(o, A, B, q, c, m); tri(o, A, q, p, c, m); }
+  for (const [e, x, z] of [[A, ax, az], [B, bx, bz]]) tri(o, e, [x + px, y - drop, z + pz], [x - px, y - drop, z - pz], c2, m);
 }
 function boxTo(o, x, y, z, w, h, d, c) {
   const r = [[Math.round((x - w / 2) * 10), Math.round((z - d / 2) * 10), Math.round((x + w / 2) * 10), Math.round((z - d / 2) * 10), Math.round((x + w / 2) * 10), Math.round((z + d / 2) * 10), Math.round((x - w / 2) * 10), Math.round((z + d / 2) * 10)]];

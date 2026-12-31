@@ -125,6 +125,57 @@ def raster(geoms, w, h, fx, fill=1, dtype=np.uint8, values=None, scale=2):
     return a
 
 
+def boulders(polys, t, hmax, rnd):
+    """바위 도형 안에 점을 뿌려 삼각형 그물을 만든다. 가장자리는 땅에 묻고 안쪽은 솟게 한다."""
+    from scipy.spatial import Delaunay
+    P, I = [], []
+    for p in polys:
+        p = Polygon(p.exterior).simplify(.25)
+        if p.area < .6 or p.is_empty:
+            continue
+        r = math.sqrt(p.area)
+        step = max(.9, r / 5.5)
+        n = max(6, int(p.exterior.length / step))
+        ring = np.array([p.exterior.interpolate(i / n, normalized=True).coords[0] for i in range(n)])
+        a, b, c, d = p.bounds
+        X, Z = np.meshgrid(np.arange(a, c + step, step), np.arange(b, d + step * .87, step * .87))
+        X[1::2] += step / 2
+        q = np.stack([X.ravel(), Z.ravel()], 1)
+        q += np.array([[rnd.uniform(-.28, .28) * step, rnd.uniform(-.28, .28) * step] for _ in range(len(q))])
+        q = q[shapely.contains_xy(p.buffer(-step * .35), q[:, 0], q[:, 1])]
+        if not len(q):
+            c0 = p.representative_point()
+            q = np.array([[c0.x, c0.y]])
+        pts = np.concatenate([ring, q])
+        e = shapely.distance(shapely.points(q), p.exterior)
+        inr = max(e.max(), .3)
+        h = min(hmax, .7 + r * .42)
+        up = h * (1 - (1 - np.clip(e / (inr * .85), 0, 1)) ** 2.2) * np.array([rnd.uniform(.72, 1.12) for _ in e])
+        y = t.at(pts[:, 0], pts[:, 1]) + np.concatenate([np.full(len(ring), -.35), up])
+        tri = Delaunay(pts).simplices
+        m = pts[tri].mean(1)
+        tri = tri[shapely.contains_xy(p, m[:, 0], m[:, 1])]
+        k = len(P)
+        P += [(x, yy, z) for (x, z), yy in zip(pts, y)]
+        I += [int(v) + k for tr in tri for v in tr]
+    return P, I
+
+
+def gable(p):
+    """네모에 가까운 집이면 용마루 선 [x1, z1, x2, z2, 반폭] (m)"""
+    if len(p.interiors) or p.area < 14:
+        return None
+    r = p.minimum_rotated_rectangle
+    if r.geom_type != "Polygon" or p.area / r.area < .82:
+        return None
+    c = list(r.exterior.coords)[:4]
+    e = [math.dist(c[i], c[(i + 1) % 4]) for i in range(4)]
+    i = 0 if e[0] < e[1] else 1          # 짧은 변
+    m = lambda a, b: ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+    a, b = m(c[i], c[i + 1]), m(c[(i + 2) % 4], c[(i + 3) % 4])
+    return [round(v, 1) for v in (*a, *b, e[i] / 2)]
+
+
 def load_svg(svgdir, cfg, mj):
     s = SvgMap(os.path.join(svgdir, cfg["svg"] + ".svg"))
     b = cfg.get("bounds") or mj.get("svgBounds") or mj["bounds"]
@@ -142,6 +193,9 @@ def load_svg(svgdir, cfg, mj):
 def build(key, svgdir, mapsjson, outdir):
     cfg = MAPS[key]
     mj = load_maps_json(mapsjson)[key]
+    if cfg.get("kind") == "indoor":
+        import indoor
+        return indoor.build(key, cfg, mj, svgdir, os.path.join(os.path.dirname(mapsjson), "../../public/maps"), outdir)
     s, geo, scale = load_svg(svgdir, cfg, mj)
     rnd = random.Random(7)
     ground_layer = mj.get("svgLayer") or cfg.get("ground", "Ground_Level")
@@ -401,24 +455,39 @@ def build(key, svgdir, mapsjson, outdir):
         c = np.array(p.exterior.coords)
         return float(np.min(ter.at(c[:, 0], c[:, 1])))
 
+    def bld(q, b):
+        st = (b[2] if len(b) > 2 else "") or ("" if cfg.get("city") else cfg.get("style", ""))
+        d = dict(r=rings10(q), h=round(b[1], 1), b=round(base(q), 2), s=st)
+        if st in ("house", "ind", "brick") and q.area < 2600:
+            g = gable(q)
+            if g:
+                d["g"] = g
+        return d
+
+    rp, ri = boulders(small_rock, ter, cfg.get("rockmax", 6), rnd)
+    rq = np.array([((x - x0) * 32, (y + 200) * 100, (z - z0) * 32) for x, y, z in rp] or np.zeros((0, 3))).round().clip(0, 65535).astype(np.uint16)
     J = dict(
         v=1, key=key, ko=cfg["ko"], id=cfg.get("id"), x0=x0, z0=z0, cell=cell, nx=nx, nz=nz, rot=geo.rot, indoor=bool(cfg.get("indoor")), city=bool(cfg.get("city")),
         flat=meta["flat"], nav=dict(w=nw, h=nh, r=nr), light=dict(w=lw, h=lh),
-        buildings=[dict(r=rings10(q), h=round(b[1], 1), b=round(base(q), 2), s=(b[2] if len(b) > 2 else "")) for b in buildings
-                   for q in polygons(b[0].simplify(.05)).geoms if q.area > .8],
+        buildings=[bld(q, b) for b in buildings for q in polygons(b[0].simplify(.05)).geoms if q.area > .8],
         floors=[fl(lev, floors[lev]) for lev in sorted(floors)],
         fences=[ring_line(ln) for ln in fences], rails=[ring_line(ln) for x in G if has(x, "railroad") for ln in x.line],
         wires=[ring_line(ln) for x in G if has(x, "powerline") for ln in x.line],
         pylons=[[round(p.centroid.x, 1), round(p.centroid.y, 1), round(math.sqrt(p.area), 1)] for p in towers_pl],
         style=cfg.get("style", "city"),
         props=[[k, round(-gx, 1), round(gz, 1), round(float(ter.at(-gx, gz)) + dy0, 2)] + list(r) for k, gx, gz, dy0, *r in cfg.get("props", [])],
-        rocks=[dict(r=ring10(p.simplify(.25).exterior), h=round(min(cfg.get("rockmax", 5), .7 + math.sqrt(p.area) * .42), 1)) for p in small_rock],
         danger=[rings10(p) for q in danger for p in q.geoms], border=[ring_line(ln) for ln in border], labels=T,
         roads=[ring_line(ln) + [round(x.width, 1)] for x in G if has(x, "road_tarmac") for ln in x.line],
         extra=meta.get("extra", {}))
     bufs = dict(pos=pos.tobytes(), mat=np.array(vm, np.uint8).tobytes(), idx=np.array(idx, np.uint32).tobytes(),
-                height=ter.h.astype("<f4").tobytes(), light=lightb, nav=nav.tobytes(),
+                height=ter.h.astype("<f4").tobytes(), light=lightb, nav=nav.tobytes(), rpos=rq.tobytes(), ridx=np.array(ri, np.uint32).tobytes(),
                 trees=np.array([(round((x - x0) * 10), round((z - z0) * 10), round(sc * 100), k) for x, z, sc, k in trees] or np.zeros((0, 4)), np.uint16).tobytes())
+    size, head = save(J, bufs, outdir, key)
+    print(f"{key}: 정점 {len(verts)} 삼각형 {len(idx)//3} 건물 {len(J['buildings'])} 층 {[f['level'] for f in J['floors']]} 나무 {len(trees)} "
+          f"바위 삼각형 {len(ri)//3} 크기 {size//1024}KB (머리 {head//1024}KB)", flush=True)
+
+
+def save(J, bufs, outdir, key):
     J["buf"] = {}
     blob = b""
     for k, v in bufs.items():
@@ -429,10 +498,10 @@ def build(key, svgdir, mapsjson, outdir):
     head += b" " * (-len(head) % 4)
     raw = b"TNM1" + struct.pack("<I", len(head)) + head + blob
     os.makedirs(outdir, exist_ok=True)
-    with open(os.path.join(outdir, key + ".tnm"), "wb") as f:
+    path = os.path.join(outdir, key + ".tnm")
+    with open(path, "wb") as f:
         f.write(gzip.compress(raw, 9, mtime=0))
-    print(f"{key}: 정점 {len(verts)} 삼각형 {len(idx)//3} 건물 {len(J['buildings'])} 층 {[f['level'] for f in J['floors']]} 나무 {len(trees)} "
-          f"바위 {len(J['rocks'])} 크기 {os.path.getsize(os.path.join(outdir, key + '.tnm'))//1024}KB (머리 {len(head)//1024}KB)", flush=True)
+    return os.path.getsize(path), len(head)
 
 
 def _svg_to_world(geo):
