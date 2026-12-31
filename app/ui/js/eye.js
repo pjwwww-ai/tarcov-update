@@ -1,11 +1,11 @@
 // 게임 화면을 작게 줄인 흑백 그림 두 장을 견주어 그사이 얼마나 돌았고 어느 쪽으로 움직였는지 잰다. 그림은 그 자리에서 버리고 숫자만 남긴다.
 // 1) 원기둥에 펴서 크게 돈 만큼을 어림하고 2) 눈에 띄는 점 백여 개가 어디로 갔는지 찾은 뒤 3) 돈 것과 움직인 것을 갈라낸다 (가까운 벽 때문에 도는 것으로 잘못 보지 않게).
-const D = Math.PI / 180, SPAN = 38; // 한 장에 많아야 50도
+const D = Math.PI / 180, SPAN = 38, CON = 9; // 한 장에 많아야 50도, 보통 그림의 또렷한 정도
 export class Eye {
   constructor({ w = 320, h = 180, fov = 54, mask = [] } = {}) {
     this.w = w; this.h = h; this.f = h / 2 / Math.tan((fov / 2) * D); this.CW = 64; this.CH = 24; this.half = Math.atan((w / 2 - 2) / this.f); this.d = (2 * this.half) / this.CW; this.t0 = 0.4;
     const N = this.CW * this.CH; this.lut = new Int32Array(N); this.M = new Float32Array(N); this.hw = w >> 1; this.hh = h >> 1; this.m1 = new Uint8Array(this.hw * this.hh); this.cell = new Int16Array(this.hw * this.hh); for (let y = 0; y < this.hh; y++) for (let x = 0; x < this.hw; x++) { const a = Math.atan((2 * x + 0.5 - w / 2) / this.f), t = (-(2 * y + 0.5 - h / 2) * Math.cos(a)) / this.f, u = Math.floor((a + this.half) / this.d), v = Math.floor((this.t0 - t) / this.d); this.cell[y * this.hw + x] = u < 0 || v < 0 || u >= this.CW || v >= this.CH ? -1 : v * this.CW + u; }
-    this.M0 = new Float32Array(N); this.fast = new Float32Array(N); this.setMask(mask); this.reset();
+    this.M0 = new Float32Array(N); this.fast = new Float32Array(N); this.G = 1; this.setMask(mask); this.reset();
   }
   // 가리는 것들(작은 창, 총, 계기). 화면 비율 [x0, y0, x1, y1]
   setMask(L) {
@@ -22,11 +22,15 @@ export class Eye {
   }
   // 여러 크기의 그림과 원기둥 그림
   prep(Y, st) {
-    const { w, h, hw, hh } = this, a = new Float32Array(w * h); if (st === w) for (let k = 0; k < a.length; k++) a[k] = Y[k]; else for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) a[y * w + x] = Y[y * st + x];
+    const { w, h, hw, hh, G } = this, a = new Float32Array(w * h); if (st === w) for (let k = 0; k < a.length; k++) a[k] = Y[k] * G; else for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) a[y * w + x] = Y[y * st + x] * G;
     const b = half(a, w, h), c = half(b, hw, hh), { CW, CH, lut } = this, A = new Float32Array(CW * CH); for (let k = 0; k < A.length; k++) A[k] = c[lut[k]];
     const O = new Float32Array(A.length); let e = 0; for (let v = 0; v < CH; v++) for (let u = 0; u < CW; u++) { let s = 0, n = 0; for (let j = Math.max(0, v - 3); j <= Math.min(CH - 1, v + 3); j++) for (let i = Math.max(0, u - 3); i <= Math.min(CW - 1, u + 3); i++) { s += A[j * CW + i]; n++; } e += Math.abs((O[v * CW + u] = A[v * CW + u] - s / n)); }
     for (let v = 0; v < CH; v++) { let s = 0, n = 0; for (let u = 0; u < CW; u++) if (this.M[v * CW + u]) { s += O[v * CW + u]; n++; } s /= n || 1; for (let u = 0; u < CW; u++) O[v * CW + u] -= s; } // 지평선처럼 옆으로 똑같은 것은 뺀다. 어느 쪽으로 돌아도 맞아 보이기 때문이다
-    e = e / O.length + 0.5; for (let k = 0; k < O.length; k++) O[k] = Math.max(-3, Math.min(3, O[k] / e)); return { a, b, O, e, A };
+    const con = e / O.length; e = con + 0.5 * G; for (let k = 0; k < O.length; k++) O[k] = Math.max(-3, Math.min(3, O[k] / e)); return { a, b, O, e, A, con };
+  }
+  // 밤이나 안개처럼 흐릿하면 또렷하게 키워서 본다. 키우는 정도는 가끔만 바꾸고, 바꿀 때는 들고 있는 그림도 같이 바꾼다
+  light(F) {
+    const G = Math.max(1, Math.min(8, (CON * this.G) / Math.max(0.05, F.con))); if (G < this.G * 1.3 && G > this.G * 0.75) return; const q = G / this.G; this.G = G; for (const f of new Set([F, this.P, this.Q])) if (f) { for (const m of [f.a, f.b, f.A]) for (let k = 0; k < m.length; k++) m[k] *= q; f.con *= q; }
   }
   // 크게 돈 만큼 어림 (도: 오른쪽 +, 위 +). 먼저 짐작한 둘레만 보고, 또렷하지 않으면 끝까지 본다
   coarse(A, B, g = this.g) {
@@ -55,7 +59,7 @@ export class Eye {
   /* 새 그림 한 장(t 는 ms). 돈 각도는 장마다 어림해 이어 붙이고, 0.1초마다 한 번 점을 따라가 다듬는다. 그 사이에는 null.
      돌아온 값: dt 초, dyaw 오른쪽으로 돈 각도, dpitch 위로 든 각도, sure 돈 각도가 맞을 그럴듯함(0~1), lost 놓침, fix 놓쳤던 것을 되찾아 더할 각도, drop 되찾기를 그만둠, idle 그림이 멈춰 있음(소지품 창), see 움직인 쪽을 믿을 만함, dir 움직인 쪽(도, 0 앞, 90 오른쪽, null 멈춤), v 빠르기 ÷ 눈높이(1/초) */
   feed(Yb, st = this.w, t = (this.tick = (this.tick || 0) + 100)) {
-    const F = this.prep(Yb, st), P = this.P; this.P = F; if (!P) { this.Q = F; this.A = null; this.g = [0, 0]; this.t1 = this.tQ = t; return null; }
+    const F = this.prep(Yb, st), P = this.P; this.light(F); this.P = F; if (!P) { this.Q = F; this.A = null; this.g = [0, 0]; this.t1 = this.tQ = t; return null; }
     this.stuck(P, F); let g = this.coarse(P, F); const A = this.A || (this.A = { yaw: 0, pitch: 0, c: 1, q: 1, n: 0 }); A.yaw += g.yaw; A.pitch += g.pitch; A.c = Math.min(A.c, g.c); A.q = Math.min(A.q, g.q); A.n++; const gt = (t - this.t1) / 50; this.t1 = t; this.g = g.q ? [(g.yaw * 0.75) / Math.max(1, gt), (g.pitch * 0.3) / Math.max(1, gt)] : [0, 0];
     if (t - this.tQ < 85 && Math.abs(A.yaw) < 26) return null; const Q = this.Q, dt = (t - this.tQ) / 1000; this.Q = F; this.tQ = t; this.A = null; g = A; if (g.q < 1 && A.n > 1) { const q = this.coarse(Q, F, [0, 0]); if (q.q > g.q || (q.q === g.q && q.c > g.c + 0.1)) g = q; } // 사이의 한 장이 어그러졌으면 건너뛰어 견준다
     const { w, h, f } = this, cx = w / 2 - 0.5, cy = h / 2 - 0.5, pts = Math.abs(g.yaw) < 48 && g.q ? this.corners(Q) : [], L = []; const cs = Math.cos(g.yaw * D), sn = Math.sin(g.yaw * D), cp = Math.cos(g.pitch * D), sp = Math.sin(g.pitch * D);

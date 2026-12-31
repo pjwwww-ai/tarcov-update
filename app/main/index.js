@@ -67,13 +67,14 @@ function chaseOn(c, fresh) { if (!cfg.data.follow.on || !c || c.done || c.over |
 chase.on('know', (k) => saveCfg({ follow: { know: k } })); chase.on('anchor', () => win.overlay.webContents.send('watch', { anchor: true })); chase.on('fixed', (r) => { if (r.off != null) note('따라가기', `${Math.round(r.far)} m 를 가는 동안 ${Math.round(r.off)} m 어긋남`); });
 chase.on('est', (e) => { if (!e) { seg = 0; if (S.est) set({ est: null }); return; } const p = { est: e }; if (e.good && e.d > 3) { const T = S.trail, l = T.at(-1); if (!l || Math.hypot(l[0] - e.x, l[1] - e.z) > 5) { T.push([e.x, e.z, 0]); seg++; while (T.length > 600) T.shift(); seg = Math.min(seg, T.length); p.trail = T; } } set(p); });
 chase.on('watch', () => { eyeFails = 0; sendWatch(); }); let watchN = 0, watching = null, eyeFails = 0;
-ipcMain.on('saw', (_, r) => { if (r?.error || r?.end) { note('따라가기', r.error || '화면 받기가 끊김'); watching = null; if (chase.cur && ++eyeFails < 6) setTimeout(sendWatch, 3000 * eyeFails); return; } if (r?.cost) { S.cost = r.cost; if (ENV.NAVI_DEBUG) note('따라가기에 쓴 CPU', r.cost.join('% · 1초에 '), '장'); } if (watching) watching.at = Date.now(); chase.see(r); });
+chase.on('filmed', () => { saveCfg({ follow: { film: false } }); note('시험 영상을 남김'); });
+ipcMain.on('saw', (_, r) => { if (r?.film) { if (!chase.film(r)) win.overlay.webContents.send('watch', { film: false }); return; } if (r?.error || r?.end) { note('따라가기', r.error || '화면 받기가 끊김'); watching = null; if (chase.cur && ++eyeFails < 6) setTimeout(sendWatch, 3000 * eyeFails); return; } if (r?.cost) { S.cost = r.cost; if (ENV.NAVI_DEBUG) note('따라가기에 쓴 CPU', r.cost.join('% · 1초에 '), '장'); } if (watching) watching.at = Date.now(); chase.see(r); });
 async function sendWatch() {
   const to = win.overlay.webContents, n = ++watchN; if (!chase.cur || !cfg.data.follow.on) { watching = null; return to.send('watch', null); }
   try {
     const r = await screenOf(); if (!r || n !== watchN) return; const { s, b, g, d } = r, k = 180 / g.h, w = Math.round((b.width * k) / 2) * 2, h = Math.round((b.height * k) / 2) * 2, x = Math.max(0, Math.round((g.x - b.x) * k)), y = Math.max(0, Math.round((g.y - b.y) * k)); const mask = [[0.42, 0.5, 1, 1]]; // 총이 가리는 자리
     if (cfg.data.overlay.on) { const o = win.overlay.getBounds(), a = d.bounds; mask.push([(o.x - a.x) / a.width, (o.y - a.y) / a.height, (o.x + o.width - a.x) / a.width, (o.y + o.height - a.y) / a.height]); }
-    watching = { id: d.id, on: watchOk(), at: Date.now() }; to.send('watch', { id: s.id, w, h, x, y, vw: Math.min(w - x, Math.floor((g.w * k) / 4) * 4) & ~3, vh: Math.min(h - y, 180) & ~3, fov: S.game.fov || 60, mask, on: watching.on });
+    watching = { id: d.id, on: watchOk(), at: Date.now() }; to.send('watch', { id: s.id, w, h, x, y, vw: Math.min(w - x, Math.floor((g.w * k) / 4) * 4) & ~3, vh: Math.min(h - y, 180) & ~3, fov: S.game.fov || 60, mask, on: watching.on, film: !!cfg.data.follow.film });
   } catch (e) { note('따라가기', e); }
 }
 const watchOk = () => !front.ready || isGame(front.current()); // 게임이 맨 앞에 있을 때만 본다
@@ -143,7 +144,7 @@ function holdKeys(on) { if (on === bound) return; if (on) bindKeys(); else { glo
 async function act(type, d = {}) {
   switch (type) {
     case 'ready': BOOT.confirm?.(); return true;
-    case 'settings': { const k = d.keys; saveCfg(d); if (k) bindKeys(); if (d.overlay) { win.layout(gameDisplay()); tick(); } if (d.exits === false) list.stop(); if (d.follow && 'on' in d.follow) d.follow.on ? chaseOn(tracker.cur, false) : chase.stop(); if ('logs' in d || 'shots' in d) await locate(); if ('autostart' in d) autostart(); return cfg.data; }
+    case 'settings': { const k = d.keys; saveCfg(d); if (k) bindKeys(); if (d.overlay) { win.layout(gameDisplay()); tick(); } if (d.exits === false) list.stop(); if (d.follow && 'on' in d.follow) d.follow.on ? chaseOn(tracker.cur, false) : chase.stop(); if (d.follow && 'film' in d.follow) win.overlay.webContents.send('watch', { film: !!d.follow.film }); if ('logs' in d || 'shots' in d) await locate(); if ('autostart' in d) autostart(); return cfg.data; }
     case 'map': goMap(d.key); if (d.key) set({ map: d.key }); return true;
     case 'pick': { const q = qs(), i = q.picks.indexOf(d.quest); if (d.only) q.picks = [d.quest]; else if (d.on === false || (d.on == null && i >= 0)) q.picks = q.picks.filter((x) => x !== d.quest); else if (i < 0) q.picks.push(d.quest); if (d.clear) q.picks = []; quests.save(); set({ quest: q, plan: { ...S.plan, visited: S.raid ? S.plan.visited : [] } }); return true; }
     case 'status': { const q = qs(); if (d.status) q.status[d.quest] = { s: d.status, t: Date.now() }; else delete q.status[d.quest]; if (d.status !== 'active') q.picks = q.picks.filter((x) => x !== d.quest); quests.save(); set({ quest: q }); return true; }
@@ -165,7 +166,7 @@ async function act(type, d = {}) {
     case 'open': { const p = { shots: S.game.shots, logs: S.game.logs, data: DATA }[d.what]; if (p) shell.openPath(p); return !!p; }
     case 'link': { const u = String(d.url || ''); if (/^https:\/\/(github\.com|tarkov\.dev|reemr\.se|(www\.)?re3mr\.com|escapefromtarkov\.fandom\.com|creativecommons\.org)\//.test(u)) shell.openExternal(u); return true; }
     case 'demo': position({ ...d, src: 'demo' }); return true;
-    case 'info': return { data: DATA, front: front.ready, frontError: front.error || null, runtime: BOOT.runtime || 0, electron: process.versions.electron, gpu: app.getGPUFeatureStatus(), shotDirs: dirs(), usage: app.getAppMetrics().map((m) => `${m.type} ${m.cpu.percentCPUUsage.toFixed(1)}% ${Math.round(m.memory.workingSetSize / 1024)}MB`) };
+    case 'info': return { data: DATA, front: front.ready, frontError: front.error || null, runtime: BOOT.runtime || 0, electron: process.versions.electron, gpu: app.getGPUFeatureStatus(), shotDirs: dirs(), eye: S.cost || null, usage: app.getAppMetrics().map((m) => `${m.type} ${m.cpu.percentCPUUsage.toFixed(1)}% ${Math.round(m.memory.workingSetSize / 1024)}MB`) };
   } return null;
 }
 
@@ -215,7 +216,7 @@ app.whenReady().then(async () => {
   front.load([path.join(process.resourcesPath || '', 'native'), ENV.NAVI_NATIVE || ''].filter(Boolean));
   ipcMain.handle('get', () => S); ipcMain.handle('act', (_, t, d) => act(t, d));
   win = makeWindows({ ROOT, cfg, S, saveCfg, note, onClose: () => { if (!cfg.data.tray) quit(); else if (!cfg.data.trayTold) { saveCfg({ trayTold: true }); win.tray?.displayBalloon?.({ title: '타르코프 내비', content: '창을 닫아도 계속 켜져 있습니다. 끄려면 오른쪽 아래 아이콘을 눌러 주세요.' }); } }, quit: () => quit(), toggle: () => DO.overlay(), hidden: process.argv.includes('--hidden') });
-  S.data = { at: data.load(S.mode).at, mode: S.mode, busy: false, v: 1 }; bindKeys(); screen.on('display-metrics-changed', () => win.layout(gameDisplay()));
+  S.data = { at: data.load(S.mode).at, mode: S.mode, busy: false, v: 1 }; bindKeys(); let metT; screen.on('display-metrics-changed', () => { win.layout(gameDisplay()); clearTimeout(metT); metT = setTimeout(() => watching && sendWatch(), 1500); });
   await locate(); shots.start(); watcher.start(); setInterval(tick, 400); setInterval(calm, 30e3); setTimeout(calm, 4000);
   setTimeout(() => { refresh(); updater.check(true); }, ENV.NAVI_FEED ? 1500 : 6000); setInterval(() => { updater.check(true); refresh(); }, 3 * 36e5); if (cfg.data.lan.on) phone(true); autostart();
   note('시작', VERSION, `런타임 ${BOOT.runtime || '-'}`, `앞창 확인 ${front.ready}`, `기록 ${logs}`);

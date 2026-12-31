@@ -67,7 +67,9 @@ export function say(i) {
 export const steps = (i, m) => (i?.legs?.length > 1 ? i.legs.map((l, k, a) => `${!m.indoor && l.level === 1 && k === a.length - 1 ? '바깥' : short(m, l.level)}${l.len < 4 ? '' : ` ${dist(l.len)}`}`) : null);
 const voiceLine = (i) => (i ? `${i.name}까지 ${Math.round(i.len / 10) * 10 || 10} 미터. ${say(i)}` : '');
 // 새 위치가 찍히면 다음 길을 말로. 작은 창을 켰으면 작은 창이, 아니면 큰 창이 말한다
-let spoken = ''; export function talk(S, i) { if (!S.settings.voice || !i?.live) return; const t = voiceLine(i); if (t === spoken) return; spoken = t; speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.lang = 'ko-KR'; u.rate = 1.1; speechSynthesis.speak(u); }
+const voice = (t) => { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.lang = 'ko-KR'; u.rate = 1.1; speechSynthesis.speak(u); };
+let spoken = ''; export function talk(S, i) { if (!S.settings.voice || !i?.live) return; const t = voiceLine(i); if (t === spoken) return; spoken = t; voice(t); }
+let lostAt = -1e9; export function lost(S) { const t = performance.now(); if (!S.settings.voice || t - lostAt < 6e4) return; lostAt = t; voice('위치를 놓쳤습니다. 스크린샷 키를 한 번 눌러 주세요.'); }
 
 // 게임에서 위치를 찍는 키의 이름
 export const shotKey = (S) => (S.game?.shotKey?.length ? S.game.shotKey.map((k) => ({ SysReq: 'PrtScn', Print: 'PrtScn', Mouse3: '마우스 옆 버튼', Mouse4: '마우스 옆 버튼 2', Mouse2: '휠 버튼' })[k] || k).join(' 또는 ') : 'PrtScn');

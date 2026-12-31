@@ -3,7 +3,7 @@ import { MapView } from './view.js';
 import { baseLabels } from './labels.js';
 import { MAPS, mapName, FLAT } from './ko.js';
 import { S, D, QUEST, on, act, start, phone, now, duration, here } from './store.js';
-import { Guide, pins, say, steps, talk, shotKey } from './guide.js';
+import { Guide, pins, say, steps, talk, shotKey, lost } from './guide.js';
 import { short, layered } from './inside.js';
 import { h, fill, icon, ic, dist, clock, ago, josa, $ } from './util.js';
 import { questTab } from './quests.js';
@@ -47,7 +47,7 @@ function first() {
     two ? [S.screens.apart, '이 창을 옆 모니터에 두기', '게임이 없는 모니터로 끌어다 놓으면 다음에도 그 자리에 열립니다. 게임 화면 위에는 아무것도 띄우지 않습니다.'] : null,
     [!only, '스크린샷 키 넣기', '게임 설정의 조작에서 ‘스크린샷’ 둘째 칸에 마우스 옆 버튼처럼 누르기 쉬운 키를 넣어 주세요. PrtScn은 윈도우 캡처 도구가 가로챌 수 있습니다.'],
     two ? null : [t.test, '작은 창 시험', '모니터가 하나면 게임 위에 작은 창을 띄울 수 있습니다. 누르고 게임으로 돌아가면 15초 동안 떠 있습니다.', ['시험', () => act('overlay', { cmd: 'test', map: ui.map })]],
-    [t.pos, '레이드에서 스크린샷 한 번', '누르면 내 위치와 보는 방향이 지도에 찍힙니다.'],
+    [t.pos, '레이드에서 스크린샷 한 번', S.settings.follow.on ? '시작하자마자 한 번 누르면 내 자리가 정확히 찍히고, 그 뒤로는 화면을 보고 따라갑니다. 화살표가 어긋나 보이면 한 번 더 누르세요.' : '누르면 내 위치와 보는 방향이 지도에 찍힙니다.'],
   ].filter(Boolean), n = L.filter((x) => x[0]).length;
   return h('section.s.first', {}, h('h3', {}, n === L.length ? '준비가 끝났습니다' : `타르코프와 같이 쓸 준비 ${n}/${L.length}`, h('button.link', { onclick: bye }, n === L.length ? '닫기' : '그만 보기')), L.map(([ok, name, sub, b]) => h(`div.li${ok ? '.done' : ''}`, {}, h('span.dot', { html: ok ? ic('check', 13, 2.8) : '' }), h('span.t', {}, h('b', {}, name), ok ? null : h('small', {}, sub)), b && (!ok || name === '작은 창 시험') ? h(`button.btn.sm${ok ? '' : '.pri'}`, { onclick: b[1] }, b[0]) : null)));
 }
@@ -89,7 +89,7 @@ let planT, planAt = 0, planD = 0; function replan(ms = 0) { clearTimeout(planT);
 function marks() { if (loaded) view.labels.set(pins(S, D, loaded, guide, { onPick: showPop }), 'pins'); }
 // 화면을 보고 따라온 자리로 옮긴다. 길은 이미 찾아 둔 것 위에서 이어 가고, 벗어나거나 꽤 걸었을 때만 다시 찾는다
 let trailAt = 0; function walk() {
-  const p = loaded && here(loaded); if (!p || p.est == null) { if (loaded && view.ring) { view.setPlayer(p, 0); last(); } return; } const first = !view.player; view.setPlayer(p, first ? 0 : 240); if (first) view.setFollow(true); const t = performance.now(); if (t - trailAt > 2000) { trailAt = t; trail(); }
+  const p = loaded && here(loaded); if (!p || p.est == null) { if (loaded && view.ring) { view.setPlayer(p, 0); last(); if (S.est && !S.est.good && !phone && !S.settings.overlay.on) lost(S); } return; } const first = !view.player; view.setPlayer(p, first ? 0 : 240); if (first) view.setFollow(true); const t = performance.now(); if (t - trailAt > 2000) { trailAt = t; trail(); }
   if ((!guide.move(p) && t - planAt > 2500) || (Math.abs((S.est.d ?? 0) - planD) > 25 && t - planAt > 6000)) replan(); last(); dirty();
 }
 const trail = () => { if (loaded && S.pos?.map === loaded && S.trail?.length > 1) view.setTrail(S.trail.map((p) => [-p[0], p[1]])); };
