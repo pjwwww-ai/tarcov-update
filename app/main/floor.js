@@ -30,7 +30,7 @@ class Floor {
   fit(F, m, a, yaw, t1, t2, max, { sy = 4, sp = 1.2, g = 0, dy = [0], dp = [0] }) {
     const at = (x) => (x[0] < 0 || x[0] > max * 1.1 || Math.abs(x[2]) > 14 ? -1 : this.score(F, m, x[0], a, yaw + x[1] * D, t1 + x[2] * D, t2 + (x[2] + x[3]) * D) - 0.02 * (Math.min(9, (x[1] / sy) ** 2) + Math.min(9, (x[3] / sp) ** 2)) - 0.0006 * x[2] ** 2); const N = 8; let b = null; for (const p of dp) for (const d of dy) for (let i = 0; i <= N; i++) { const x = [(max * i) / N, d, g, p], q = at(x); if (!b || q > b.q) b = { q, x }; }
     const st = [max / N / 2, 1.6, 4, 0.8]; for (let it = 0; it < 16; it++) { let up = false; for (const k of [0, 1, 3, 2]) for (const e of [1, -1]) { const x = [...b.x]; x[k] += e * st[k]; const q = at(x); if (q > b.q + 1e-5) { b = { q, x }; up = true; break; } } if (!up) { for (let k = 0; k < 4; k++) st[k] /= 2; if (st[1] < 0.15) break; } }
-    const [s, dyaw, slope, nod] = b.x; return { q: this.score(F, m, s, a, yaw + dyaw * D, t1 + slope * D, t2 + (slope + nod) * D), s, dyaw, g: slope, f: b.q };
+    const [s, dyaw, slope, nod] = b.x; return { q: this.score(F, m, s, a, yaw + dyaw * D, t1 + slope * D, t2 + (slope + nod) * D), s, dyaw, nod, g: slope, f: b.q };
   }
 }
 module.exports = { Floor };

@@ -77,20 +77,21 @@ class Eye {
     if (this.n % 3 === 0) { const C = (this.C ||= new Float32Array(12 * DIR + 12)).fill(0); L.vote(th * D, this.roll * D, 1, C); o.W = thin(C); } return o;
   }
   // 땅 무늬로 걸은 빠르기를 잰다. 점으로 풀지 못했으면 돈 각도와 걸은 쪽도 여기서 찾는다. 땅이 잘 겹치지 않으면 점으로 잰 것을 그대로 둔다
-  floor(Q, F, r, dt) {
+  floor(Q, F, r, dt, P, g) {
     const L = this.FL, m = this.m2, A = (Q.H ||= L.high(Q.b, Q.I)), B = (F.H ||= L.high(F.b, F.I)), t1 = this.pitch * D, max = 4.8 * dt, gs = this.slope, go = this.go; if (L.pick(A, m, t1) < 150) { if (r.dir != null) this.go = r.dir; return; }
     if (r.see) { if (r.dir == null) return; this.go = r.dir; const b = L.dist(B, m, r.dir * D, r.dyaw * D, t1, t1 + r.dpitch * D, max, gs); r.fq = b.q; r.slope = b.g; if (b.q > FQ) { this.slope += (b.g - gs) * 0.2; r.v = b.s / dt; this.lv = this.lv * 0.7 + r.v * 0.3; } else this.slope *= 0.95; return; }
-    // 어림한 각도도 미덥지 않으면 넓게 돌려 보며 땅이 겹치는 각도부터 찾는다
+    // 어림한 각도도 미덥지 않으면 넓게 돌려 보며 땅이 겹치는 각도부터 찾는다. 옆으로 걸은 것과 돈 것은 땅만 봐서는 헷갈리므로, 따라간 점들이 그 풀이와 어긋나는 만큼 깎는다
     let Y = [[r.dyaw, r.dpitch]]; if (r.sure < 1 || r.c < 0.6) { const q = []; for (let y = -50; y <= 50; y += 2.5) for (const s of new Set([0, this.lv * dt])) q.push([L.score(B, m, s, go * D, y * D, t1, t1), y]); q.sort((a, b) => b[0] - a[0]); if (r.sure < 0.5) Y = []; for (const [c, y] of q) if (c > 0.12 && Y.length < 3 && Y.every((z) => Math.abs(z[0] - y) > 4)) Y.push([y, 0]); }
-    let b = null; for (const [y, dp] of Y) for (const d of new Set(r.sure < 1 || Y.length > 1 ? [go] : [go, side(go + 45), side(go - 45), 0])) { const q = L.fit(B, m, d * D, y * D, t1, t1 + dp * D, max, { g: gs, dy: [-2, 0, 2], dp: [-0.7, 0.7] }), k = q.f - (d === go ? 0 : 0.05) - 0.0006 * Math.abs(y - r.dyaw) * r.sure; if (!b || k > b.k) b = { ...q, dir: d, k, y: y + q.dyaw }; } if (!b) return; r.fq = b.q; r.slope = b.g;
-    if (b.q > FQ + 0.05) { this.slope += (b.g - gs) * 0.2; r.v = b.s / dt; r.dyaw = b.y; r.half = true; r.dir = r.v < 0.35 ? null : b.dir; if (r.sure < 0.5) r.sure = 0.8; if (r.dir != null) this.go = r.dir; if (r.v > 0) this.lv = this.lv * 0.7 + r.v * 0.3; }
+    let b = null; for (const [y, dp] of Y) for (const d of new Set(P.length < 8 && (r.sure < 1 || Y.length > 1) ? [go] : [go, side(go + 45), side(go - 45), 0])) { const q = L.fit(B, m, d * D, y * D, t1, t1 + dp * D, max, { g: gs, dy: [-2, 0, 2], dp: [-0.7, 0.7] }), k = q.f - (d === go ? 0 : 0.02) - 0.0006 * Math.abs(y - r.dyaw) * r.sure - (P.length < 8 ? 0 : miss(P, (y + q.dyaw - g.yaw) * D, (dp + q.nod - g.pitch) * D, d * D, t1, 2 / this.f)); if (!b || k > b.k) b = { ...q, dir: d, k, y: y + q.dyaw }; } if (!b) return; r.fq = b.q; r.slope = b.g;
+    if (b.q > FQ + 0.05) { this.slope += (b.g - gs) * 0.2; r.v = b.s / dt; r.dyaw = b.y; r.half = true; r.dir = r.v < 0.35 ? null : b.dir; if (r.dir != null) this.go = r.dir; if (r.v > 0) this.lv = this.lv * 0.7 + r.v * 0.3; }
   }
   /* 새 그림 한 장(t 는 ms). 돈 각도는 장마다 어림해 이어 붙이고, 0.1초마다 한 번 점을 따라가 다듬는다. 그 사이에는 null.
      돌아온 값: dt 초, dyaw 오른쪽으로 돈 각도, dpitch 위로 든 각도, sure 돈 각도가 맞을 그럴듯함(0~1), lost 놓침, fix 놓쳤던 것을 되찾아 더할 각도, drop 되찾기를 그만둠, idle 그림이 멈춰 있음(소지품 창), see 움직인 쪽을 믿을 만함, dir 움직인 쪽(도, 0 앞, 90 오른쪽, null 멈춤), v 빠르기 ÷ 눈높이(1/초), fq 땅 무늬가 겹친 정도(클수록 v 가 정확하다), half 점으로는 못 풀고 땅 무늬로 풀었음, pitch 고개를 든 각도, W·wide 벽이 뻗은 쪽의 표와 그 표가 옆으로 담는 각도 */
   feed(Yb, st = this.w, t = (this.tick = (this.tick || 0) + 100)) {
     const F = this.prep(Yb, st), P = this.P; this.light(F); this.P = F; if (!P) { this.Q = F; this.A = null; this.g = [0, 0]; this.t1 = this.tQ = t; return null; }
-    this.stuck(P, F); let g = this.coarse(P, F); const A = this.A || (this.A = { yaw: 0, pitch: 0, c: 1, q: 1, n: 0 }); if (!g.q && g.c < 0.1) g.yaw = g.pitch = 0; A.yaw += g.yaw; A.pitch += g.pitch; A.c = Math.min(A.c, g.c); A.q = Math.min(A.q, g.q); A.n++; const gt = (t - this.t1) / 50; this.t1 = t; this.g = g.q ? [(g.yaw * 0.75) / Math.max(1, gt), (g.pitch * 0.3) / Math.max(1, gt)] : [0, 0];
+    this.stuck(P, F); let g = this.coarse(P, F); const A = this.A || (this.A = { yaw: 0, pitch: 0, c: 1, q: 1, n: 0 }); A.yaw += g.yaw; A.pitch += g.pitch; A.c = Math.min(A.c, g.c); A.q = Math.min(A.q, g.q); A.n++; const gt = (t - this.t1) / 50; this.t1 = t; this.g = g.q ? [(g.yaw * 0.75) / Math.max(1, gt), (g.pitch * 0.3) / Math.max(1, gt)] : [0, 0];
     if (t - this.tQ < 85 && Math.abs(A.yaw) < 26) return null; const Q = this.Q, dt = (t - this.tQ) / 1000; this.Q = F; this.tQ = t; this.A = null; g = A; if (g.q < 1 && A.n > 1) { const q = this.coarse(Q, F, [0, 0]); if (q.q > g.q || (q.q === g.q && q.c > g.c + 0.1)) g = q; } // 사이의 한 장이 어그러졌으면 건너뛰어 견준다
+    if (!g.q && (g.c < 0.1 || Math.abs(g.yaw) > 40)) g = { ...g, yaw: 0, pitch: 0 }; // 놓친 장에서 크게 돈 것처럼 보이는 것은 거의 늘 틀렸다
     this.cover(); const V = this.look(F, g);
     const { w, h, f } = this, cx = w / 2 - 0.5, cy = h / 2 - 0.5, pts = Math.abs(g.yaw) < 48 && g.q ? this.corners(Q) : [], L = []; const cs = Math.cos(g.yaw * D), sn = Math.sin(g.yaw * D), cp = Math.cos(g.pitch * D), sp = Math.sin(g.pitch * D);
     // 어림한 만큼 돌려 본 자리 (x 오른쪽, y 아래, z 앞)
@@ -99,7 +100,8 @@ class Eye {
     const S = L.length >= 10 ? solve(L, 0.35 / f, this.pitch * D, this.mem) : null, r = { dt, dyaw: g.yaw, dpitch: g.pitch, sure: g.q, see: false, dir: null, v: 0, n: L.length, in: 0, c: g.c, e: F.e };
     if (S && S.in > 0.5 && L.length * S.in > 12 && Math.abs(S.w[1] / D) < 6) { r.dyaw += S.w[1] / D; r.dpitch += S.w[0] / D; r.sure = 1; r.see = true; r.dir = S.dir; r.in = S.in; r.move = S.move * f; r.v = S.dir == null ? 0 : (ground(S, L, this.pitch * D) || 0) / dt; }
     // 소지품 창처럼 거의 멈춰 있는 그림이면 idle. 그 앞뒤로 이어지지 않는 것은 조금 전에 봐 둔 그림들과 견주어 다시 맞춘다. 그 뒤로 많이 걸어갔으면 쓸모가 없어 버린다
-    if (dt < 0.4) this.floor(Q, F, r, dt); if (r.fq > 0.3 && V?.up == null) this.pitch += Math.max(-6, Math.min(6, r.slope || 0)) * 0.02;
+    if (dt < 0.4) this.floor(Q, F, r, dt, L, g); if (r.fq > 0.3 && V?.up == null) this.pitch += Math.max(-6, Math.min(6, r.slope || 0)) * 0.02;
+    if (r.half) r.sure = 0.96; else if (!r.see && r.sure) r.sure = r.c > 0.7 ? 0.97 : r.c > 0.5 ? 0.92 : r.c > 0.3 ? 0.8 : 0.4; // 시험 영상에서 4도 안으로 맞은 몫
     let on = 0; for (let k = 0; k < F.A.length; k++) if (Math.abs(F.A[k] - Q.A[k]) > 0.3) on++; if (on < F.A.length * 0.3) r.idle = true;
     this.n++; if (r.see && r.dir != null) this.gone += Math.max(1, Math.min(4, r.v || 2)) * dt; const K = this.keys; let Yw = this.Y + r.dyaw; if (r.sure < 0.5) { r.lost = true; this.lost = 15; }
     if (this.lost && !r.idle && r.sure > 0.5) { let b = null; for (let i = 0; i < Math.min(5, K.length); i++) { const k = K[(this.at = ((this.at || 0) + 1) % K.length)], m = this.coarse(k, F, [0, 0]); if (!b || m.c > b.c) b = { c: m.c, gap: m.gap, yaw: k.yaw + m.yaw }; } if (b && (b.c > 0.76 || (b.c > 0.6 && b.gap > 0.15))) { r.fix = b.yaw - Yw; Yw = b.yaw; this.lost = 0; } else if (!--this.lost) { K.length = 0; r.drop = true; } } this.Y = Yw;
@@ -124,6 +126,8 @@ function solve(L, s0, pitch, mem) {
   const still = R0.cost < 0.16 || R0.in > 0.93, PRI = [0, 0.05, 0.05, 0.12, 0.1, 0.12, 0.05, 0.05]; let k = 0; for (let i = 0; i < 8; i++) { mem[i] = still ? mem[i] * 0.8 : mem[i] * 0.72 + (K[i].score + PRI[i]) * 0.28; if (mem[i] < mem[k]) k = i; } const S = still ? R0 : K[k];
   return { w: S.w, in: S.in, cost: S.cost, move: still ? 0 : S.move, dir: still ? null : k > 4 ? k * 45 - 360 : k * 45, T: S.T, raw: S.w, B, far: S.far };
 }
+// 점들이 돈 각 y, 고개 p, 걸은 쪽 d 라는 풀이와 어긋나는 정도(0~1). c: 봐줄 만한 어긋남
+function miss(L, y, p, d, pitch, c) { const b = Math.cos(d) * pitch, T0 = Math.sin(d) * Math.cos(b), T1 = Math.sin(b), T2 = Math.cos(d) * Math.cos(b); let s = 0; for (const [X, Y, u, v] of L) { const ex = -T0 + X * T2, ey = -T1 + Y * T2, m = Math.hypot(ex, ey); if (m < 0.03) continue; const e = ((v - (1 + Y * Y) * p + X * Y * y) * ex - (u - X * Y * p + (1 + X * X) * y) * ey) / m / c; s += Math.min(1, e * e); } return s / L.length; }
 // 땅에 있는 점이 밀린 정도로 빠르기 ÷ 눈높이
 function ground(S, L, pitch) { const V = []; L.forEach(([x, y, u, v], i) => { const dn = y * Math.cos(pitch) - Math.sin(pitch); if (dn < 0.16) return; const q = S.B[i], fu = u - q[0] * S.raw[0] - q[1] * S.raw[1] - q[2] * S.raw[2], fv = v - q[3] * S.raw[0] - q[4] * S.raw[1] - q[5] * S.raw[2], ex = -S.T[0] + x * S.T[2], ey = -S.T[1] + y * S.T[2], m = ex * ex + ey * ey; if (m > 0.01) V.push((fu * ex + fv * ey) / m / dn); }); if (V.length < 5) return null; V.sort((a, b) => a - b); return Math.max(0, V[V.length >> 1]); }
 function half(A, w, h) { const W = w >> 1, H = h >> 1, O = new Float32Array(W * H); for (let y = 0; y < H; y++) { let p = 2 * y * w; for (let x = 0; x < W; x++, p += 2) O[y * W + x] = (A[p] + A[p + 1] + A[p + w] + A[p + w + 1]) / 4; } return O; }
