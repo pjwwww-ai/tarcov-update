@@ -29,7 +29,7 @@ class Follow extends EventEmitter {
   step(T, q) { T.sight(q); if (q.W && T.G.walls) T.walls(q.W, T.G.walls, q.wide); }
   // 화면에서 온 숫자 한 토막
   see(r) {
-    const c = this.cur; if (!c?.T) return; const T = c.T, q = { ...r, v: (r.v || 0) * EYE }; this.step(T, q); if (c.past && c.past.push(q) > PAST) c.past = c.next = null; const now = this.now(); c.turn += (r.dyaw || 0) + (r.fix || 0); if (r.see && r.dir != null) c.len += Math.min(6, (r.v || 1.5) * EYE * 1.3) * r.dt; if (c.first) this.live(c, r); if (!T.on) { this.line(c, r, null, now); return; }
+    const c = this.cur; if (!c?.T) return; const T = c.T, q = { ...r, v: (r.v || 0) * EYE }; this.step(T, q); if (c.past && c.past.push(q) > PAST) c.past = c.next = null; const now = this.now(); c.turn += (r.dyaw || 0) + (r.fix || 0); if ((r.see || r.half) && r.dir != null) c.len += Math.min(6, r.fq > 0.12 && r.v > 0 ? q.v : (r.v || 1.5) * EYE * 1.3) * r.dt; if (c.first) this.live(c, r); if (!T.on) { this.line(c, r, null, now); return; }
     c.n = (c.n || 0) + 1; const e = c.n % 2 ? c.e : (c.e = T.get()); if (e) { c.H.push({ t: now, x: e.x, z: e.z, turn: T.turn }); if (c.H.length > 60) c.H.shift(); } this.line(c, r, c.n % 2 ? null : e, now); if (now - c.sent >= 190) this.tell(c);
   }
   tell(c, force) {
