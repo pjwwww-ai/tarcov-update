@@ -1,0 +1,8 @@
+{
+  "name": "tarkov-navi",
+  "productName": "타르코프 내비",
+  "version": "0.0.0",
+  "private": true,
+  "main": "boot/main.js",
+  "description": "타르코프와 함께 켜 두는 3D 맵 내비게이션"
+}

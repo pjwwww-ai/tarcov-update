@@ -1,0 +1,436 @@
+"""SVG 도면 + 높이 자료 -> 앱이 읽는 3D 맵 파일(.tnm)
+
+사용: python build.py <svg폴더> <maps.json> <출력폴더> [맵키 ...]
+"""
+import gzip
+import io
+import json
+import math
+import os
+import random
+import struct
+import sys
+
+import mapbox_earcut
+import numpy as np
+import shapely
+from PIL import Image, ImageDraw
+from scipy import ndimage
+from shapely.geometry import LineString, MultiPolygon, Polygon, box
+from shapely.ops import unary_union
+from shapely.strtree import STRtree
+
+from config import MAPS
+from svgmap import Georef, SvgMap, load_maps_json, polygons, reproject
+
+# 바닥 재질 번호. 앱의 palette 와 순서가 같아야 한다.
+MAT = {"land": 0, "cement": 1, "tarmac": 2, "gravel": 3, "water": 4, "wood": 5, "trees": 6, "rock": 7, "floor": 8,
+       "locked": 9, "edge": 10, "danger": 11}
+GROUND_CLASS = [("water", "water"), ("land", "land"), ("cement", "cement"), ("tarmac", "tarmac"), ("gravel", "gravel"),
+                ("wood", "wood"), ("trees", "trees"), ("road_tarmac", "tarmac"), ("road_gravel", "gravel"), ("floor", "floor"),
+                ("structure", "cement")]
+
+
+def clean(g, eps=0.02):
+    g = polygons(g)
+    if g.is_empty:
+        return g
+    g = polygons(shapely.make_valid(g.simplify(eps)))
+    return MultiPolygon([p for p in g.geoms if p.area > 0.05])
+
+
+def ring10(ring):
+    """고리를 데시미터 정수 배열로"""
+    out = []
+    last = None
+    for x, y in list(ring.coords)[:-1]:
+        p = (round(x * 10), round(y * 10))
+        if p != last:
+            out += p
+            last = p
+    return out
+
+
+def rings10(poly):
+    r = [ring10(poly.exterior)] + [ring10(i) for i in poly.interiors if Polygon(i).area > 0.2]
+    return [x for x in r if len(x) >= 6]
+
+
+class Terrain:
+    """격자 높이. 삼각형은 (i,j)-(i+1,j+1) 대각선으로 나눈다."""
+
+    def __init__(self, x0, z0, nx, nz, cell, h=None):
+        self.x0, self.z0, self.nx, self.nz, self.cell = x0, z0, nx, nz, cell
+        self.h = np.zeros((nz + 1, nx + 1), np.float32) if h is None else h
+
+    def at(self, x, z):
+        fx = np.clip((np.asarray(x, float) - self.x0) / self.cell, 0, self.nx - 1e-6)
+        fz = np.clip((np.asarray(z, float) - self.z0) / self.cell, 0, self.nz - 1e-6)
+        i, j = fx.astype(int), fz.astype(int)
+        u, v = fx - i, fz - j
+        a, b, c, d = self.h[j, i], self.h[j, i + 1], self.h[j + 1, i + 1], self.h[j + 1, i]
+        return np.where(u >= v, a + (b - a) * u + (c - b) * v, a + (d - a) * v + (c - d) * u)
+
+
+def split_cells(geom, t, out, mat):
+    """도형을 지형 삼각형 단위로 잘라 삼각분할한다."""
+    def rec(g, i0, j0, i1, j1):
+        if g.is_empty:
+            return
+        x0, z0 = t.x0 + i0 * t.cell, t.z0 + j0 * t.cell
+        x1, z1 = t.x0 + i1 * t.cell, t.z0 + j1 * t.cell
+        if i1 - i0 == 1 and j1 - j0 == 1:
+            full = g.area > (x1 - x0) * (z1 - z0) * 0.99999
+            for tri in ([(x0, z0), (x1, z0), (x1, z1)], [(x0, z0), (x1, z1), (x0, z1)]):
+                if full:
+                    out.append((tri, [0, 1, 2], mat))
+                    continue
+                for p in polygons(g.intersection(Polygon(tri))).geoms:
+                    if p.area < 0.004:
+                        continue
+                    rings = [list(p.exterior.coords)[:-1]] + [list(r.coords)[:-1] for r in p.interiors]
+                    pts = [q for r in rings for q in r]
+                    ends = np.cumsum([len(r) for r in rings]).astype(np.uint32)
+                    idx = mapbox_earcut.triangulate_float64(np.array(pts, np.float64), ends)
+                    if len(idx):
+                        out.append((pts, idx.tolist(), mat))
+            return
+        if i1 - i0 >= j1 - j0:
+            im = (i0 + i1) // 2
+            xm = t.x0 + im * t.cell
+            rec(polygons(g.intersection(box(x0 - 1, z0 - 1, xm, z1 + 1))), i0, j0, im, j1)
+            rec(polygons(g.intersection(box(xm, z0 - 1, x1 + 1, z1 + 1))), im, j0, i1, j1)
+        else:
+            jm = (j0 + j1) // 2
+            zm = t.z0 + jm * t.cell
+            rec(polygons(g.intersection(box(x0 - 1, z0 - 1, x1 + 1, zm))), i0, j0, i1, jm)
+            rec(polygons(g.intersection(box(x0 - 1, zm, x1 + 1, z1 + 1))), i0, jm, i1, j1)
+    rec(polygons(geom), 0, 0, t.nx, t.nz)
+
+
+def raster(geoms, w, h, fx, fill=1, dtype=np.uint8, values=None, scale=2):
+    """도형들을 격자에 칠한다."""
+    im = Image.new("F" if dtype == np.float32 else "L", (w * scale, h * scale), 0)
+    d = ImageDraw.Draw(im)
+    for k, g in enumerate(geoms):
+        v = values[k] if values is not None else fill
+        for p in polygons(g).geoms:
+            d.polygon([(a * scale, b * scale) for a, b in (fx(x, y) for x, y in p.exterior.coords)], fill=v)
+            for r in p.interiors:
+                d.polygon([(a * scale, b * scale) for a, b in (fx(x, y) for x, y in r.coords)], fill=0)
+    a = np.asarray(im, np.float32)
+    if scale > 1:
+        a = a.reshape(h, scale, w, scale)
+        a = a.max(axis=(1, 3)) if dtype == np.uint8 and values is None else a.mean(axis=(1, 3))
+    return a
+
+
+def load_svg(svgdir, cfg, mj):
+    s = SvgMap(os.path.join(svgdir, cfg["svg"] + ".svg"))
+    b = cfg.get("bounds") or mj.get("svgBounds") or mj["bounds"]
+    g = Georef(s.viewbox, b, cfg.get("rotation", mj["coordinateRotation"]))
+    k = g.scale()
+    for sh in s.shapes:
+        if sh.poly is not None and not sh.poly.is_empty:
+            sh.poly = polygons(shapely.make_valid(reproject(sh.poly, g.world)))
+        if sh.line:
+            sh.line = [reproject(ln, g.world) for ln in sh.line if ln.length > 0]
+        sh.width *= k
+    return s, g, k
+
+
+def build(key, svgdir, mapsjson, outdir):
+    cfg = MAPS[key]
+    mj = load_maps_json(mapsjson)[key]
+    s, geo, scale = load_svg(svgdir, cfg, mj)
+    rnd = random.Random(7)
+    ground_layer = mj.get("svgLayer") or cfg.get("ground", "Ground_Level")
+    G = [x for x in s.shapes if x.layer == ground_layer]
+    has = lambda x, c: c in x.cls
+
+    # ── 1. 바닥 재질: 그린 순서대로 위에 있는 것이 아래를 덮는다
+    layers = []
+    for x in G:
+        for c, m in GROUND_CLASS:
+            if has(x, c):
+                if c.startswith("road_"):
+                    g = unary_union([ln.buffer(max(x.width, 3) / 2, cap_style="flat") for ln in x.line])
+                else:
+                    g = x.poly
+                if g is not None and not g.is_empty:
+                    if layers and layers[-1][0] == m:
+                        layers[-1][1].append(g)
+                    else:
+                        layers.append((m, [g]))
+                break
+    rocks = [x.poly for x in G if has(x, "rock") and x.poly is not None]
+    rock_all = polygons(unary_union(rocks)) if rocks else MultiPolygon()
+    big_rock = MultiPolygon([p for p in rock_all.geoms if p.area > cfg.get("bigrock", 900)])
+    small_rock = [p for p in rock_all.geoms if p.area <= cfg.get("bigrock", 900) and p.area > 0.6]
+    if not big_rock.is_empty:
+        layers.append(("rock", [big_rock]))
+    mats = {}
+    covered = MultiPolygon()
+    for m, gs in reversed(layers):
+        g = polygons(shapely.make_valid(unary_union(gs)))
+        g = polygons(g.difference(covered))
+        mats.setdefault(m, []).append(g)
+        covered = polygons(unary_union([covered, g]))
+    mats = {m: clean(unary_union(v)) for m, v in mats.items()}
+
+    # ── 2. 건물
+    bpoly = [x.poly for x in G if has(x, "building") and x.poly is not None and not set(cfg.get("skip", [])) & set(x.path)]
+    towers_pl = [x.poly for x in G if "Powerline_Towers" in x.path and x.poly is not None]
+    if towers_pl:
+        tw = unary_union(towers_pl)
+        bpoly = [p for p in bpoly if p.intersection(tw).area < 0.5 * p.area]
+    floors = {}
+    for lid, lev, ko, dy in cfg.get("floors", []):
+        L = [x for x in s.shapes if x.layer == lid]
+        rooms = [x.poly for x in L if x.poly is not None and (has(x, "floor") or has(x, "locked") or has(x, "cement") or has(x, "tarmac"))]
+        stairs = [x.poly for x in L if x.poly is not None and has(x, "stairs")]
+        if rooms:
+            floors[lev] = dict(rooms=polygons(unary_union(rooms)), stairs=stairs, ko=ko, dy=dy,
+                               locked=polygons(unary_union([x.poly for x in L if x.poly is not None and has(x, "locked")] or [Polygon()])))
+    shell_src = list(bpoly)
+    for lev, f in floors.items():
+        if lev >= 1 and cfg.get("shell_from_floors", True):
+            shell_src.append(f["rooms"].buffer(0.35, join_style="mitre"))
+    footprint = polygons(unary_union(shell_src).buffer(0.25, join_style="mitre").buffer(-0.25, join_style="mitre")) if shell_src else MultiPolygon()
+    ground_all = unary_union(list(mats.values())) if mats else MultiPolygon()
+
+    x0, z0, x1, z1 = unary_union([ground_all, footprint]).bounds
+    pad = cfg.get("pad", 6)
+    cell = cfg["cell"]
+    x0, z0 = math.floor((x0 - pad) / cell) * cell, math.floor((z0 - pad) / cell) * cell
+    nx, nz = math.ceil((x1 + pad - x0) / cell), math.ceil((z1 + pad - z0) / cell)
+    from heights import terrain_for
+    ter, meta = terrain_for(key, cfg, x0, z0, nx, nz, cell, mats, Terrain, footprint)
+    W, D = nx * cell, nz * cell
+
+    inv = _svg_to_world(geo)
+    vols = [(inv(box(*v[:4])), v[4]) for v in cfg.get("volumes", [])]
+    buildings = []
+    rest = footprint
+    for zone, h in vols:
+        part = polygons(rest.intersection(zone))
+        if part.is_empty:
+            continue
+        rest = polygons(rest.difference(zone))
+        for p in part.geoms:
+            if p.area > 1.5:
+                buildings.append([p, h])
+    for p in rest.geoms:
+        if p.area < 0.8:
+            continue
+        h = cfg.get("small", 4) if p.area < cfg.get("small_area", 160) else cfg["building"]
+        if p.area < 12:
+            h = min(h, 2.6)
+        buildings.append([p, h])
+    for cx, cy, w, d, ang, h in cfg.get("towers", []):
+        q = shapely.affinity.rotate(box(-w / 2, -d / 2, w / 2, d / 2), ang)
+        X, Z = geo.world(cx, cy)
+        buildings.append([shapely.affinity.translate(q, X, Z), h, "tower"])
+
+    # ── 3. 바닥 면
+    tris = []
+    edge_src = [mats[m] for m in ("tarmac",) if m in mats]
+    if edge_src and cfg.get("edges", True):
+        e = polygons(unary_union(edge_src).buffer(-0.02).boundary.buffer(0.16, cap_style="flat"))
+        for m in list(mats):
+            mats[m] = polygons(mats[m].difference(e))
+        mats["edge"] = polygons(e.intersection(ground_all.buffer(-0.1)))
+    for m, g in mats.items():
+        if m == "water" and cfg.get("flat_water"):
+            continue
+        split_cells(g, ter, tris, MAT[m])
+    vmap, verts, vm, idx = {}, [], [], []
+    for pts, ix, m in tris:
+        loc = []
+        for x, z in pts:
+            k = (round((x - x0) * 50), round((z - z0) * 50), m)
+            if k not in vmap:
+                vmap[k] = len(verts)
+                verts.append((x, z))
+                vm.append(m)
+            loc.append(vmap[k])
+        for a in range(0, len(ix), 3):
+            p, q, r = loc[ix[a]], loc[ix[a + 1]], loc[ix[a + 2]]
+            if p == q or q == r or p == r:
+                continue
+            (ax, az), (bx, bz), (cx, cz) = verts[p], verts[q], verts[r]
+            if (bx - ax) * (cz - az) - (bz - az) * (cx - ax) > 0:   # 위(+Y)를 보도록
+                q, r = r, q
+            idx += [p, q, r]
+    va = np.array(verts, np.float64)
+    vy = ter.at(va[:, 0], va[:, 1])
+    pos = np.stack([(va[:, 0] - x0) * 32, (vy + 200) * 100, (va[:, 1] - z0) * 32], 1).round().astype(np.uint16)
+
+    # ── 4. 구운 빛: 건물 그늘 + 벽 가까이 어두움
+    r = cfg["light"]
+    lw, lh = int(W * r), int(D * r)
+    fx = lambda x, z: ((x - x0) * r, (z - z0) * r)
+    objs = [(b[0], float(b[1])) for b in buildings] + [(p, min(6, 1 + math.sqrt(p.area) * .45)) for p in small_rock]
+    objs.sort(key=lambda o: o[1])
+    H = raster([o[0] for o in objs], lw, lh, fx, dtype=np.float32, values=[o[1] for o in objs], scale=2)
+    yy, xx = np.mgrid[0:lh, 0:lw]
+    TH = ter.at(x0 + (xx + .5) / r, z0 + (yy + .5) / r).astype(np.float32)
+    top = TH + H
+    sh = np.zeros_like(H)
+    az, el = math.radians(cfg.get("sun", 312)), math.radians(38)
+    dx, dy = math.cos(az), math.sin(az)
+    for k in range(1, int(46 * r)):
+        d = k / r
+        if d * math.tan(el) > 48:
+            break
+        s2 = ndimage.shift(top, (-dy * k, -dx * k), order=0, mode="nearest", prefilter=False) if False else _shift(top, dx * k, dy * k)
+        sh = np.maximum(sh, np.clip((s2 - d * math.tan(el) - TH) / 1.2, 0, 1))
+    sh = ndimage.gaussian_filter(sh, 0.8 * r * .6)
+    occ = np.clip(H / 9, 0, 1)
+    ao = np.clip(ndimage.gaussian_filter(occ, 1.6 * r) * .55 + ndimage.gaussian_filter(occ, 5 * r) * .5, 0, .8)
+    light = np.clip((1 - .5 * sh) * (1 - ao), 0, 1)
+    img = Image.fromarray((light * 255).astype(np.uint8), "L")
+    bio = io.BytesIO()
+    img.save(bio, "WEBP", quality=72, method=5)
+    lightb = bio.getvalue()
+
+    # ── 5. 길찾기 격자
+    nr = cfg["nav"]
+    nw, nh = int(math.ceil(W / nr)), int(math.ceil(D / nr))
+    nf = lambda x, z: ((x - x0) / nr, (z - z0) / nr)
+    # 0 지도 밖, 1 도로, 2 포장, 3 풀밭, 4 숲, 5 실내, 6 비포장, 20 바위, 30 물, 40 벽, 41 울타리, 50 지뢰/저격
+    nav = np.zeros((nh, nw), np.uint8)
+    for m, v in (("land", 3), ("rock", 20), ("trees", 4), ("cement", 2), ("gravel", 6), ("wood", 2), ("floor", 5), ("tarmac", 1), ("edge", 1), ("water", 30)):
+        if m in mats and not mats[m].is_empty:
+            a = raster([mats[m]], nw, nh, nf, scale=2)
+            nav[(a > 0) & ((nav == 0) | (m not in ("edge",)))] = v
+    if small_rock:
+        nav[raster(small_rock, nw, nh, nf, scale=2) > 0] = 20
+    if not footprint.is_empty:
+        nav[raster([footprint], nw, nh, nf, scale=2) > 0] = 40
+    if 1 in floors:
+        nav[raster([floors[1]["rooms"]], nw, nh, nf, scale=1) > 0] = 5
+    fences = [ln for x in G if has(x, "fence") for ln in x.line]
+    if fences:
+        im = Image.new("L", (nw, nh), 0)
+        dr = ImageDraw.Draw(im)
+        for ln in fences:
+            dr.line([nf(*p) for p in ln.coords], fill=1, width=1)
+        nav[np.asarray(im) > 0] = 41
+    danger = [x.poly for x in G if (has(x, "danger") or has(x, "danger_small")) and x.poly is not None]
+    if danger:
+        nav[(raster(danger, nw, nh, nf, scale=2) > 0) & (nav != 40)] = 50
+    border = [ln for x in G if has(x, "map_border") for ln in x.line]
+    lim = [Polygon(ln.coords) for ln in border if ln.is_ring and Polygon(ln.coords).area > 3000]
+    if lim and cfg.get("limit", True):
+        inside = raster([unary_union([p.buffer(0) for p in lim])], nw, nh, nf, scale=2) > 0
+        nav[~inside & (nav != 0)] = 0
+
+    # ── 6. 나무
+    trees = []
+    occupied = STRtree([b[0] for b in buildings] or [Polygon()])
+    def plant(area, gap, kind, jitter=.42):
+        area = polygons(area)
+        if area.is_empty:
+            return
+        shapely.prepare(area)
+        bx0, bz0, bx1, bz1 = area.bounds
+        gx = np.arange(bx0, bx1, gap)
+        gz = np.arange(bz0, bz1, gap * .866)
+        P = [(x + (gap / 2 if j % 2 else 0) + rnd.uniform(-1, 1) * gap * jitter, z + rnd.uniform(-1, 1) * gap * jitter) for j, z in enumerate(gz) for x in gx]
+        if not P:
+            return
+        P = np.array(P)
+        ok = shapely.contains_xy(area, P[:, 0], P[:, 1])
+        for x, z in P[ok]:
+            trees.append((x, z, rnd.uniform(.72, 1.25), kind))
+    green = mats.get("land", MultiPolygon())
+    avoid = unary_union([b[0].buffer(1.5) for b in buildings] + [ln.buffer(1) for ln in fences]) if buildings else MultiPolygon()
+    if cfg.get("trees") == "parks":
+        plant(green.buffer(-1.6).difference(avoid), 9, 1)
+    elif cfg.get("trees") == "forest":
+        roads = [mats[m] for m in ("tarmac", "gravel", "water", "cement") if m in mats]
+        keep = green.buffer(-2).difference(unary_union([avoid] + [r2.buffer(3) for r2 in roads] + [q.buffer(1) for q in small_rock]))
+        plant(keep, cfg.get("tree_gap", 13), 0)
+    if "trees" in mats:
+        plant(mats["trees"].buffer(-.8).difference(avoid), cfg.get("wood_gap", 6.5), 0)
+
+    # ── 7. 이름표
+    T = []
+    for lb in mj.get("labels", []):
+        gx, gz = lb["position"]
+        T.append(dict(t=lb["text"], x=round(-gx, 1), z=round(gz, 1), r=float(lb.get("rotation") or 0), top=lb.get("top"), bottom=lb.get("bottom")))
+
+    def fl(lev, f):
+        rooms = clean(f["rooms"], .03)
+        grown = polygons(f["rooms"].buffer(.42, join_style="mitre"))
+        walls = clean(grown.difference(f["rooms"]), .03)
+        yb = meta["floor_y"](lev, f["dy"])
+        return dict(level=lev, ko=f["ko"], y=yb, dy=f["dy"],
+                    rooms=[dict(r=rings10(p), y=round(meta["room_y"](lev, p, f["dy"]), 2), k=1 if f["locked"].intersects(p.representative_point()) else 0) for p in rooms.geoms if p.area > .5],
+                    walls=[dict(r=rings10(p), y=round(meta["room_y"](lev, p, f["dy"]), 2)) for p in walls.geoms if p.area > .15],
+                    stairs=[dict(r=rings10(p), y=round(meta["room_y"](lev, p, f["dy"]), 2)) for q in f["stairs"] for p in q.geoms if p.area > .3])
+
+    def base(p):
+        c = np.array(p.exterior.coords)
+        return float(np.min(ter.at(c[:, 0], c[:, 1])))
+
+    J = dict(
+        v=1, key=key, ko=cfg["ko"], id=cfg.get("id"), x0=x0, z0=z0, cell=cell, nx=nx, nz=nz, rot=geo.rot, indoor=bool(cfg.get("indoor")), city=bool(cfg.get("city")),
+        flat=meta["flat"], nav=dict(w=nw, h=nh, r=nr), light=dict(w=lw, h=lh),
+        buildings=[dict(r=rings10(q), h=round(b[1], 1), b=round(base(q), 2), s=(b[2] if len(b) > 2 else "")) for b in buildings
+                   for q in polygons(b[0].simplify(.05)).geoms if q.area > .8],
+        floors=[fl(lev, floors[lev]) for lev in sorted(floors)],
+        fences=[ring_line(ln) for ln in fences], rails=[ring_line(ln) for x in G if has(x, "railroad") for ln in x.line],
+        wires=[ring_line(ln) for x in G if has(x, "powerline") for ln in x.line],
+        pylons=[[round(p.centroid.x, 1), round(p.centroid.y, 1), round(math.sqrt(p.area), 1)] for q in towers_pl for p in q.geoms],
+        rocks=[dict(r=ring10(p.simplify(.25).exterior), h=round(min(cfg.get("rockmax", 5), .7 + math.sqrt(p.area) * .42), 1)) for p in small_rock],
+        danger=[rings10(p) for q in danger for p in q.geoms], border=[ring_line(ln) for ln in border], labels=T,
+        roads=[ring_line(ln) + [round(x.width, 1)] for x in G if has(x, "road_tarmac") for ln in x.line],
+        extra=meta.get("extra", {}))
+    bufs = dict(pos=pos.tobytes(), mat=np.array(vm, np.uint8).tobytes(), idx=np.array(idx, np.uint32).tobytes(),
+                height=ter.h.astype("<f4").tobytes(), light=lightb, nav=nav.tobytes(),
+                trees=np.array([(round((x - x0) * 10), round((z - z0) * 10), round(sc * 100), k) for x, z, sc, k in trees] or np.zeros((0, 4)), np.uint16).tobytes())
+    J["buf"] = {}
+    blob = b""
+    for k, v in bufs.items():
+        blob += b"\0" * (-len(blob) % 4)
+        J["buf"][k] = [len(blob), len(v)]
+        blob += v
+    head = json.dumps(J, ensure_ascii=False, separators=(",", ":")).encode()
+    head += b" " * (-len(head) % 4)
+    raw = b"TNM1" + struct.pack("<I", len(head)) + head + blob
+    os.makedirs(outdir, exist_ok=True)
+    with open(os.path.join(outdir, key + ".tnm"), "wb") as f:
+        f.write(gzip.compress(raw, 9, mtime=0))
+    print(f"{key}: 정점 {len(verts)} 삼각형 {len(idx)//3} 건물 {len(J['buildings'])} 층 {[f['level'] for f in J['floors']]} 나무 {len(trees)} "
+          f"바위 {len(J['rocks'])} 크기 {os.path.getsize(os.path.join(outdir, key + '.tnm'))//1024}KB (머리 {len(head)//1024}KB)", flush=True)
+
+
+def _svg_to_world(geo):
+    return lambda g: polygons(shapely.make_valid(reproject(g, geo.world)))
+
+
+def ring_line(ln):
+    return [round(v * 10) for p in ln.simplify(.05).coords for v in p]
+
+
+def _shift(a, dx, dy):
+    """(dx,dy)만큼 떨어진 곳의 값을 읽는다."""
+    dx, dy = int(round(dx)), int(round(dy))
+    h, w = a.shape
+    out = np.full_like(a, -1e3)
+    ys, ye = max(0, -dy), min(h, h - dy)
+    xs, xe = max(0, -dx), min(w, w - dx)
+    if ys < ye and xs < xe:
+        out[ys:ye, xs:xe] = a[ys + dy:ye + dy, xs + dx:xe + dx]
+    return out
+
+
+if __name__ == "__main__":
+    import time
+    svgdir, mapsjson, outdir = sys.argv[1:4]
+    for k in sys.argv[4:] or MAPS:
+        t = time.time()
+        build(k, svgdir, mapsjson, outdir)
+        print("   ", round(time.time() - t, 1), "초", flush=True)

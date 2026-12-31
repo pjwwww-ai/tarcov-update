@@ -1,0 +1,12 @@
+<!doctype html><meta charset=utf-8><style>html,body{margin:0;background:#15191d;overflow:hidden}#c{width:100vw;height:100vh;display:block}#l{position:fixed;inset:0;pointer-events:none}
+.lb{position:absolute;left:0;top:0;font:600 13px Pretendard;color:#fff;text-shadow:0 1px 3px #000,0 0 2px #000;white-space:nowrap}
+@font-face{font-family:Pretendard;src:url(/app/ui/vendor/PretendardVariable.woff2);font-weight:45 920}</style>
+<canvas id=c></canvas><div id=l></div>
+<script type=module>
+import { MapView } from '/app/ui/js/view.js';
+window.go = async (key, cam, opt={}) => { const v = window.v ||= new MapView(document.getElementById('c'), { labels: opt.labels? document.getElementById('l'):null, keep:true });
+ if (window.key!==key){ await v.load('/app/maps/'+key+'.tnm'); await v.built.ready; window.key=key; }
+ v.resize(innerWidth, innerHeight, devicePixelRatio); if(cam) Object.assign(v.cam,cam); else v.fit(); const t=performance.now(); v.render(); const gl=v.renderer.getContext(); gl.finish(); const px=new Uint8Array(4); gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,px);
+ return {ms:performance.now()-t, info:v.renderer.info.render, cam:v.cam, m:{x0:v.map.x0,z0:v.map.z0,w:v.map.w,d:v.map.d}}; };
+window.ready=1;
+</script>
