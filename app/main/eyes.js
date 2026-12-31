@@ -1,7 +1,7 @@
 'use strict';
 // 화면을 보는 보조 프로세스. 게임 화면을 세로 180칸으로 줄여 1초에 20번 보고 숫자만 넘긴다. 탈출구 목록과 결과 화면은 글자를 읽을 때만 그 자리를 잘라 넘긴다.
 // 따로 둔 까닭: 그래픽 카드나 모니터 쪽에서 탈이 나도 내비는 멈추지 않는다. 그림은 저장하지도 인터넷으로 보내지도 않는다.
-const { Dup, Shrink } = require((process.platform !== 'win32' && process.env.NAVI_DUP) || './dxgi'); const { Eye, lines } = require('./eye'), { sketch, LOW } = require('./views'); // 다른 컴퓨터에서 시험할 때만 가짜 화면을 쓴다
+const { Dup, Shrink } = require((process.platform !== 'win32' && process.env.NAVI_DUP) || './dxgi'); const { Eye, lines } = require('./eye'), { sketch, LOW, LIST } = require('./views'); // 다른 컴퓨터에서 시험할 때만 가짜 화면을 쓴다
 const port = process.parentPort || { on: (e, f) => process.on(e, (data) => f({ data })), postMessage: (m) => process.send(m) }, say = (m) => port.postMessage(m);
 const STEP = 50, ROWS = 180, now = () => performance.now(), nap = (ms) => new Promise((r) => setTimeout(r, Math.max(0, ms)));
 // on: 게임이 맨 앞에 있음, game: 게임 창 자리(실제 점), watch: 따라가기 { fov, mask, film, first(막 시작한 판) }, list: 탈출구 목록 자리, page: 결과 화면 자리(모두 게임 창에 대한 비율)
@@ -35,7 +35,7 @@ const pack = (r, w, h) => { const o = new Uint8Array(w * h * 4); for (let y = 0;
 
 async function look() {
   const t = dup.next(want.watch ? 12 : 4), T = now(); if (t == null) none++; else fails = 0;
-  if (t == null && T - born > 700 && ['list', 'page'].some((k) => want[k] && !C[k]?.got)) { moved = true; return; } // 화면이 멈춰 있으면 새 장이 오지 않는다. 볼 자리가 새로 생겼으면 다시 열어 지금 화면을 받는다
+  if (t == null && T - born > 700 && (['list', 'page'].some((k) => want[k] && !C[k]?.got) || (want.watch?.first && first.id !== want.watch.first && none > 8))) { moved = true; return; } // 화면이 멈춰 있으면 새 장이 오지 않는다. 볼 자리가 새로 생겼거나 막 시작한 판이면 다시 열어 지금 화면을 받는다
   if (!want.watch && W) { dup.toss(W.s); W = null; }
   if (t != null) for (const k of ['list', 'page']) if (want[k]) { const c = crop(k); dup.keep(c.s); c.got = true; }
   if (t != null && want.watch) {
@@ -51,8 +51,8 @@ function see(Y, t) {
   const gap = last == null ? STEP : t - last; last = t; clock += none >= 3 && gap > 200 ? STEP : Math.max(5, gap); none = 0; n++; if (want.watch.film) say({ film: Buffer.from(Y), t: Date.now(), w: W.w, h: ROWS });
   const r = eye.feed(Y, W.w, clock), T = now(); if (want.watch.first) glimpse(Y, r, T); if (!r) return; delete r.e; delete r.g; if (T - t0 > 10e3) { const c = used(); r.cost = [Math.round((c - cpu) / (T - t0)) / 10, Math.round((n * 1e4) / (T - t0)) / 10]; t0 = T; cpu = c; n = 0; } say({ saw: r }); // cost: CPU 한 개의 몇 %, 1초에 본 장 수
 }
-// 시작 화면: 판이 막 시작됐을 때만 0.6초에 한 번, 열여섯 번까지 아주 작은 무늬로 줄여 넘긴다. 놓친 뒤에는 소지품 창일 수 있어 그만둔다
-let first = { n: 0 }; function glimpse(Y, r, T) { const { first: id, fov, mask } = want.watch; if (first.id !== id) first = { id, n: 0, next: 0 }; if (r?.lost && first.n) first.n = 99; if (first.n >= 16 || T < first.next) return; const o = sketch(Y, W.w, ROWS, fov, [...mask, LOW]); first.next = T + (o ? 600 : 200); if (o) { first.n++; say({ look: Buffer.from(o.buffer) }); } }
+// 시작 화면: 판이 막 시작됐을 때만 0.6초에 한 번, 스물여섯 번까지 아주 작은 무늬로 줄여 넘긴다. 화면이 확 바뀐 순간의 장은 건너뛴다
+let first = { n: 0 }; function glimpse(Y, r, T) { const { first: id, fov, mask } = want.watch; if (first.id !== id) first = { id, n: 0, next: 0 }; if (first.n >= 26 || T < first.next || (r ? r.lost : first.n)) return; const o = sketch(Y, W.w, ROWS, fov, [...mask, LOW, LIST]); first.next = T + (o ? 600 : 200); if (o) { first.n++; say({ look: Buffer.from(o.buffer) }); } }
 // 탈출구 목록: 1초에 한 번, 글줄이 여러 개 떠 있을 만한 그림일 때만 넘긴다. 놓칠 수 있으니 가끔은 그냥 넘겨 본다. 읽는 동안에는 기다린다
 async function rows(c, T) {
   if (!c.got || T < c.next || (c.wait && T - c.wait < 20e3)) return; c.next = T + 900; dup.pull(c.s); const { w, h } = c.s, r = await fetch(c.s), b = lines(r.data, w, h, r.step), sure = b >= 2; if (!sure && T < c.spare) return;

@@ -1,7 +1,7 @@
 // 화면을 보는 보조 프로세스: 가짜 모니터를 보여 주고 숫자, 탈출구 목록 자리, 결과 화면 한 장이 제대로 넘어오는지
 import test from 'node:test'; import assert from 'node:assert/strict'; import path from 'node:path'; import { fork } from 'node:child_process'; import { createRequire } from 'node:module'; const { Sight } = createRequire(import.meta.url)('../app/main/sight.js');
 const here = import.meta.dirname, file = path.join(here, '../app/main/eyes.js'), wait = (ms) => new Promise((r) => setTimeout(r, ms)), until = async (f) => { for (let i = 0; i < 160 && !f(); i++) await wait(50); assert.ok(f(), '8초 안에 오지 않음'); }, GAME = { x: 0, y: 0, w: 1280, h: 720 };
-const start = (t, fake) => { let made = 0; const s = new Sight(() => { made++; const k = fork(file, [], { env: { ...process.env, NAVI_DUP: path.join(here, 'fake/dup.js'), NAVI_FAKE: JSON.stringify(fake) }, serialization: 'advanced' }); k.postMessage = (m) => k.connected && k.send(m); return k; }); t.after(() => s.close()); const got = { saw: [], list: [], fail: [], film: [], ready: [] }; for (const k in got) s.on(k, (m) => got[k].push(m[k])); return { s, got, made: () => made }; };
+const start = (t, fake) => { let made = 0; const s = new Sight(() => { made++; const k = fork(file, [], { env: { ...process.env, NAVI_DUP: path.join(here, 'fake/dup.js'), NAVI_FAKE: JSON.stringify(fake) }, serialization: 'advanced' }); k.postMessage = (m) => k.connected && k.send(m); return k; }); t.after(() => s.close()); const got = { saw: [], look: [], list: [], fail: [], film: [], ready: [] }; for (const k in got) s.on(k, (m) => got[k].push(m[k])); return { s, got, made: () => made }; };
 
 test('게임이 앞에 있을 때만 보고, 돈 각도를 숫자로 넘긴다. 화면이 끊겨도 다시 본다', async (t) => {
   const { s, got, made } = start(t, { turn: 30, lose: 2500 }); s.set({ watch: { fov: 54, mask: [], film: false }, game: GAME }); await wait(150); assert.equal(made(), 0, '게임이 뒤에 있으면 켜지도 않는다'); s.set({ on: true }); await until(() => got.saw.length); await wait(1500);
@@ -10,4 +10,8 @@ test('게임이 앞에 있을 때만 보고, 돈 각도를 숫자로 넘긴다. 
 test('글줄이 떠 있을 때만 탈출구 목록 자리를 넘기고, 다 읽을 때까지 기다린다. 결과 화면은 달라고 할 때 한 장', async (t) => {
   const { s, got } = start(t, { lines: true, still: true }); s.set({ on: true, game: GAME, list: { x: 0.55, y: 0, w: 0.45, h: 0.45 } }); await until(() => got.list.length); const o = got.list[0]; assert.deepEqual([o.w, o.h, o.sure, o.bands >= 4], [576, 324, true, true]); assert.equal(o.data.length, 576 * 324 * 4); assert.equal(o.data[3], 255); await wait(1500); assert.equal(got.list.length, 1, '읽는 동안 기다림'); s.tell({ next: true }); await wait(900); assert.equal(got.list.length, 2, '화면이 멈춰 있어도 다시 봄');
   s.set({ list: null, page: { x: 0.12, y: 0, w: 0.76, h: 0.5 } }); const p = await s.ask(); assert.deepEqual([p.w, p.h, p.data.length], [972, 360, 972 * 360 * 4]); s.set({ page: null }); s.close(); assert.equal(await s.ask(), null);
+});
+test('시작 화면: 화면이 멈춰 있어도 판이 시작되면 바로 한 장을 무늬로 넘기고, 같은 판에서 되풀이해 다시 열지 않는다', async (t) => {
+  const { s, got } = start(t, { still: true }); s.set({ on: true, game: GAME, watch: { fov: 54, mask: [], film: false, first: null } }); await until(() => got.ready.length); await wait(1200); assert.equal(got.look.length, 0, '시작하지 않은 판은 보지 않는다'); const n = got.ready.length;
+  s.set({ watch: { fov: 54, mask: [], film: false, first: '판1' } }); await until(() => got.look.length); assert.equal(got.look[0].length, 36 * 16 * 6); await wait(1600); assert.equal(got.ready.length, n + 1, '한 번만 다시 연다');
 });

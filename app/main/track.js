@@ -31,8 +31,8 @@ class Tracker {
   }
   // 정확한 위치. yaw 를 모르면 null
   fix(p) {
-    const s = Math.max(3, this.sinceFix * 0.03), had = this.on && this.moved > 0; let sum = 0; if (had) for (let i = 0; i < this.n; i++) { const d2 = (this.x[i] - p.x) ** 2 + (this.z[i] - p.z) ** 2, dy = p.yaw == null ? 0 : wrap(this.off[i] + this.turn * this.gain[i] - p.yaw); sum += this.w[i] *= Math.exp(-d2 / (2 * s * s) - (dy * dy) / 72); }
-    const good = had && sum > 1e-9, was = had ? this.get() : null; if (good) { for (let i = 0; i < this.n; i++) this.w[i] /= sum; this.learn(); this.draw(); } else for (let i = 0; i < this.n; i++) this.prior(i);
+    const s = Math.max(3, this.sinceFix * 0.03), had = this.on && this.moved > 0, was = had ? this.get() : null; let sum = 0; if (had) for (let i = 0; i < this.n; i++) { const d2 = (this.x[i] - p.x) ** 2 + (this.z[i] - p.z) ** 2, dy = p.yaw == null ? 0 : wrap(this.off[i] + this.turn * this.gain[i] - p.yaw); sum += this.w[i] *= Math.exp(-d2 / (2 * s * s) - (dy * dy) / 72); } // was: 찍기 바로 전의 짐작
+    const good = had && sum > 1e-9; if (good) { for (let i = 0; i < this.n; i++) this.w[i] /= sum; this.learn(); this.draw(); } else for (let i = 0; i < this.n; i++) this.prior(i);
     for (let i = 0; i < this.n; i++) { this.x[i] = p.x + gauss() * 0.3; this.z[i] = p.z + gauss() * 0.3; this.off[i] = p.yaw == null ? (good ? this.off[i] : rnd() * 360) : p.yaw - this.turn * this.gain[i] + gauss() * 0.7; this.w[i] = 1 / this.n; this.lv[i] = this.G.lay(p.level ?? 1); this.src[i] = 0; }
     this.on = true; this.off0 = null; this.sinceFix = 0; this.moved = 0; return { good, was };
   }

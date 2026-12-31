@@ -38,24 +38,28 @@ function like(A, C, R = 8, Q = 1) {
   const at = (d) => row[d + R], s = bx > -R && bx < R ? (at(bx - 1) - at(bx + 1)) / (2 * (at(bx - 1) - 2 * best + at(bx + 1)) || 1) : 0; return { c: best, yaw: -(bx + Math.max(-0.5, Math.min(0.5, s))) * STEP, dy: by };
 }
 
-const NEAR = 9, SURE = 0.52, GAP = 0.1, PLAIN = 0.72, LOW = [0, 0.72, 1, 1]; // 같은 곳으로 치는 거리(m), 알아봤다고 할 만큼 닮은 정도, 다른 곳과 벌어져야 하는 만큼, 다른 곳인데 이만큼 닮았으면 소지품 창 같은 것, 손과 글자가 나오는 아래쪽
+const NEAR = 9, SURE = 0.52, GAP = 0.1, PLAIN = 0.72, LOW = [0, 0.72, 1, 1], LIST = [0.74, 0, 1, 0.34], NO = 40; // 같은 곳으로 치는 거리(m), 알아봤다고 할 만큼 닮은 정도, 다른 곳과 벌어져야 하는 만큼, 다른 곳인데 이만큼 닮았으면 소지품 창 같은 것, 손과 글자가 나오는 아래쪽, O 두 번으로 탈출구 목록이 뜨는 오른쪽 위, 풍경이 아닌 그림을 기억해 둘 수
 class Views {
   constructor({ file, max = 600 }) { this.file = file; this.max = max; this.mem = null; }
   load() { if (this.mem) return this.mem; let L = []; try { const j = JSON.parse(zlib.gunzipSync(fs.readFileSync(this.file))); if (j.v === 1) L = j.list; } catch {} return (this.mem = L.map((e) => ({ ...e, o: new Int8Array(Buffer.from(e.o, 'base64')) })).filter((e) => e.o.length === U * V * B)); }
   save() { try { fs.mkdirSync(require('path').dirname(this.file), { recursive: true }); writeSafe(this.file, zlib.gzipSync(JSON.stringify({ v: 1, list: this.load().map((e) => ({ ...e, o: Buffer.from(e.o.buffer, e.o.byteOffset, e.o.length).toString('base64') })) }))); } catch {} }
   // 이 맵에서 본 적 있는 시작 화면 가운데 가장 닮은 것. gap: 다른 곳에서 본 것 중 가장 닮은 것과 벌어진 만큼
   find(map, o) {
-    let b = null, far = 0; const R = []; for (const e of this.load()) if (e.m === map) { const r = like(e.o, o, 6); R.push([e, r]); if (!b || r.c > b.c) b = { e, ...r }; } if (!b) return null; for (const [e, r] of R) if (Math.hypot(e.x - b.e.x, e.z - b.e.z) > NEAR) far = Math.max(far, r.c);
+    if (this.plain(o)) return null; let b = null, far = 0; const R = []; for (const e of this.load()) if (e.m === map) { const r = like(e.o, o, 6); R.push([e, r]); if (!b || r.c > b.c) b = { e, ...r }; } if (!b) return null; for (const [e, r] of R) if (Math.hypot(e.x - b.e.x, e.z - b.e.z) > NEAR) far = Math.max(far, r.c);
     return { x: b.e.x, z: b.e.z, y: b.e.y, r: b.e.r, l: b.e.l, yaw: b.e.yaw + b.yaw, c: b.c, gap: b.c - far, e: b.e, sure: b.c > SURE && b.c - far > GAP };
   }
   // 시작한 자리를 알게 됐을 때 그때 본 화면을 남긴다. 같은 자리에서 거의 같은 화면이면 날짜만 고치고, 자리마다 여섯 장까지만 둔다
   learn(p) {
-    const L = this.load(), far = (e) => e.m !== p.m || Math.hypot(e.x - p.x, e.z - p.z) > 25, plain = L.filter((e) => far(e) && like(e.o, p.o, 1, 0).c > PLAIN); if (plain.length) { for (const e of plain) L.splice(L.indexOf(e), 1); this.save(); return false; } // 전혀 다른 곳에서 똑같은 것을 봤다면 풍경이 아니라 창이다
+    if (this.plain(p.o)) return false; const L = this.load(), far = (e) => e.m !== p.m || Math.hypot(e.x - p.x, e.z - p.z) > 25, twins = L.filter((e) => e.m && far(e) && like(e.o, p.o, 1, 0).c > PLAIN); if (twins.length) { for (const e of twins) L.splice(L.indexOf(e), 1); this.never(p.o, p.at); return false; } // 전혀 다른 곳에서 똑같은 것을 봤다면 풍경이 아니라 창이다
     const same = L.filter((e) => e.m === p.m && Math.hypot(e.x - p.x, e.z - p.z) < 1.5), twin = same.find((e) => like(e.o, p.o).c > 0.9); if (twin) { twin.at = p.at; this.save(); return false; }
     if (same.length >= 6) L.splice(L.indexOf(same.sort((a, b) => a.at - b.at)[0]), 1); L.push(p); while (L.length > this.max) L.splice(L.indexOf(L.reduce((a, b) => (b.at < a.at ? b : a))), 1); this.save(); return true;
   }
   clear() { this.mem = []; this.save(); }
-  drop(e) { const i = this.load().indexOf(e); if (i >= 0) { this.mem.splice(i, 1); this.save(); } } // 엉뚱한 곳을 가리킨 것은 지운다
-  get size() { return this.load().length; }
+  // 풍경이 아닌 그림(소지품 창 따위). 자리 없이 남겨 두고, 이것과 닮은 화면은 보지 않은 것으로 친다
+  plain(o) { return this.load().some((e) => !e.m && like(e.o, o, 1, 0).c > PLAIN); }
+  never(o, at) { const L = this.load(); L.push({ m: '', o, at }); const N = L.filter((e) => !e.m); if (N.length > NO) L.splice(L.indexOf(N[0]), 1); this.save(); }
+  // 화면 o 를 보고 e 의 자리라고 했는데 틀렸다. 지우고, 둘이 거의 똑같은 그림이었다면 풍경이 아닌 것으로 친다
+  wrong(e, o, at) { const i = this.load().indexOf(e); if (i >= 0) this.mem.splice(i, 1); if (like(e.o, o, 1, 0).c > PLAIN) this.never(o, at); else this.save(); }
+  get size() { return this.load().filter((e) => e.m).length; }
 }
-module.exports = { Views, sketch, like, U, V, B, LOW, NEAR, SURE, GAP };
+module.exports = { Views, sketch, like, U, V, B, LOW, LIST, NEAR, SURE, GAP };
