@@ -118,7 +118,7 @@ async function act(type, d = {}) {
     case 'open': { const p = { shots: S.game.shots, logs: S.game.logs, data: DATA }[d.what]; if (p) shell.openPath(p); return !!p; }
     case 'link': { const u = String(d.url || ''); if (/^https:\/\/(github\.com|tarkov\.dev|reemr\.se|(www\.)?re3mr\.com|escapefromtarkov\.fandom\.com|creativecommons\.org)\//.test(u)) shell.openExternal(u); return true; }
     case 'demo': position({ ...d, src: 'demo' }); return true;
-    case 'info': return { data: DATA, front: front.ready, frontError: front.error || null, runtime: BOOT.runtime || 0, electron: process.versions.electron, gpu: app.getGPUFeatureStatus(), shotDirs: dirs() };
+    case 'info': return { data: DATA, front: front.ready, frontError: front.error || null, runtime: BOOT.runtime || 0, electron: process.versions.electron, gpu: app.getGPUFeatureStatus(), shotDirs: dirs(), usage: app.getAppMetrics().map((m) => `${m.type} ${m.cpu.percentCPUUsage.toFixed(1)}% ${Math.round(m.memory.workingSetSize / 1024)}MB`) };
   } return null;
 }
 

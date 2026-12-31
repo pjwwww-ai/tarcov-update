@@ -6,18 +6,19 @@ const { EventEmitter } = require('events'); const { mapKey } = require('./maps')
 const ALIVE = new Set(['survived', 'run', 'transit']), DEAD = new Set(['dead', 'mia', 'left']);
 
 class RaidTracker extends EventEmitter {
-  constructor() { super(); this.mode = 'regular'; this.cur = null; this.group = 0; }
+  constructor() { super(); this.mode = 'regular'; this.cur = null; this.group = false; }
   // 기록 한 줄에서 나온 사건을 차례대로 넣는다
   feed(e) {
     const c = this.cur;
     switch (e.t) {
       case 'mode': this.mode = e.mode; this.emit('mode', e.mode); break;
-      case 'group': this.group = e.time; break;
+      case 'group': this.group = true; break;
       case 'loading': { const k = mapKey(e.location) || mapKey(e.bundle); if (k) this.emit('hint', k, e.time); break; }
       case 'raid': {
         const map = mapKey(e.location); if (!map) { this.emit('unknown', e.location); break; }
         if (c && !c.done) { if (c.id === e.id && c.map === map) break; this.finish(c, e.time); } // 끝난 기록이 없는 앞 레이드
-        this.cur = { id: e.id || String(e.time), map, mode: this.mode, online: e.online, t: e.time, t0: null, t1: null, side: null, group: e.time - this.group < 15 * 60e3, result: null, by: null, from: this.lastTransit && e.time - this.lastTransit.time < 10 * 60e3 ? this.lastTransit.id : null, state: 'loading' };
+        const from = this.lastTransit && e.time - this.lastTransit.time < 10 * 60e3 ? this.lastTransit : null, group = this.group || !!from?.group; this.group = false;
+        this.cur = { id: e.id || String(e.time), map, mode: this.mode, online: e.online, t: e.time, t0: null, t1: null, side: null, group, result: null, by: null, from: from?.id || null, state: 'loading' };
         this.lastTransit = null; this.emit('raid', this.cur); break;
       }
       case 'starting': if (c && !c.done) { c.starting = e.time; c.state = 'countdown'; this.emit('change', c); } break;
@@ -26,7 +27,7 @@ class RaidTracker extends EventEmitter {
       case 'pos': if (c && !c.done) this.emit('pos', { x: e.x, y: e.y, z: e.z, t: e.time }); break;
       case 'over': if (c && !c.done && (!e.id || e.id === c.id)) this.end(c, e.time); break;
       case 'spectate': if (c && !c.over && c.t0) this.end(c, e.time); if (c && !c.result) this.setResult(c, 'dead', 'log'); break;
-      case 'transitOut': if (c && c.t0 && !c.result) { this.end(c, e.time); this.setResult(c, 'transit', 'log'); this.lastTransit = { id: c.id, time: e.time }; } break;
+      case 'transitOut': if (c && c.t0 && !c.result) { this.end(c, e.time); this.setResult(c, 'transit', 'log'); this.lastTransit = { id: c.id, time: e.time, group: c.group }; } break;
       case 'left': if (c && c.t0 && !c.done) { this.end(c, e.time); c.left = e.time; if (!c.result) this.emit('watch', c, 'left'); } break;
       case 'profile': if (c && c.over && !c.done && !c.result) this.emit('watch', c, 'profile'); break;
       case 'resultClosed': if (c && c.over && !c.done) this.finish(c, e.time); break;
