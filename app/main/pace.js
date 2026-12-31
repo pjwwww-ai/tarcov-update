@@ -21,7 +21,8 @@ class Pace extends EventEmitter {
   guard() { clearTimeout(this.dog); this.dog = setTimeout(() => { this.still = 0; this.set(0); }, 1500); this.dog.unref?.(); }
   // 화면을 한 번 본 결과. r.f: 지금까지 게임이 내보낸 장수, r.at: 그 그림이 나온 때(ms), r.hz: 모니터가 1초에 바꾸는 횟수
   feed(r) {
-    if (!this.live || !(r.f >= 0)) return; this.next ??= r.at + this.first; if (this.mode) this.guard(); const back = this.f != null && r.f < this.f; this.f = r.f; this.hz = r.hz || 0;
+    if (!this.live || !(r.f >= 0)) return; this.next ??= r.at + this.first; if (this.mode) this.guard(); const back = this.f != null && r.f < this.f; this.f = r.f; this.hz = r.hz >= 24 ? r.hz : 0; // 가상 모니터는 1 이라고 답하기도 한다
+   
     // 서서 한곳을 보고 있을 때만 잰다. 움직이면 바로 하던 대로 돌아간다
     if (back || r.lost || !(r.idle || (r.see && r.dir == null)) || Math.abs((r.dyaw || 0) + (r.fix || 0)) > 0.5 + 2 * Math.max(0, r.dt - 0.1)) { this.still = 0; if (this.mode) { this.next = r.at + 2500; this.set(0); } return; }
     this.still += r.dt; if (!this.mode) { if (this.still > 0.7 && r.at > this.next && !this.done) { this.R = []; this.phase(1, r); } return; }
