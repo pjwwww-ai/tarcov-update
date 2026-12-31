@@ -50,7 +50,7 @@ async function look() {
 // 돈 각도와 움직인 쪽을 잰다. 그림이 한동안 그대로였으면(소지품 창) 그동안은 움직이지 않은 것으로 친다
 function see(Y, t) {
   const gap = last == null ? STEP : t - last; last = t; clock += none >= 3 && gap > 200 ? STEP : Math.max(5, gap); none = 0; n++; if (want.watch.film) say({ film: Buffer.from(Y), t: Date.now(), w: W.w, h: ROWS });
-  const r = eye.feed(Y, W.w, clock), T = now(); if (want.watch.first) glimpse(Y, r, T); if (!r) return; delete r.e; delete r.g; if (T - t0 > 10e3) { const c = used(); r.cost = [Math.round((c - cpu) / (T - t0)) / 10, Math.round((n * 1e4) / (T - t0)) / 10]; t0 = T; cpu = c; n = 0; } r.f = dup.frames; r.at = t; r.hz = dup.hz; say({ saw: r }); // cost: CPU 한 개의 몇 %, 1초에 본 장 수
+  const r = eye.feed(Y, W.w, clock), T = now(); if (want.watch.first) glimpse(Y, r, T); if (!r) return; delete r.e; delete r.g; if (T - t0 > 10e3) { const c = used(); r.cost = [Math.round((c - cpu) / (T - t0)) / 10, Math.round((n * 1e4) / (T - t0)) / 10]; t0 = T; cpu = c; n = 0; } r.f = dup.frames; r.at = t; r.hz = dup.rate; say({ saw: r }); // cost: CPU 한 개의 몇 %, 1초에 본 장 수
 }
 // 시작 화면: 판이 막 시작됐을 때만 0.6초에 한 번, 스물여섯 번까지 아주 작은 무늬로 줄여 넘긴다. 화면이 확 바뀐 순간의 장은 건너뛴다
 let first = { n: 0 }; function glimpse(Y, r, T) { const { first: id, fov, mask } = want.watch; if (first.id !== id) first = { id, n: 0, next: 0 }; if (first.n >= 26 || T < first.next || (r ? r.lost : first.n)) return; const o = sketch(Y, W.w, ROWS, fov, [...mask, LOW, LIST]); first.next = T + (o ? 600 : 200); if (o) { first.n++; say({ look: Buffer.from(o.buffer) }); } }
