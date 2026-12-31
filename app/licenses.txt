@@ -18,6 +18,18 @@ Escape from Tarkov is EXPLICITLY DISALLOWED." (tarkov-dev-svg-maps README)
 This program never reads the game's memory. The only other players it can show are friends who chose to share their own position with each other.
 
 ==============================================================================
+퀘스트의 할 일, 받는 것, 순서와 설명 (app/data)
+CC BY-NC-SA
+==============================================================================
+
+Escape from Tarkov Wiki contributors, https://escapefromtarkov.fandom.com/
+Licensed under CC BY-NC-SA, https://www.fandom.com/licensing
+
+Changes: the quest pages were reduced to objectives, rewards, needed items and order, and the guides were summarised in Korean.
+The Korean summaries are shared under the same licence. The original pages and pictures are fetched from the wiki and shown with a link to it.
+Quest places on the maps and Korean objective texts: tarkov.dev, https://tarkov.dev/
+
+==============================================================================
 땅 높이, 출발한 쪽과 탈출구 이름 (SPT database)
 NCSA Open Source License
 ==============================================================================

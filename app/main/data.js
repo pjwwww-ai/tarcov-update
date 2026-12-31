@@ -41,8 +41,9 @@ function normTasks(raw, ids) {
       const at = [];
       for (const z of vals(o.zones)) { const p = pt(z.position), k = mk(z.map); if (p && k) at.push({ map: k, ...p, ring: vals(z.outline).map((q) => [r1(q.x), r1(q.z)]) }); }
       for (const l of vals(o.possibleLocations)) { const k = mk(l.map); for (const q of vals(l.positions)) { const p = pt(q); if (p && k) at.push({ map: k, ...p }); } }
+      const spot = new Set(), one = at.filter((a) => { const k = [a.map, Math.round(a.x), Math.round(a.y / 2), Math.round(a.z)].join(); return !spot.has(k) && spot.add(k); }); // 같은 자리가 두 번 적힌 것이 있다
       const it = o.questItem && (typeof o.questItem === 'string' ? items[o.questItem] : o.questItem);
-      return { id: o.id, type: String(o.type || ''), text: String(o.description || ''), en: o.en, n: o.count > 1 ? o.count : undefined, opt: o.optional || undefined, maps: [...new Set(vals(o.maps).map(mk).filter(Boolean))], item: it?.name || undefined, at };
+      return { id: o.id, type: String(o.type || ''), text: String(o.description || ''), en: o.en, n: o.count > 1 ? o.count : undefined, opt: o.optional || undefined, maps: [...new Set(vals(o.maps).map(mk).filter(Boolean))], item: it?.name || undefined, at: one };
     });
     const maps = [...new Set([mk(t.map), ...obj.flatMap((o) => [...o.maps, ...o.at.map((a) => a.map)])].filter(Boolean))];
     Q.push({ id: t.id, name: String(t.name || ''), trader: String(t.trader?.name || t.trader || ''), lvl: t.minPlayerLevel || 0, kappa: t.kappaRequired || undefined, fac: /bear|usec/i.test(t.factionName || '') ? t.factionName.toLowerCase() : undefined, wiki: t.wikiLink || undefined, page: wikiPage(t.wikiLink) || undefined, en: wikiName(t.wikiLink) || undefined, req: vals(t.taskRequirements).map((r) => r.task?.id || r.task).filter(Boolean), maps, keys: [...new Set(vals(t.neededKeys).flatMap((k) => vals(k.keys).map((x) => x.shortName || x.name || '')).filter(Boolean))], obj });
