@@ -119,10 +119,10 @@ export class MapView {
     const x = m.x0 + m.w / 2, z = m.z0 + m.d / 2, y = m.indoor ? (this.level != null ? this.map.floors.find((f) => f.level === this.level).y : (m.floors[0].y + m.floors.at(-1).y) / 2) : this.gy(x, z);
     this.follow = false; if (this.house) { this.setHouse(null); this.setFloor(null); } this.fly({ x, z, y, dist, tilt, heading: m.up, shift: 0 }, smooth ? 700 : 0);
   }
-  fly(to, ms = 600) {
+  fly(to, ms = 600, lin = false) {
     if (!ms) { Object.assign(this.cam, to); this.anim = null; this.touch(); return; }
     const from = { ...this.cam }; const t = { ...from, ...to }; t.heading = from.heading + angDiff(from.heading, t.heading);
-    this.anim = { from, to: t, t0: performance.now(), ms, jump: Math.hypot(t.x - from.x, t.z - from.z) }; this.touch();
+    this.anim = { from, to: t, t0: performance.now(), ms, lin, jump: lin ? 0 : Math.hypot(t.x - from.x, t.z - from.z) }; this.touch();
   }
   // 좌표를 화면 가운데로
   focus(x, z, dist = 160, level = undefined) {
@@ -147,21 +147,28 @@ export class MapView {
   setNavDist(d) { if (this.house && this.follow) this.houseZoom = clamp((this.houseZoom * this.navDist) / d, 0.5, 6); else this.navDist = clamp(d, 35, 700); if (this.follow) this.fly(this.navCam(), 300); }
 
   // ── 내 위치 ─────────────────────────────
+  // 화면을 보고 짐작한 자리에는 높이가 없다. 땅이나 그 층 바닥에 놓고, 큰 건물 안이면 마지막에 안 높이를 이어 쓴다
+  soft(p) { const x = -p.x, z = p.z; if (this.map.indoor) return { y: this.floorY(x, z, p.level) - this.lift(p.level) + 1.5, level: p.level }; const y = p.y ?? this.gy(x, z) + 1.7; return { y, level: this.levelAt(x, y, z) }; }
+  // p.est 가 있으면 짐작한 자리: 어긋날 수 있는 거리만큼 둥근 테를 두르고, 매끄럽게 이어 움직인다
   setPlayer(p, ms = 900) {
-    if (!p) { this.player = null; this.playerObj.visible = false; this.U.uPlayer.value.w = 0; this.follow = false; this.touch(); return; }
-    const w = { x: -p.x, z: p.z, y: p.y, heading: yawToHeading(p.yaw), t: p.t };
-    const lev = this.levelAt(w.x, w.y, w.z), old = this.player;
+    if (!p) { this.player = null; this.playerObj.visible = false; this.U.uPlayer.value.w = 0; this.follow = false; this.setRing(null); this.touch(); return; }
+    const soft = p.est != null && this.map ? this.soft(p) : null, w = { x: -p.x, z: p.z, y: soft ? soft.y : p.y, heading: yawToHeading(p.yaw), t: p.t, est: p.est ?? null };
+    const lev = soft ? soft.level : this.levelAt(w.x, w.y, w.z), old = this.player;
     w.level = lev; w.in = this.houses.of(w); if (w.in?.off) w.level = w.in.level; if (!w.in?.h) this.plain = false; this.player = w; if (this.follow || !old) { this.setHouse((!this.plain && w.in?.h) || null); if (w.level !== this.level) this.setFloor(w.level); }
-    this.placePlayer(); this.playerObj.visible = true;
-    if (old && Math.hypot(old.x - w.x, old.z - w.z) < 400) this.move = { from: old, t0: performance.now(), ms };
-    if (this.follow) this.fly(this.navCam(), old ? ms : 0);
+    this.placePlayer(); this.playerObj.visible = true; this.setRing(p.est > 4 ? w : null, p.est);
+    if (old && ms && Math.hypot(old.x - w.x, old.z - w.z) < 400) this.move = { from: this.shown && soft ? this.shown : old, t0: performance.now(), ms, lin: !!soft }; else this.move = null;
+    if (this.follow) this.fly(this.navCam(), old ? ms : 0, !!soft);
     this.touch();
+  }
+  setRing(w, r) {
+    if (this.ring) { this.dyn.remove(this.ring); this.ring.geometry.dispose(); this.ring.material.dispose(); this.ring = null; } if (!w || !this.map) return; const L = []; for (let i = 0; i <= 40; i++) { const a = (i / 40) * Math.PI * 2; L.push([w.x + Math.cos(a) * r, w.z + Math.sin(a) * r]); }
+    const up = this.map.indoor || w.level != null, y = (x, z) => (up ? this.floorY(x, z, w.level) + 0.2 : this.gy(x, z)), wd = clamp(this.cam.dist * 0.006, 0.35, 5); const o = new T.Mesh(ribbonGeo([L], wd, y, Math.max(1.5, r / 5), 0.3), ribbonMat(this.U, 'c=vec3(.36,.68,1.); a=.75*(1.-smoothstep(.6,1.,abs(vU.y)/uWd*2.));', { uWd: { value: wd } }, { depthTest: false })); o.renderOrder = 17; o.frustumCulled = false; this.dyn.add(o); this.ring = o;
   }
   placePlayer() {
     const p = this.player; p.gy = p.level != null ? this.floorY(p.x, p.z, p.level) - this.lift(p.level) : Math.max(this.gy(p.x, p.z), p.y - 1.7);
     this.putPlayer(p.x, p.gy + this.lift(p.level), p.z, p.heading);
   }
-  putPlayer(x, y, z, h) { const o = this.playerObj; o.position.set(x, y + 0.35, z); o.rotation.y = -h * DEG; this.U.uPlayer.value.set(x, y, z, 1); }
+  putPlayer(x, y, z, h) { this.shown = { x, y, z, heading: h, gy: y - this.lift(this.player?.level) }; const o = this.playerObj; o.position.set(x, y + 0.35, z); o.rotation.y = -h * DEG; this.U.uPlayer.value.set(x, y, z, 1); }
 
   // ── 경로 ───────────────────────────────
   // src: [{pts:[[x,z,level?]...], kind}] 월드 좌표
@@ -226,12 +233,12 @@ export class MapView {
   render(now = performance.now()) {
     let more = false; this.U.uTime.value = (now / 1000) % 1000;
     if (this.anim) {
-      const A = this.anim, t = clamp((now - A.t0) / A.ms, 0, 1), k = ease(t); for (const q of ['x', 'y', 'z', 'dist', 'tilt', 'heading', 'shift']) this.cam[q] = A.from[q] + (A.to[q] - A.from[q]) * k;
+      const A = this.anim, t = clamp((now - A.t0) / A.ms, 0, 1), k = A.lin ? t : ease(t); for (const q of ['x', 'y', 'z', 'dist', 'tilt', 'heading', 'shift']) this.cam[q] = A.from[q] + (A.to[q] - A.from[q]) * k;
       if (A.jump > this.cam.dist * 1.4) this.cam.dist += Math.sin(Math.PI * k) * A.jump * 0.35; // 멀리 갈 때는 잠깐 높이 뜬다
       if (t >= 1) { this.anim = null; this.cam.heading = ((this.cam.heading % 360) + 360) % 360; } else more = true;
     }
     if (this.move && this.player) {
-      const M = this.move, t = clamp((now - M.t0) / M.ms, 0, 1), k = ease(t), p = this.player, f = M.from, y0 = f.gy ?? p.gy;
+      const M = this.move, t = clamp((now - M.t0) / M.ms, 0, 1), k = M.lin ? t : ease(t), p = this.player, f = M.from, y0 = f.gy ?? p.gy;
       this.putPlayer(f.x + (p.x - f.x) * k, y0 + (p.gy - y0) * k + this.lift(p.level), f.z + (p.z - f.z) * k, f.heading + angDiff(f.heading, p.heading) * k); if (t >= 1) this.move = null; else more = true;
     }
     if (this.playerObj.visible) { const s = clamp(Math.min(this.cam.dist * 0.032, 5 + this.cam.dist * 0.011) * (this.house ? 0.62 : 1), 1.3, 26); this.playerObj.scale.setScalar(s); }

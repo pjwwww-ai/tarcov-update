@@ -38,7 +38,7 @@ function parse(kind, r) {
     if (h.includes('Matching with group id')) return ev('group');
     if (h.includes('Network game matching aborted') || h.includes('Network game matching cancelled')) return ev('cancel');
     if ((m = /Reason:\w+, Position:\((-?[\d.]+), (-?[\d.]+), (-?[\d.]+)\)/.exec(h))) return ev('pos', { x: +m[1], y: +m[2], z: +m[3] });
-    if ((m = /(Graphics|Control) settings:/.exec(h + (b.startsWith('{') ? '' : '')))) { const j = json(b); return j ? ev('settings', { what: m[1].toLowerCase(), data: j }) : null; }
+    if ((m = /(Graphics|Control|Game) settings:/.exec(h))) { const j = json(b); return j ? ev('settings', { what: m[1].toLowerCase(), data: j }) : null; }
     return null;
   }
   if (kind === 'push') {

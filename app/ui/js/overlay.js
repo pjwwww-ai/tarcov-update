@@ -10,6 +10,7 @@ import { strip, short } from './inside.js';
 import { h, fill, ic, dist, clock, ago, $ } from './util.js';
 import { readImage } from './ocr.js';
 import { look } from './look.js';
+import { watch } from './watch.js';
 
 let view, guide, loaded = null, shown = false, raf = 0, prev = 0, anim = 0, planT, noteT; const box = $('#box'); const G = {};
 window.app = { ready: false, S, get g() { return guide; }, get view() { return view; } };
@@ -49,6 +50,6 @@ function make() {
   addEventListener('resize', size); size(); let beat = 0; setInterval(() => { if (!shown && !G.test) return; foot(); if (S.raid?.t0 && ++beat % 30 === 0) replan(); }, 1000); const k = want(); if (k) open(k); else app.ready = true;
 }
 (async () => {
-  await start(); on(patch); window.navi.onOcr?.(readImage); window.navi.onLook?.((o) => look(o, () => S.game?.front !== false, window.navi.seen)); if (need()) make(); else app.ready = true; $('#done').onclick = () => act('overlay', { cmd: 'done' }); const g = $('#grip'); let s = null; g.onpointerdown = (e) => { g.setPointerCapture(e.pointerId); s = [e.screenX, e.screenY]; act('overlay', { cmd: 'size', start: true }); }; g.onpointermove = (e) => { if (s) act('overlay', { cmd: 'size', dx: e.screenX - s[0], dy: e.screenY - s[1] }); }; g.onpointerup = () => (s = null);
+  await start(); on(patch); window.navi.onOcr?.(readImage); window.navi.onLook?.((o) => look(o, () => S.game?.front !== false, window.navi.seen)); window.navi.onWatch?.((o) => watch(o, window.navi.saw)); if (need()) make(); else app.ready = true; $('#done').onclick = () => act('overlay', { cmd: 'done' }); const g = $('#grip'); let s = null; g.onpointerdown = (e) => { g.setPointerCapture(e.pointerId); s = [e.screenX, e.screenY]; act('overlay', { cmd: 'size', start: true }); }; g.onpointermove = (e) => { if (s) act('overlay', { cmd: 'size', dx: e.screenX - s[0], dy: e.screenY - s[1] }); }; g.onpointerup = () => (s = null);
   addEventListener('keydown', (e) => { if (e.key === 'Escape') act('overlay', { cmd: 'done' }); });
 })();

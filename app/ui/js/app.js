@@ -2,7 +2,7 @@
 import { MapView } from './view.js';
 import { baseLabels } from './labels.js';
 import { MAPS, mapName, FLAT } from './ko.js';
-import { S, D, QUEST, on, act, start, phone, now, duration } from './store.js';
+import { S, D, QUEST, on, act, start, phone, now, duration, here } from './store.js';
 import { Guide, pins, say, steps, talk, shotKey } from './guide.js';
 import { short, layered } from './inside.js';
 import { h, fill, icon, ic, dist, clock, ago, josa, $ } from './util.js';
@@ -65,7 +65,7 @@ function listText() {
   if (o) return [h('b', {}, `게임 목록에서 이번 판 탈출구 ${exitNames(S, D, r.map).length}곳을 읽었습니다${o.sure ? '' : ' (덜 읽었을 수 있음)'}. `), again('다시 읽기')]; if (S.peek?.on) return h('b', {}, '게임에서 O 키를 두 번 누르세요. 이번 판 탈출구를 읽습니다.'); return ['게임에서 O 키를 두 번 누르면 이번 판에 열리는 탈출구가 나옵니다. ', again('지금 읽기')];
 }
 function mapTab() {
-  const M = D.maps[ui.map], end = S.plan?.end, me = S.pos?.map === ui.map ? S.pos : null, gap = (e) => (me ? Math.hypot(e.x - me.x, e.z - me.z) : null); const scav = isScav(S); const all = M ? M.ex : [], ex = all.filter((e) => e.f === 'shared' || e.f === (scav ? 'scav' : 'pmc')).map((e) => ({ e, w: gate(S, e) })).sort((a, b) => (a.w.t > 2) - (b.w.t > 2) || (me ? gap(a.e) - gap(b.e) : Math.min(a.w.t, 2) - Math.min(b.w.t, 2)));
+  const M = D.maps[ui.map], end = S.plan?.end, me = here(ui.map), gap = (e) => (me ? Math.hypot(e.x - me.x, e.z - me.z) : null); const scav = isScav(S); const all = M ? M.ex : [], ex = all.filter((e) => e.f === 'shared' || e.f === (scav ? 'scav' : 'pmc')).map((e) => ({ e, w: gate(S, e) })).sort((a, b) => (a.w.t > 2) - (b.w.t > 2) || (me ? gap(a.e) - gap(b.e) : Math.min(a.w.t, 2) - Math.min(b.w.t, 2)));
   const row = (id, name, sub, cls, i, v, e, off, seen) => h(`button.li${end === id ? '.on' : ''}${off ? '.no' : ''}${e ? '.ext' : ''}`, { onclick: () => { act('end', { id }); if (e) fly(e); } }, h(`span.dot.${cls}`, { html: ic(i, 13, 2.4) }), h('span.t', {}, h('b', {}, name), seen ? h('small.ex', {}, '이번 판 목록에 있음') : null, sub ? h('small', {}, sub) : null), v != null || e ? h('span.v', {}, [e && lvl(e) != null ? short(view.map, lvl(e)) : null, v != null ? dist(v) : null].filter(Boolean).join(' · ')) : null);
   const auto = guide?.end && end === 'auto' ? guide.end.name : null, L = S.settings.layers, lay = [['extract', '탈출구', 'exit'], ['transit', '맵 이동', 'swap'], ['quest', '퀘스트', 'target'], ['boss', '보스', 'skull'], ['lock', '잠긴 문', 'lock'], ['switch', '스위치', 'bolt'], ['hazard', '위험 지역', 'warn'], ['btr', 'BTR 정류장', 'bus'], ['gun', '거치 총', 'gun']].filter((l) => QUEST || l[0] !== 'quest');
   const extra = (S.plan?.extra || []).filter((x) => x.map === ui.map), big = loaded && loaded === ui.map ? view.houses.list.filter((q) => q.names.length) : []; const set = (p) => act('settings', p), needs = scav ? [] : Object.keys(NEED).filter((n) => ex.some(({ e }) => e.need?.includes(n)));
@@ -83,10 +83,15 @@ function mapTab() {
 // ── 지도 ───────────────────────────────────────────
 async function openMap(k) {
   if (!k || k === loaded) return; if (FLAT.has(k)) { if (S.raid) toast(`${josa(mapName(k), '은', '는')} 아직 3D 지도가 없습니다. 레이드 기록만 남깁니다.`, '', 9000); return; } const n = ++loading; ui.map = mem.map = k; save(); bar(); $('.load')?.remove(); const ld = h('div.load', {}, `${mapName(k)} 여는 중`); $('#stage').append(ld);
-  try { const m = await view.load(`/maps/${k}.tnm`); if (n !== loading) return; loaded = k; guide.open(m, k); view.labels.set(baseLabels(m)); await view.built.ready; if (S.pos?.map === k) { view.setPlayer(S.pos, 0); view.setFollow(true, 0); } trail(); floors(); replan(); tab(); hud(); dirty(); } catch (e) { ld.textContent = '맵을 열지 못했습니다.'; console.error(e); return; } finally { if (n === loading) ld.isConnected && ld.textContent !== '맵을 열지 못했습니다.' && ld.remove(); }
+  try { const m = await view.load(`/maps/${k}.tnm`); if (n !== loading) return; loaded = k; guide.open(m, k); view.labels.set(baseLabels(m)); await view.built.ready; const p = here(k); if (p) { view.setPlayer(p, 0); view.setFollow(true, 0); } trail(); floors(); replan(); tab(); hud(); dirty(); } catch (e) { ld.textContent = '맵을 열지 못했습니다.'; console.error(e); return; } finally { if (n === loading) ld.isConnected && ld.textContent !== '맵을 열지 못했습니다.' && ld.remove(); }
 }
-let planT; function replan(ms = 0) { clearTimeout(planT); planT = setTimeout(async () => { if (!loaded) return; await guide.plan(S, D); marks(); if (ui.tab === 'map') tab(true); }, ms); }
+let planT, planAt = 0, planD = 0; function replan(ms = 0) { clearTimeout(planT); planT = setTimeout(async () => { if (!loaded) return; planAt = performance.now(); planD = S.est?.d ?? 0; await guide.plan(S, D); marks(); if (ui.tab === 'map') tab(true); }, ms); }
 function marks() { if (loaded) view.labels.set(pins(S, D, loaded, guide, { onPick: showPop }), 'pins'); }
+// 화면을 보고 따라온 자리로 옮긴다. 길은 이미 찾아 둔 것 위에서 이어 가고, 벗어나거나 꽤 걸었을 때만 다시 찾는다
+let trailAt = 0; function walk() {
+  const p = loaded && here(loaded); if (!p || p.est == null) { if (loaded && view.ring) { view.setPlayer(p, 0); last(); } return; } const first = !view.player; view.setPlayer(p, first ? 0 : 240); if (first) view.setFollow(true); const t = performance.now(); if (t - trailAt > 2000) { trailAt = t; trail(); }
+  if ((!guide.move(p) && t - planAt > 2500) || (Math.abs((S.est.d ?? 0) - planD) > 25 && t - planAt > 6000)) replan(); last(); dirty();
+}
 const trail = () => { if (loaded && S.pos?.map === loaded && S.trail?.length > 1) view.setTrail(S.trail.map((p) => [-p[0], p[1]])); };
 export function fly(p, d = 170) { const w = guide.spot(p), l = w.level; view.focus(w.x, w.z, view.map.indoor ? 60 : d, view.map.indoor || l != null ? l : undefined); }
 function floors() {
@@ -95,6 +100,7 @@ function floors() {
 function floorTo(lv) { view.setFloor(lv); if (view.map.indoor && !view.follow) view.fit(); else if (view.house && !view.follow) view.fly({ y: view.houses.y(view.house, lv) }, 300); if (ui.tab === 'map' && layered(view.map)) tab(true); }
 const where = () => { const p = view.player, q = p?.in; return !q ? null : q.h ? `${view.houses.name(q.h, p)} ${short(view.map, q.level)}` : `건물 안${q.name ? ` · ${q.name}` : ''}`; };
 
+let said = ''; const sign = (i) => (i ? [say(i), i.name, dist(i.len), Math.round((i.rel ?? 0) / 12), i.floor, i.left, i.live].join('|') : ''); // 따라가는 동안에는 말이 바뀔 때만 다시 그린다
 function hud() {
   const H = $('#hud'), i = guide.info, q = (c) => $(c, H); q('.guide')?.remove(); q('.tip')?.remove();
   if (i && loaded) {
@@ -104,7 +110,7 @@ function hud() {
   last();
   if (!q('.ctl')) H.append(h('div.card.ctl', {}, h('button.cmp', { title: '북쪽을 위로', onclick: () => { if (view.follow) { view.northUp = !view.northUp; view.setFollow(true); } else view.fly({ heading: view.map.up }); } }, h('span#nd', { html: '<svg viewBox="0 0 24 24" width="24" height="24"><path d="M12 2.500 16 12H8Z" fill="#ff6257"/><path d="M12 21.500 8 12h8Z" fill="#8c9aa4"/></svg>' })), h('div.two', {}, h('button', { title: '가까이', onclick: () => zoom(0.7) }, icon('plus', 20, 2.2)), h('button', { title: '멀리', onclick: () => zoom(1.43) }, icon('minus', 20, 2.2))), h('button', { title: '맵 전체 보기', onclick: () => { if (view.map.indoor) view.setFloor(null); view.fit(); floors(); } }, icon('layers', 20)), h('button#me', { title: '내 위치 따라가기', onclick: () => { view.plain = false; if (view.player) view.setFollow(!view.follow); else toast('아직 내 위치를 모릅니다. 레이드 안에서 스크린샷 키를 누르면 찍힙니다.'); } }, icon('arrow', 20)))); $('#me').classList.toggle('on', view.follow);
 }
-function last() { const e = $('.last'); const p = S.pos; if (!p || p.map !== loaded) return e?.remove(); const a = now() - p.t, el = e || h('div.card.last'); el.classList.toggle('old', a > 9e4); const w = where(); fill(el, icon(w ? 'house' : 'pin', 15, 2), `내 위치 ${ago(p.t, now())}${w ? ` · ${w}` : ''}`); if (!e) $('#hud').append(el); }
+function last() { const e = $('.last'); const p = loaded && here(loaded); if (!p) return e?.remove(); const a = now() - p.t, lost = S.raid?.t0 && S.est && !S.est.good && S.est.map === loaded && S.est.from, el = e || h('div.card.last'); el.classList.toggle('old', a > 9e4 || !!lost); const w = where(); fill(el, icon(w ? 'house' : 'pin', 15, 2), p.est != null ? `따라가는 중 · ${p.est < 5 ? '거의 정확' : `±${p.est} m`}${w ? ` · ${w}` : ''}` : lost ? `위치를 놓쳤습니다. 스크린샷 키(${shotKey(S)})를 한 번 눌러 주세요` : `내 위치 ${ago(p.t, now())}${w ? ` · ${w}` : ''}`); if (!e) $('#hud').append(el); }
 const zoom = (f) => { if (view.follow) view.setNavDist(view.navDist * f); else view.fly({ dist: Math.max(30, Math.min(3200, view.cam.dist * f)) }, 220); };
 function skip() { const i = guide.info; if (i) act(i.exit ? 'shut' : 'visit', { id: i.id }); }
 
@@ -124,21 +130,25 @@ function tap(px, py) {
 }
 
 // ── 그리기 ─────────────────────────────────────────
-let raf = 0, anim = 0; const dirty = () => { if (!raf) raf = requestAnimationFrame(draw); };
-function draw(t) { raf = 0; if (!view.map || document.hidden) return; const more = view.render(t); const n = $('#nd'); if (n) n.style.transform = `rotate(${view.map.up - view.cam.heading}deg)`; movePop(); if (more || t < anim) dirty(); }
+// 게임을 하는 동안에는 1초에 열두 번까지만 그린다(지도를 직접 만질 때만 빼고). 게임의 프레임을 아끼려고
+let raf = 0, anim = 0, wait = 0, drawn = 0, busy = 0; const dirty = () => { if (!raf && !wait) raf = requestAnimationFrame(draw); };
+function draw(t) {
+  raf = 0; if (!view.map || document.hidden) return; const gap = S.game?.front && t > busy ? 80 - (t - drawn) : 0; if (gap > 4) { wait = setTimeout(() => { wait = 0; dirty(); }, gap - 3); return; } drawn = t; const more = view.render(t); const n = $('#nd'); if (n) n.style.transform = `rotate(${view.map.up - view.cam.heading}deg)`; movePop(); if (more || t < anim) dirty();
+}
+for (const e of ['pointerdown', 'pointermove', 'wheel']) $('#stage').addEventListener(e, () => { busy = performance.now() + 1500; if (wait) { clearTimeout(wait); wait = 0; dirty(); } }, { passive: true, capture: true });
 const size = () => { view.resize($('#stage').clientWidth, $('#stage').clientHeight); dirty(); };
 
 function patch(p) {
   if (p.quest || p.plan || p.settings || p.D || p.raid !== undefined || p.pos !== undefined) replan(p.pos ? 0 : 30);
   if (p.map && (S.raid || !loaded)) openMap(p.map); if ('pos' in p) { if (p.pos && p.pos.map !== loaded) openMap(p.pos.map); else if (p.pos) { const first = !view.player; view.setPlayer(p.pos, first ? 0 : 900); trail(); if (first || view.follow) view.setFollow(true); anim = performance.now() + 4000; hud(); if (!phone && !S.settings.overlay.on) setTimeout(() => talk(S, guide.info), 500); } else { view.setPlayer(null); view.setTrail(null); hud(); } }
-  if ('raid' in p || p.game || p.update || p.link !== undefined || p.D) bar(); if (p.peek || ('raid' in p && !p.pos)) hud(); if (p.skip) skip(); if (p.key === 'zoom') { view.cycle(); mem.nav = view.navDist; save(); } if (p.key === 'all') view.follow ? view.fit() : view.setFollow(true); if (p.settings) quality();
+  if ('est' in p) walk(); if ('raid' in p || p.game || p.update || p.link !== undefined || p.D) bar(); if (p.peek || ('raid' in p && !p.pos)) hud(); if (p.skip) skip(); if (p.key === 'zoom') { view.cycle(); mem.nav = view.navDist; save(); } if (p.key === 'all') view.follow ? view.fit() : view.setFollow(true); if (p.settings) quality();
   if (p.toast) { const r = (S.raids || []).find((x) => x.id === p.toast.raid); toast(p.toast.text, p.toast.kind, p.toast.ms, p.toast.kind === 'ask' && r && !phone ? [['살았음', () => act('raid', { id: r.id, result: 'survived' })], ['죽었음', () => act('raid', { id: r.id, result: 'dead' })]] : []); }
   if (WATCH[ui.tab].some((k) => k in p) && !(ui.tab === 'setup' && ui.busy)) tab(true);
 }
 let qual; function quality() { const q = S.settings.quality; if (q === qual) return; qual = q; view.opt.dpr = { low: 1, mid: Math.min(1.5, devicePixelRatio), high: Math.min(2, devicePixelRatio) }[q] || 1; size(); }
 
 (async () => {
-  await start(); view = ui.view = new MapView($('#c'), { labels: $('#l'), fog: [2.2, 5], power: 'default' }); guide = ui.guide = new Guide(view, act); guide.onInfo = () => { hud(); dirty(); };
+  await start(); view = ui.view = new MapView($('#c'), { labels: $('#l'), fog: [2.2, 5], power: 'default' }); guide = ui.guide = new Guide(view, act); guide.here = here; guide.onInfo = (i) => { const s = S.est?.good ? sign(i) : ''; if (s && s === said) return; said = s; hud(); dirty(); };
   view.navDist = mem.nav || view.navDist; view.onDirty = dirty; view.onTap = tap; view.onFollow = () => $('#me')?.classList.toggle('on', view.follow); view.onFloor = () => { floors(); last(); }; view.onHouse = () => { floors(); last(); if (ui.tab === 'map') tab(true); }; view.controls(); new ResizeObserver(size).observe($('#stage'));
   ui.tab = TABS.some((t) => t[0] === mem.tab) ? mem.tab : 'map'; quality(); on(patch); bar(); tabs(); tab(); if (phone) $('#side').classList.add('shut'); await openMap(S.raid?.map || S.pos?.map || S.map || mem.map || (S.raids || []).at(-1)?.map || 'customs'); let beat = 0; setInterval(() => { if (document.hidden) return; bar(); last(); if (S.raid?.t0 && ++beat % 30 === 0) replan(); }, 1000); // 시간이 지나 열리고 닫히는 탈출구가 있다
   addEventListener('keydown', (e) => { if (e.key === 'Escape') closePop(); if (/INPUT/.test(e.target.tagName)) return; if (e.key === '+' || e.key === '=') zoom(0.8); if (e.key === '-') zoom(1.25); }); document.addEventListener('visibilitychange', dirty); act('ready'); window.app = { ui, S, view, guide };

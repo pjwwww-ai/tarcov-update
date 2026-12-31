@@ -26,4 +26,5 @@ export function gate(S, e) {
 export const listed = (r, e) => (!r?.open ? 0 : r.open.ids.includes(e.id) ? 1 : /secret/i.test(e.k || '') ? 0 : -1);
 export const exitNames = (S, D, map) => [...new Set((D.maps[map]?.ex || []).filter((e) => S.raid?.open?.ids.includes(e.id)).map((e) => e.name.replace(/\s*\(.*?\)/, '')))];
 const COST = [0, 220, 2500, 1e5, 1e7], PACE = 3.9; // 덜 확실한 곳과 아직 안 열린 곳은 그만큼 먼 곳으로 친다
-export const pickExit = (S, L, far) => L.reduce((a, e) => { const g = gate(S, e), d = far(e), c = d + COST[g.t] + Math.max(0, (g.wait || 0) * PACE - d); return !a || c < a[0] ? [c, e] : a; }, null)?.[1] || null;
+// keep: 지금 안내하던 곳. 비슷하게 가까우면 바꾸지 않는다
+export const pickExit = (S, L, far, keep) => L.reduce((a, e) => { const g = gate(S, e), d = far(e) * (e.id === keep ? 0.85 : 1), c = d + COST[g.t] + Math.max(0, (g.wait || 0) * PACE - d); return !a || c < a[0] ? [c, e] : a; }, null)?.[1] || null;

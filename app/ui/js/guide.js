@@ -10,7 +10,7 @@ const SPEED = 3.9; // 걷고 뛰는 평균 빠르기(m/s)
 export class Guide {
   constructor(view, act) { this.v = view; this.act = act; this.info = null; this.from = null; this.n = 0; this.list = []; }
   open(m, key) { this.nav = new Nav(m); this.key = key; this.from = null; this.info = null; this.list = []; this.end = null; }
-  spot(p) { const w = toWorld(p), v = this.v; w.level = p.hi != null ? v.levelIn(w.x, w.z, p.lo, p.hi) : v.levelAt(w.x, w.y ?? 0, w.z); return w; }
+  spot(p) { const w = toWorld(p), v = this.v; if (p.est != null) { const q = v.soft(p); w.y = q.y; w.level = q.level; return w; } w.level = p.hi != null ? v.levelIn(w.x, w.z, p.lo, p.hi) : v.levelAt(w.x, w.y ?? 0, w.z); return w; }
   // 이 맵에서 들를 곳
   targets(S, D) {
     const out = [], q = S.quest || { picks: [], objs: {} }, skip = new Set(S.plan?.visited || []);
@@ -26,19 +26,24 @@ export class Guide {
     const A = H.down(a, b, mode), B = H.down(b, a, mode); if (!A && !B) return this.nav.find(a, b, mode);
     const m = this.nav.find(A ? A.end : a, B ? B.end : b, mode); if (!m) return null; const pts = [...(A ? A.pts : []), ...m.pts, ...(B ? B.pts.slice().reverse() : [])]; return { pts, len: length(pts) };
   }
+  // 걸어가는 동안: 찾아 둔 길 위를 따라가며 남은 거리와 돌 곳만 새로 말한다. 길에서 벗어났으면 false
+  move(p) {
+    const L = this.segs; if (!L?.[0]?.pts || !this.nav) return false; const me = this.spot(p), P = L[0].pts; let best = 1e9, at = 0, q = null; for (let i = 0; i + 1 < P.length; i++) { const [ax, az] = P[i], [bx, bz] = P[i + 1], dx = bx - ax, dz = bz - az, l = dx * dx + dz * dz || 1e-9, t = Math.max(0, Math.min(1, ((me.x - ax) * dx + (me.z - az) * dz) / l)), d = Math.hypot(ax + dx * t - me.x, az + dz * t - me.z); if (d < best - 0.01) { best = d; at = i; q = [ax + dx * t, az + dz * t, P[i][2]]; } }
+    if (best > 14) return false; const pts = [q, ...P.slice(at + 1)]; if (pts.length < 2) return false; const len = length(pts); if (len < 9) return false; this.tell([{ ...L[0], pts, len }, ...L.slice(1)], me, me, yawToHeading(p.yaw), this.chain); return true;
+  }
   async plan(S, D) {
-    const run = ++this.n, v = this.v; if (!this.nav) return; const pos = S.pos && S.pos.map === this.key ? this.spot(S.pos) : null, me = pos || this.from, heading = pos ? yawToHeading(S.pos.yaw) : null;
+    const run = ++this.n, v = this.v; if (!this.nav) return; const P = this.here ? this.here(this.key) : S.pos?.map === this.key ? S.pos : null, pos = P ? this.spot(P) : null, me = pos || this.from, heading = pos ? yawToHeading(P.yaw) : null;
     this.list = this.targets(S, D); const todo = this.list.filter((t) => !t.done && !t.seen), near = (t, p) => t.spots.reduce((a, b) => (gap(p, b) < gap(p, a) ? b : a));
-    if (pos && S.raid !== undefined) for (const t of todo) { const p = near(t, pos); if (gap(pos, p) < 9 && Math.abs((p.y ?? pos.y) - pos.y) < 4) this.act('visit', { id: t.id }); }
+    if (pos && S.raid !== undefined && !(P.est > 12)) for (const t of todo) { const p = near(t, pos); if (gap(pos, p) < 9 && Math.abs((p.y ?? pos.y) - pos.y) < 4) this.act('visit', { id: t.id }); }
     const EX = this.exits(S, D); let end = null; const want = S.plan?.end; const base = me || (todo[0] && todo[0].spots[0]);
     let stops = todo.map((t) => ({ t, ...(base ? near(t, base) : t.spots[0]) }));
     if (want && want !== 'auto') { const all = [...(D.maps[this.key]?.ex || []), ...(D.maps[this.key]?.tr || [])]; const e = all.find((x) => x.id === want); end = e ? { ...e, w: this.spot(e) } : null; }
     if (stops.length > 1) stops = this.nav.tour(me, stops, end?.w, S.settings.route.mode); let p = me; for (const s of stops) { if (s.t.spots.length > 1 && p) Object.assign(s, near(s.t, p)); p = s; }
-    if (want === 'auto' && (stops.length || me)) { const p0 = stops.at(-1) || me; end = pickExit(S, EX, (e) => gap(p0, e.w)); } if (end) end.gate = gate(S, end);
+    if (want === 'auto' && (stops.length || me)) { const p0 = stops.at(-1) || me; end = pickExit(S, EX, (e) => gap(p0, e.w), P?.est != null ? this.end?.id : null); } if (end) end.gate = gate(S, end);
     const chain = [...stops]; if (end && (stops.length || me)) chain.push({ ...end.w, exit: end }); if (S.settings.route.end === false && stops.length) chain.pop();
     this.end = end; this.order = stops.map((s) => s.t.id); const segs = []; let a = me; if (!a) a = chain.shift(); this.chain = chain;
     const show = () => { v.setRoute(segs.filter((s) => s.pts).map((s, i) => ({ pts: s.pts, kind: i ? 'later' : 'next' }))); v.setBeacon(chain[0] || null, chain[0]?.exit ? '#35c26b' : '#ffc531'); };
-    for (let i = 0; i < chain.length; i++) { const b = chain[i], r = this.way(a, b, S.settings.route.mode); segs.push({ to: b, pts: r?.pts, len: r?.len ?? gap(a, b) }); a = b; if (i === 0) { this.tell(segs, me, pos, heading, chain); show(); } if (i < chain.length - 1) { await new Promise((ok) => setTimeout(ok, 0)); if (run !== this.n) return; } }
+    for (let i = 0; i < chain.length; i++) { const b = chain[i], r = this.way(a, b, S.settings.route.mode); segs.push({ to: b, pts: r?.pts, len: r?.len ?? gap(a, b) }); a = b; this.segs = segs; if (i === 0) { this.tell(segs, me, pos, heading, chain); show(); } if (i < chain.length - 1) { await new Promise((ok) => setTimeout(ok, 0)); if (run !== this.n) return; } }
     this.tell(segs, me, pos, heading, chain); show(); if (!chain.length) { v.setRoute(null); v.setBeacon(null); }
   }
   tell(segs, me, pos, heading, chain) {
