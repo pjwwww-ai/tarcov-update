@@ -7,9 +7,9 @@ function find(map, e) {
   const strict = (c) => c.sort((a, b) => b.t - a.t)[0]; // 이름이 같은 것이 둘이면 까다로운 쪽으로 본다
   return strict(L.filter((x) => x.n.some((a) => n.includes(a)))) || strict(L.filter((x) => x.n.some((a) => a.length > 6 && n.some((b) => b.length > 6 && (a.includes(b) || b.includes(a)))))) || null;
 }
-// t: 0 열림, 1 닫힌 판이 있음(모르는 곳도), 2 준비물이나 할 일, 3 특별한 물건 / from: 이쪽에서 출발했을 때만 열림
+// t: 0 열림, 1 닫힌 판이 있음, 2 준비물이나 할 일(표에 없는 곳도 저절로 고르지 않게 여기), 3 특별한 물건 / from: 이쪽에서 출발했을 때만 열림
 function tag(map, e) {
-  const r = find(map, e), S = T[map]?.sides, coop = /협동|co-?op/i.test(`${e.k} ${e.name}`) || /함께 나가야/.test(r?.how || ''); Object.assign(e, { t: r ? r.t : e.f === 'scav' ? 0 : coop ? 2 : 1, how: r?.how || (coop && e.f !== 'scav' ? '스캐브와 함께 나가야 함' : undefined), coop: coop || undefined, from: r?.from, side: undefined });
+  const r = find(map, e), S = T[map]?.sides, coop = /협동|co-?op/i.test(`${e.k} ${e.name}`) || /함께 나가야/.test(r?.how || ''); Object.assign(e, { t: r ? r.t : e.f === 'scav' ? 0 : coop || T[map] ? 2 : 1, how: r?.how || (r || e.f === 'scav' ? undefined : coop ? '스캐브와 함께 나가야 함' : T[map] ? '열리는지 확인하지 못한 곳' : undefined), coop: coop || undefined, from: r?.from, side: undefined });
   if (r?.from && S) e.side = r.from.map((s) => S[s].ko).filter(Boolean).join('·') || undefined; return e;
 }
 const dress = (j) => { for (const k in j.maps) for (const e of j.maps[k].ex) tag(k, e); return j; };
