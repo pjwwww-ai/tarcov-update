@@ -1,8 +1,8 @@
 import fs from 'node:fs'; import zlib from 'node:zlib'; import { createRequire } from 'node:module';
-const require = createRequire(import.meta.url), R = '/home/user/tarcov-update/app/'; const { Tracker, Grid, wrap, BASE, YAW } = require(R + 'main/track.js'); const { Nav } = await import(R + 'ui/js/nav.js'); const { parseMap } = await import(R + 'ui/js/tnm.js');
+const require = createRequire(import.meta.url), R = new URL('../../app/', import.meta.url).pathname; const { Tracker, Grid, wrap, BASE, YAW } = require(R + 'main/track.js'); const { Nav } = await import('../../app/ui/js/nav.js'); const { parseMap } = await import(R + 'ui/js/tnm.js');
 export const load = (k) => { const b = zlib.gunzipSync(fs.readFileSync(`${R}maps/${k}.tnm`)); return parseMap(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); };
 const F = { customs: 'bigmap', interchange: 'interchange', woods: 'woods', shoreline: 'shoreline', reserve: 'rezervbase', lighthouse: 'lighthouse', 'streets-of-tarkov': 'tarkovstreets', 'ground-zero': 'sandbox', factory: 'factory4_day' };
-export const spawns = (k) => { const b = JSON.parse(fs.readFileSync(`/home/user/paulov-t/paulov.tarkov.db/database/locations/${F[k]}/base.json`, 'utf8')); return b.SpawnPointParams.filter((s) => s.Categories.includes('Player') && !(s.Sides.length === 1 && s.Sides[0] === 'Savage')).map((s) => ({ x: s.Position.x, y: s.Position.y, z: s.Position.z, yaw: s.Rotation, side: s.Infiltration })); };
+export const spawns = (k) => { const b = JSON.parse(fs.readFileSync(`${process.env.SPT || '/home/user/paulov-t/paulov.tarkov.db'}/database/locations/${F[k]}/base.json`, 'utf8')); return b.SpawnPointParams.filter((s) => s.Categories.includes('Player') && !(s.Sides.length === 1 && s.Sides[0] === 'Savage')).map((s) => ({ x: s.Position.x, y: s.Position.y, z: s.Position.z, yaw: s.Rotation, side: s.Infiltration })); };
 let sd = 1; const rnd = () => ((sd = (sd * 48271) % 2147483647) / 2147483647), g = () => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(6.283185 * rnd());
 export const seed = (n) => (sd = (n * 7919 + 13) % 2147483647);
 const D = Math.PI / 180;
