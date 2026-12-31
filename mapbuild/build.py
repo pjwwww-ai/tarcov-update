@@ -259,6 +259,13 @@ def build(key, svgdir, mapsjson, outdir):
             shell_src.append(f["rooms"].buffer(0.35, join_style="mitre"))
     footprint = polygons(unary_union(shell_src).buffer(0.25, join_style="mitre").buffer(-0.25, join_style="mitre")) if shell_src else MultiPolygon()
     ground_all = unary_union(list(mats.values())) if mats else MultiPolygon()
+    # 원본 그림에서 도로와 옆 땅 사이에 남은 실틈을 메운다. 그대로 두면 길가에 검은 줄이 보인다
+    closed = polygons(shapely.make_valid(ground_all.buffer(.4, join_style="mitre").buffer(-.4, join_style="mitre")))
+    slit = polygons(closed.difference(ground_all.buffer(.01)))
+    if not slit.is_empty:
+        fill = "land" if "land" in mats else max(mats, key=lambda q: mats[q].area)
+        mats[fill] = polygons(unary_union([mats[fill], closed.difference(ground_all)]))
+        ground_all = unary_union([ground_all, closed])
 
     x0, z0, x1, z1 = unary_union([ground_all, footprint]).bounds
     pad = cfg.get("pad", 6)
