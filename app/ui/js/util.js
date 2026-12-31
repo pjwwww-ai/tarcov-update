@@ -11,6 +11,7 @@ export const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 const P = {
   map: '<path d="M9 4 3 6.5v13L9 17l6 3 6-2.5v-13L15 7 9 4Z"/><path d="M9 4v13M15 7v13"/>', quest: '<path d="M7 3h10a2 2 0 0 1 2 2v16l-7-4-7 4V5a2 2 0 0 1 2-2Z"/>', chart: '<path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/>',
+  users: '<circle cx="9" cy="8.500" r="3"/><path d="M3.500 19c.6-3.200 2.700-5 5.500-5s4.900 1.800 5.500 5"/><path d="M15.500 5.800a3 3 0 0 1 0 5.500M17 14.300c2 .6 3.200 2.200 3.600 4.700"/>', copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/>',
   gear: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>', exit: '<path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/>', lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
   skull: '<path d="M12 3a8 8 0 0 0-5 14v3h10v-3a8 8 0 0 0-5-14Z"/><circle cx="9" cy="11" r="1.4" fill="currentColor"/><circle cx="15" cy="11" r="1.4" fill="currentColor"/>', bolt: '<path d="M13 3 5 14h6l-1 7 8-11h-6l1-7Z"/>', warn: '<path d="M12 4 2.8 20h18.4L12 4Z"/><path d="M12 10v4.5M12 17.4v.1"/>',
   bus: '<rect x="4" y="5" width="16" height="12" rx="2"/><path d="M4 11h16M7.5 20v-3M16.5 20v-3"/>', gun: '<path d="M3 9h16l2 2v2h-8l-1 4H8l1-4H3V9Z"/>', arrow: '<path d="M12 3 5 20l7-4 7 4L12 3Z" fill="currentColor" stroke-linejoin="round"/>', target: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.6" fill="currentColor"/>',

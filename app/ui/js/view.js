@@ -40,7 +40,7 @@ export class MapView {
     if (this.built) { this.scene.remove(this.built.root); this.built.dispose(); }
     m.up = UP[m.rot] ?? 0;
     this.map = m; this.level = null; this.anim = null; this.house = null; this.U.uAxis.value.z = 0; this.houses = new Houses(m);
-    this.setRoute(null); this.setTrail(null); this.setPlayer(null);
+    this.setRoute(null); this.setTrail(null); this.setPlayer(null); if (this.mates) this.setMates([]);
     this.built = buildScene(m, this.U, this.opt);
     this.scene.add(this.built.root);
     this.follow = false; this.setFloor(null); this.fit(false);
@@ -160,6 +160,21 @@ export class MapView {
     if (this.follow) this.fly(this.navCam(), old ? ms : 0, !!soft);
     this.touch();
   }
+  // ── 친구들 ─────────────────────────────
+  // L: [{ id, name, color, p 자리, over 먼저 끝남, note 이름 옆 작은 글 }]. 1초에 한 번쯤 오므로 그 사이는 고르게 이어 움직인다
+  setMates(L, onPick) {
+    const M = this.mates || (this.mates = new Map()), keep = new Set(L.map((f) => f.id)), at = performance.now(); for (const [id, m] of M) if (!keep.has(id)) { this.dropMate(m); M.delete(id); }
+    for (const f of L) {
+      const s = f.p.y == null || this.map.indoor ? this.soft(f.p) : { y: f.p.y, level: this.levelAt(-f.p.x, f.p.y, f.p.z) }, x = -f.p.x, z = f.p.z, level = s.level, y = (level != null ? this.floorY(x, z, level) - this.lift(level) : Math.max(this.gy(x, z), s.y - 1.7)), look = [f.color, !!f.over, f.p.yaw != null].join(); let m = M.get(f.id); if (m && m.look !== look) { this.dropMate(m); m = null; }
+      if (!m) { m = { look, obj: makeMate(f.color, f.over, f.p.yaw != null), label: { cls: `mate${f.over ? ' over' : ''}`, html: '<i></i><span></span>', pr: 40, force: true, anyLevel: true, up: 0 } }; this.dyn.add(m.obj); M.set(f.id, m); } const h = yawToHeading(f.p.yaw ?? 0), to = { x, y, z, h }; m.from = m.now && Math.hypot(m.now.x - x, m.now.z - z) < 60 ? { ...m.now } : to; m.to = to; m.t0 = at; m.level = level; m.r = f.p.est ? f.p.r : 0; m.f = f;
+    }
+    const sig = L.map((f) => [f.id, f.name, f.color, f.note, !!f.over].join()).join('|'); if (sig !== this.mateSig) { this.mateSig = sig; this.labels?.set(L.map((f) => { const m = M.get(f.id), l = m.label; l.label = f.note ? `${f.name} · ${f.note}` : f.name; l.html = `<i style="background:${f.color}"></i><span></span>`; l.click = onPick && ((e) => { e.stopPropagation(); onPick(f); }); return l; }), 'mates'); } this.placeMates(at); this.touch();
+  }
+  dropMate(m) { this.dyn.remove(m.obj); m.obj.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); }
+  placeMates(t) {
+    let more = false; for (const m of this.mates?.values() || []) { const k = clamp((t - m.t0) / 1000, 0, 1), a = m.from, b = m.to, o = m.obj, s = clamp(Math.min(this.cam.dist * 0.028, 4.4 + this.cam.dist * 0.0098) * (this.house ? 0.62 : 1), 1.2, 23), off = this.map.indoor && !this.exploded && this.level != null && m.level !== this.level; if (k < 1 && (a.x !== b.x || a.z !== b.z || a.h !== b.h)) more = true; const n = (m.now = { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k, h: a.h + angDiff(a.h, b.h) * k });
+      o.position.set(n.x, n.y + this.lift(m.level) + 0.3, n.z); o.rotation.y = -n.h * DEG; o.scale.setScalar(s); if (m.off !== off) { m.off = off; o.children.forEach((c) => { c.userData.a ??= c.material.opacity; c.material.opacity = c.userData.a * (off ? 0.35 : 1); }); } Object.assign(m.label, { x: n.x, y: n.y + s * 1.1 + (this.map.indoor ? 0.4 : 1.2), z: n.z, level: m.level }); } return more;
+  }
   setRing(w, r) {
     if (this.ring) { this.dyn.remove(this.ring); this.ring.geometry.dispose(); this.ring.material.dispose(); this.ring = null; } if (!w || !this.map) return; const L = []; for (let i = 0; i <= 40; i++) { const a = (i / 40) * Math.PI * 2; L.push([w.x + Math.cos(a) * r, w.z + Math.sin(a) * r]); }
     const up = this.map.indoor || w.level != null, y = (x, z) => (up ? this.floorY(x, z, w.level) + 0.2 : this.gy(x, z)), wd = clamp(this.cam.dist * 0.006, 0.35, 5); const o = new T.Mesh(ribbonGeo([L], wd, y, Math.max(1.5, r / 5), 0.3), ribbonMat(this.U, 'c=vec3(.36,.68,1.); a=.75*(1.-smoothstep(.6,1.,abs(vU.y)/uWd*2.));', { uWd: { value: wd } }, { depthTest: false })); o.renderOrder = 17; o.frustumCulled = false; this.dyn.add(o); this.ring = o;
@@ -242,7 +257,7 @@ export class MapView {
       this.putPlayer(f.x + (p.x - f.x) * k, y0 + (p.gy - y0) * k + this.lift(p.level), f.z + (p.z - f.z) * k, f.heading + angDiff(f.heading, p.heading) * k); if (t >= 1) this.move = null; else more = true;
     }
     if (this.playerObj.visible) { const s = clamp(Math.min(this.cam.dist * 0.032, 5 + this.cam.dist * 0.011) * (this.house ? 0.62 : 1), 1.3, 26); this.playerObj.scale.setScalar(s); }
-    if (this.route) this.buildRoute();
+    if (this.mates?.size && this.placeMates(now)) more = true; if (this.route) this.buildRoute();
     if (this.beacon) { const s = clamp(this.cam.dist * 0.008, 0.7, 6); this.beacon.scale.set(s, clamp(this.cam.dist / 160, 0.7, 4), s); }
     this.placeCamera(); this.renderer.render(this.scene, this.camera); if (this.labels) this.labels.update();
     this.dirty = false; this.lastRender = now; return more;
@@ -284,10 +299,15 @@ export function inRing(r, x, z) { let c = false; const X = x * 10, Z = z * 10; f
 export const inPoly = (rs, x, z) => inRing(rs[0], x, z) && !rs.slice(1).some((h) => inRing(h, x, z));
 export function roomAt(f, x, z) { return f.rooms.find((r) => inPoly(r.r, x, z)) || f.stairs.find((r) => inPoly(r.r, x, z)) || null; }
 
+const flat = (pts, y, color, a = 1, order = 32) => { const s = new T.Shape(pts.map(([x, z]) => new T.Vector2(x, -z))); const q = new T.ShapeGeometry(s); q.rotateX(-Math.PI / 2); q.translate(0, y, 0); const m = new T.Mesh(q, new T.MeshBasicMaterial({ color: hex(color), transparent: true, opacity: a, depthTest: false, depthWrite: false, side: T.DoubleSide })); m.renderOrder = order; m.frustumCulled = false; return m; };
+const arrow = (k) => [[0, -1.25 * k], [0.86 * k, 0.95 * k], [0, 0.48 * k], [-0.86 * k, 0.95 * k]];
+// 친구: 저마다의 색으로 칠한 화살표. 먼저 끝난 친구는 마지막 자리에 옅은 점으로 남는다
+function makeMate(color, over, turned) {
+  const g = new T.Group(), dot = (r, y, c, a, o) => { const m = new T.Mesh(new T.CircleGeometry(r, 28).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: hex(c), transparent: true, opacity: a, depthTest: false, depthWrite: false, side: T.DoubleSide })); m.position.y = y; m.renderOrder = o; m.frustumCulled = false; return m; };
+  if (over || !turned) g.add(dot(0.95, 0, '#ffffff', over ? 0.4 : 1, 28), dot(0.7, 0.02, over ? '#7b8891' : color, over ? 0.8 : 1, 29)); else g.add(flat(arrow(1.22), 0, '#ffffff', 1, 28), flat(arrow(0.92), 0.02, color, 1, 29)); return g;
+}
 function makePlayer(U) {
   const g = new T.Group();
-  const flat = (pts, y, color, a = 1, order = 32) => { const s = new T.Shape(pts.map(([x, z]) => new T.Vector2(x, -z))); const q = new T.ShapeGeometry(s); q.rotateX(-Math.PI / 2); q.translate(0, y, 0); const m = new T.Mesh(q, new T.MeshBasicMaterial({ color: hex(color), transparent: true, opacity: a, depthTest: false, depthWrite: false, side: T.DoubleSide })); m.renderOrder = order; m.frustumCulled = false; return m; };
-  const arrow = (k) => [[0, -1.25 * k], [0.86 * k, 0.95 * k], [0, 0.48 * k], [-0.86 * k, 0.95 * k]];
   const cone = new T.Mesh(new T.CircleGeometry(4.6, 24, Math.PI / 2 - 0.62, 1.24).rotateX(-Math.PI / 2), new T.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, side: T.DoubleSide, vertexShader: 'varying vec2 vP; void main(){ vP=position.xz; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: 'precision highp float; varying vec2 vP; void main(){ float d=length(vP)/4.6; gl_FragColor=vec4(.35,.72,1.,.42*(1.-d)*(1.-d*.4)); }' }));
   cone.renderOrder = 30; cone.frustumCulled = false; g.add(cone);
   const ring = new T.Mesh(new T.RingGeometry(1.5, 1.66, 40).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: hex('#ffffff'), transparent: true, opacity: 0.55, depthTest: false, side: T.DoubleSide })); ring.renderOrder = 31; ring.frustumCulled = false; g.add(ring);

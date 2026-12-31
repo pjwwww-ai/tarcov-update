@@ -41,7 +41,7 @@ jobs:
   windows:
     needs: build
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -49,6 +49,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: setup, path: setup }
       - name: 가짜 타르코프와 함께 실행
+        env: { ONLY: "${{ contains(github.event.head_commit.message, '[따라가기만]') && 'follow' || '' }}" } # 고치는 동안에는 그 부분만 본다
         run: node tests/win/run.mjs setup/tarkov-navi-setup.exe win-out
       - uses: actions/upload-artifact@v4
         if: always()

@@ -1,6 +1,6 @@
 'use strict';
 // 프로그램의 중심. 게임 기록과 스크린샷 이름을 읽어 상태를 만들고, 큰 창·게임 위 작은 창·휴대폰 화면에 나눠 준다.
-const { app, BrowserWindow, ipcMain, protocol, screen, globalShortcut, Tray, Menu, nativeImage, shell, dialog, desktopCapturer, net, powerMonitor, session } = require('electron');
+const { app, BrowserWindow, ipcMain, protocol, screen, globalShortcut, Tray, Menu, nativeImage, shell, dialog, clipboard, desktopCapturer, net, powerMonitor, session } = require('electron');
 const path = require('path'); const fs = require('fs'); const os = require('os');
 const ROOT = path.join(__dirname, '..'), BOOT = global.naviBoot || {}, ENV = process.env, VERSION = require('../package.json').version;
 const HOME = ENV.NAVI_HOME || path.join(ENV.LOCALAPPDATA || app.getPath('appData'), 'TarkovNavi'), DATA = path.join(HOME, 'data');
@@ -10,15 +10,15 @@ process.on('uncaughtException', (e) => note('오류', e)); process.on('unhandled
 if (!app.requestSingleInstanceLock()) { app.exit(0); return; }
 
 const { settingsFile, merge, JsonFile } = require('./settings'); const { findLogs, shotDirs } = require('./paths'); const { LogWatcher, history, sessions } = require('./logwatch'); const { RaidTracker, record, readResult, stats } = require('./raids');
-const { ShotWatcher } = require('./shots'); const { Updater } = require('./updater'); const { Data } = require('./data'); const { startSide, sideName } = require('./exits'); const { ListReader } = require('./exitlist'); const { Follow } = require('./follow'); const SPAWN = require('./spawns.json'); const { Lan } = require('./lan'); const front = require('./front'); const { mapName, mapKey } = require('./maps'); const { makeWindows } = require('./windows');
+const { ShotWatcher } = require('./shots'); const { Updater } = require('./updater'); const { Data } = require('./data'); const { startSide, sideName } = require('./exits'); const { ListReader } = require('./exitlist'); const { Follow } = require('./follow'); const { Friends, COLORS, newCode, okCode } = require('./friends'); const SPAWN = require('./spawns.json'); const { Lan } = require('./lan'); const front = require('./front'); const { mapName, mapKey } = require('./maps'); const { makeWindows } = require('./windows');
 
 const cfg = settingsFile(DATA), quests = new JsonFile(path.join(DATA, 'quests.json'), { modes: {}, scanned: 0 }), book = new JsonFile(path.join(DATA, 'raids.json'), { list: [], scanned: 0 });
 const qs = (m = S.mode) => (quests.data.modes[m] ||= { status: {}, objs: {}, picks: [] });
 
-const S = { ver: VERSION, now: Date.now(), settings: cfg.data, mode: 'regular', game: { logs: null, shots: null, session: null, live: false, fs: null, shotKey: null }, map: null, pos: null, est: null, trail: [], raid: null, plan: { visited: [], shut: [], extra: [], end: 'auto' }, quest: null, raids: null, update: { step: 'idle' }, keys: {}, lan: { on: false, clients: 0 }, overlay: { big: false, edit: false }, peek: { on: false }, screens: { n: 1, apart: false }, toast: null, data: { at: 0, busy: false }, scan: null };
+const S = { ver: VERSION, now: Date.now(), settings: cfg.data, mode: 'regular', game: { logs: null, shots: null, session: null, live: false, fs: null, shotKey: null }, map: null, pos: null, est: null, trail: [], raid: null, plan: { visited: [], shut: [], extra: [], end: 'auto' }, quest: null, raids: null, update: { step: 'idle' }, keys: {}, lan: { on: false, clients: 0 }, overlay: { big: false, edit: false }, peek: { on: false }, friends: { step: 'none', list: [], colors: COLORS }, screens: { n: 1, apart: false }, toast: null, data: { at: 0, busy: false }, scan: null };
 S.quest = qs(); S.raids = book.data.list;
 let win = null; const lan = new Lan({ serve, state: () => pub(S), act: (t, d) => (['map', 'pick', 'visit', 'end', 'shut', 'obj', 'target', 'skip'].includes(t) ? act(t, d) : null) });
-const pub = (s) => { const o = { ...s }; if (o.settings) o.settings = { ...o.settings, lan: { ...o.settings.lan, key: undefined } }; return o; };
+const pub = (s) => { const o = { ...s }; if (o.settings) o.settings = { ...o.settings, lan: { ...o.settings.lan, key: undefined }, friend: undefined }; return o; }; // 휴대폰에는 열쇠와 친구 코드를 보내지 않는다
 function set(p) { Object.assign(S, p); win?.send('patch', { ...p, now: Date.now() }); lan.send({ ...pub(p), now: Date.now() }); }
 const toast = (text, kind = 'info', ms = 6000, more) => set({ toast: { text, kind, id: Date.now(), ms, ...more } });
 const saveCfg = (p) => { cfg.data = merge(cfg.data, p); cfg.save(); set({ settings: cfg.data }); };
@@ -45,27 +45,36 @@ let from = null; // 출발한 쪽. 쪽마다 열리는 탈출구가 다르다
 const raidView = (c) => (c && !c.done ? { from, fromKo: sideName(c.map, from), id: c.id, map: c.map, loc: c.loc, side: c.side, t: c.t, t0: c.t0, state: c.state, group: c.group, online: c.online, open: c.open } : null);
 tracker.on('mode', (m) => setMode(m)); tracker.on('hint', (k) => { if (!quiet) goMap(k); });
 let last = null; // 마지막으로 찍은 위치. 게임 기록보다 사진이 먼저 보일 때가 있어, 방금 찍은 것이면 새 판의 위치로 쓴다
-tracker.on('raid', (c) => { list.stop(); chase.stop(); from = null; goMap(c.map); set({ raid: raidView(c), pos: null, est: null, trail: [], plan: { ...S.plan, visited: [], shut: [] } }); if (last && Date.now() - last.t < 1e4) position(last); });
+tracker.on('raid', (c) => { list.stop(); chase.stop(); team(); from = null; goMap(c.map); set({ raid: raidView(c), pos: null, est: null, trail: [], plan: { ...S.plan, visited: [], shut: [] } }); if (last && Date.now() - last.t < 1e4) position(last); });
 tracker.on('change', (c) => { set({ raid: raidView(c) }); if (!quiet && c.state === 'countdown') sendLook(true); });
 tracker.on('start', (c) => { set({ raid: raidView(c) }); if (!quiet) { keep(c); peek(180e3); chaseOn(c, true); } });
 tracker.on('pos', (p) => position({ ...p, yaw: null, src: 'log' }));
-tracker.on('end', (c) => { list.stop(); chase.stop(); set({ raid: raidView(c) }); keep(c); }); tracker.on('result', (c) => { keep(c); if (!quiet) toast(`${mapName(c.map)} · ${RES[c.result]}${c.by === 'ocr' ? ' (화면 글자로 확인)' : ''}`, ['survived', 'transit', 'run'].includes(c.result) ? 'good' : 'bad', 9000, { raid: c.id }); stopEyes(); });
-tracker.on('done', (c) => { keep(c); stopEyes(); chase.stop(); set({ raid: null }); if (!quiet && !c.result && c.t0) toast(`${mapName(c.map)} · 살았는지 확인하지 못했습니다. 프로그램에서 눌러 주세요.`, 'ask', 15000, { raid: c.id }); });
-tracker.on('drop', () => { list.stop(); chase.stop(); set({ raid: null }); }); tracker.on('watch', (c, why) => { if (!quiet) eyes(c, why); });
+tracker.on('end', (c) => { list.stop(); chase.stop(); team(); set({ raid: raidView(c) }); keep(c); }); tracker.on('result', (c) => { keep(c); if (!quiet) toast(`${mapName(c.map)} · ${RES[c.result]}${c.by === 'ocr' ? ' (화면 글자로 확인)' : ''}`, ['survived', 'transit', 'run'].includes(c.result) ? 'good' : 'bad', 9000, { raid: c.id }); stopEyes(); });
+tracker.on('done', (c) => { keep(c); stopEyes(); chase.stop(); team(); set({ raid: null }); if (!quiet && !c.result && c.t0) toast(`${mapName(c.map)} · 살았는지 확인하지 못했습니다. 프로그램에서 눌러 주세요.`, 'ask', 15000, { raid: c.id }); });
+tracker.on('drop', () => { list.stop(); chase.stop(); team(); set({ raid: null }); }); tracker.on('watch', (c, why) => { if (!quiet) eyes(c, why); });
 tracker.on('unknown', (id) => note('모르는 맵', id));
 const RES = { survived: '생존', dead: '사망', mia: '실종', left: '이탈', run: '도주', transit: '다른 맵으로 이동' };
 function goMap(k) { if (k && S.map !== k) set({ map: k, pos: null, est: null, trail: [] }); }
 function position(p) {
   const map = S.raid?.map || S.map; if (!map) return; if (S.raid && !from && p.src !== 'demo' && S.raid.side !== 'scav') { from = startSide(map, p, S.raid.t0 ? ((p.t || Date.now()) - S.raid.t0) / 1000 : 0); if (from) set({ raid: { ...S.raid, from, fromKo: sideName(map, from) } }); } const pos = { x: p.x, y: p.y, z: p.z, yaw: p.yaw ?? S.pos?.yaw ?? 0, t: p.t || Date.now(), map, src: p.src || 'shot' };
   const T = S.trail, k = T.length - seg; if (seg) { const e = T.at(-1), dx = pos.x - e[0], dz = pos.z - e[1]; for (let i = 0; i < seg; i++) { const q = T[k + i], a = (i + 1) / seg; q[0] += dx * a; q[1] += dz * a; } } seg = 0; // 짐작하며 온 길을 정확한 자리에 맞춰 편다
-  const l = T.at(-1); if (!l || Math.hypot(l[0] - pos.x, l[1] - pos.z) > 2) T.push([pos.x, pos.z, pos.y]); while (T.length > 600) T.shift(); set({ pos, trail: T }); if (p.src !== 'demo') chase.fix({ ...pos, yaw: p.yaw ?? null }); if (pos.src === 'shot' && !cfg.data.told.pos) saveCfg({ told: { pos: true } });
+  const l = T.at(-1); if (!l || Math.hypot(l[0] - pos.x, l[1] - pos.z) > 2) T.push([pos.x, pos.z, pos.y]); while (T.length > 600) T.shift(); set({ pos, trail: T }); if (p.src !== 'demo') { chase.fix({ ...pos, yaw: p.yaw ?? null }); friends.here({ x: pos.x, z: pos.z, y: pos.y, yaw: p.yaw ?? null, r: 2, level: null, t: pos.t, est: false }); } if (pos.src === 'shot' && !cfg.data.told.pos) saveCfg({ told: { pos: true } });
 }
 
+// 친구와 위치 나누기: 같은 코드를 넣은 사람끼리, 같은 판(게임 기록의 판 번호가 같을 때)에서만
+let gameAt = 0; const friends = new Friends(ENV.NAVI_RELAY ? { servers: ENV.NAVI_RELAY.split(',') } : {}); friends.on('change', (v) => set({ friends: { ...v, colors: COLORS } }));
+function team() { const c = tracker.cur; if (quiet) return; friends.play(c && !c.done && !c.over && /^\w{4,10}$/.test(c.id) ? { id: c.id, map: c.map } : null); }
+function friendAct(d) {
+  const f = cfg.data.friend, clean = (s) => String(s ?? '').trim().slice(0, 12), id = f.id || require('crypto').randomBytes(8).toString('hex'), color = f.color || COLORS[Math.floor(Math.random() * COLORS.length)], nm = d.name != null && clean(d.name) ? { name: clean(d.name) } : {};
+  if (d.cmd === 'copy') { clipboard.writeText(f.code); return true; } if (d.cmd === 'join') { const code = okCode(d.code); if (!code) return { error: '코드가 맞지 않습니다. 열두 글자를 다시 확인해 주세요.' }; saveCfg({ friend: { on: true, code, id, color, ...nm } }); }
+  else if (d.cmd === 'new') saveCfg({ friend: { on: true, code: newCode(), id, color, ...nm } }); else if (d.cmd === 'leave') saveCfg({ friend: { on: false, code: '' } }); else if (d.cmd === 'set') saveCfg({ friend: { ...('name' in d ? { name: clean(d.name) } : {}), ...(COLORS.includes(d.color) ? { color: d.color } : {}), ...('show' in d ? { show: !!d.show } : {}) } });
+  friends.set(cfg.data.friend); return true;
+}
 // 위치 따라가기: 보이지 않는 창이 게임 화면을 작게 1초에 20번 보고 숫자만 보내온다. 그것으로 스크린샷 사이의 자리를 짐작한다.
 let seg = 0; const chase = new Follow({ file: (k) => path.join(ROOT, 'maps', `${k}.tnm`), dir: path.join(DATA, 'follow'), know: cfg.data.follow.know });
 function chaseOn(c, fresh) { if (!cfg.data.follow.on || !c || c.done || c.over || !c.t0) return; const L = fresh ? SPAWN[c.map]?.[c.side === 'scav' ? 'scav' : 'pmc'] || [] : []; seg = 0; chase.begin(c.id, c.map, L.map(([x, , z, yaw, level]) => ({ x, z, yaw, level }))).then(() => { const p = S.pos; if (p && p.src !== 'demo' && Date.now() - p.t < 3e4) chase.fix(p); }); }
 chase.on('know', (k) => saveCfg({ follow: { know: k } })); chase.on('anchor', () => win.overlay.webContents.send('watch', { anchor: true })); chase.on('fixed', (r) => { if (r.off != null) note('따라가기', `${Math.round(r.far)} m 를 가는 동안 ${Math.round(r.off)} m 어긋남`); });
-chase.on('est', (e) => { if (!e) { seg = 0; if (S.est) set({ est: null }); return; } const p = { est: e }; if (e.good && e.d > 3) { const T = S.trail, l = T.at(-1); if (!l || Math.hypot(l[0] - e.x, l[1] - e.z) > 5) { T.push([e.x, e.z, 0]); seg++; while (T.length > 600) T.shift(); seg = Math.min(seg, T.length); p.trail = T; } } set(p); });
+chase.on('est', (e) => { if (!e) { seg = 0; if (S.est) set({ est: null }); return; } const p = { est: e }; if (e.good && e.d > 1.5) friends.here({ x: e.x, z: e.z, y: e.d < 25 ? e.y : null, yaw: e.yaw, r: e.r, level: e.level, t: e.t, est: true }); if (e.good && e.d > 3) { const T = S.trail, l = T.at(-1); if (!l || Math.hypot(l[0] - e.x, l[1] - e.z) > 5) { T.push([e.x, e.z, 0]); seg++; while (T.length > 600) T.shift(); seg = Math.min(seg, T.length); p.trail = T; } } set(p); });
 chase.on('watch', () => { eyeFails = 0; sendWatch(); }); let watchN = 0, watching = null, eyeFails = 0;
 chase.on('filmed', () => { saveCfg({ follow: { film: false } }); note('시험 영상을 남김'); });
 ipcMain.on('saw', (_, r) => { if (r?.film) { if (!chase.film(r)) win.overlay.webContents.send('watch', { film: false }); return; } if (r?.error || r?.end) { note('따라가기', r.error || '화면 받기가 끊김'); watching = null; if (chase.cur && ++eyeFails < 6) setTimeout(sendWatch, 3000 * eyeFails); return; } if (r?.cost) { S.cost = r.cost; if (ENV.NAVI_DEBUG) note('따라가기에 쓴 CPU', r.cost.join('% · 1초에 '), '장'); } if (watching) watching.at = Date.now(); chase.see(r); });
@@ -123,6 +132,7 @@ const gameDisplay = () => { try { if (lastGame?.rect) { const p = screen.screenT
 function tick() {
   const o = cfg.data.overlay, f = front.ready ? front.current() : null; if (isGame(f)) lastGame = f; const g = f ? isGame(f) : null;
   const raid = S.raid && ['loading', 'countdown', 'in'].includes(S.raid.state); let show = S.overlay.edit || S.overlay.big || (o.on && (o.when === 'always' || o.when === 'game' || raid)); if (show && g === false && !S.overlay.edit && o.when !== 'always') show = false; if (S.overlay.test > Date.now()) show = true;
+  if (g) gameAt = Date.now(); friends.wake(!!S.raid || Date.now() - gameAt < 6e5 || (win.main.isVisible() && !win.main.isMinimized())); // 게임을 하거나 이 창을 보고 있을 때만 이어 둔다
   holdKeys(!front.ready || !!g || !!BrowserWindow.getFocusedWindow());
   win.showOverlay(show, gameDisplay()); const n = screen.getAllDisplays().length, apart = n > 1 && win.main.isVisible() && screen.getDisplayMatching(win.main.getBounds()).id !== gameDisplay().id; if (n !== S.screens.n || apart !== S.screens.apart) set({ screens: { n, apart } }); if (S.game.front !== g) set({ game: { ...S.game, front: g } });
   if (watching) { const on = g !== false; if (gameDisplay().id !== watching.id || (on && watching.on && Date.now() - watching.at > 15e3)) sendWatch(); else if (on !== watching.on) { watching.on = on; watching.at = Date.now(); win.overlay.webContents.send('watch', { on }); } }
@@ -145,6 +155,7 @@ async function act(type, d = {}) {
   switch (type) {
     case 'ready': BOOT.confirm?.(); return true;
     case 'settings': { const k = d.keys; saveCfg(d); if (k) bindKeys(); if (d.overlay) { win.layout(gameDisplay()); tick(); } if (d.exits === false) list.stop(); if (d.follow && 'on' in d.follow) d.follow.on ? chaseOn(tracker.cur, false) : chase.stop(); if (d.follow && 'film' in d.follow) win.overlay.webContents.send('watch', { film: !!d.follow.film }); if ('logs' in d || 'shots' in d) await locate(); if ('autostart' in d) autostart(); return cfg.data; }
+    case 'friend': return friendAct(d);
     case 'map': goMap(d.key); if (d.key) set({ map: d.key }); return true;
     case 'pick': { const q = qs(), i = q.picks.indexOf(d.quest); if (d.only) q.picks = [d.quest]; else if (d.on === false || (d.on == null && i >= 0)) q.picks = q.picks.filter((x) => x !== d.quest); else if (i < 0) q.picks.push(d.quest); if (d.clear) q.picks = []; quests.save(); set({ quest: q, plan: { ...S.plan, visited: S.raid ? S.plan.visited : [] } }); return true; }
     case 'status': { const q = qs(); if (d.status) q.status[d.quest] = { s: d.status, t: Date.now() }; else delete q.status[d.quest]; if (d.status !== 'active') q.picks = q.picks.filter((x) => x !== d.quest); quests.save(); set({ quest: q }); return true; }
@@ -179,7 +190,7 @@ watcher.on('event', (e, old) => {
   if (e.t === 'quest') return questEvent(tracker.mode, e); if (e.t === 'settings') return gameSettings(e);
   tracker.feed(e); if (e.t === 'menu' && !old) goMenu();
 });
-watcher.on('caught', () => { quiet = Date.now() - (watcher.last || 0) > 6e5; const c = tracker.cur; if (c && !c.done && Date.now() - c.t > 4 * 36e5) tracker.drop(c); quiet = false; peek(60e3); chaseOn(tracker.cur, false); if (book.data.scanned < 1) scan(false); else catchUp(); });
+watcher.on('caught', () => { quiet = Date.now() - (watcher.last || 0) > 6e5; const c = tracker.cur; if (c && !c.done && Date.now() - c.t > 4 * 36e5) tracker.drop(c); quiet = false; peek(60e3); chaseOn(tracker.cur, false); team(); if (book.data.scanned < 1) scan(false); else catchUp(); });
 watcher.on('fail', (e) => note('기록 읽기', e)); const goMenu = () => {};
 shots.on('dir', (d) => set({ game: { ...S.game, shots: d } })); shots.on('plain', () => toast('이 스크린샷에는 위치가 없습니다. 레이드 안에서 찍어야 합니다.', 'info', 4000));
 shots.on('shot', (p) => { last = p; position(p); if (!tracker.cur?.open?.sure) peek(20e3); set({ game: { ...S.game, shotAt: Date.now() } }); if (cfg.data.cleanShots) setTimeout(() => shell.trashItem(p.file).catch((e) => note('정리', e)), 4000); });
@@ -206,7 +217,7 @@ updater.on('state', (s) => { const { feed, ...x } = s; set({ update: x }); if (s
 async function phone(on) { if (on) { try { const r = await lan.start(cfg.data.lan.port, cfg.data.lan.key); set({ lan: { on: true, urls: r.urls, clients: 0 } }); } catch (e) { set({ lan: { on: false, error: String(e.message || e) } }); } } else { await lan.stop(); set({ lan: { on: false } }); } saveCfg({ lan: { on: !!on } }); }
 lan.on('clients', (n) => set({ lan: { ...S.lan, clients: n } }));
 const autostart = () => { if (process.platform === 'win32' && app.isPackaged) app.setLoginItemSettings({ openAtLogin: cfg.data.autostart, args: ['--hidden'] }); };
-let quitting = false; function quit(again) { quitting = true; chase.stop(); cfg.flush(); quests.flush(); book.flush(); if (again) app.relaunch({ args: process.argv.slice(1).filter((a) => a !== '--hidden') }); app.exit(0); }
+let quitting = false; function quit(again) { quitting = true; chase.stop(); friends.stop(); cfg.flush(); quests.flush(); book.flush(); if (again) app.relaunch({ args: process.argv.slice(1).filter((a) => a !== '--hidden') }); app.exit(0); }
 const calm = () => { try { for (const m of app.getAppMetrics()) os.setPriority(m.pid, os.constants.priority.PRIORITY_BELOW_NORMAL); } catch {} }; // 게임에 양보한다
 
 app.on('second-instance', () => win?.open()); app.on('window-all-closed', () => {}); app.on('before-quit', () => { if (!quitting) quit(); });
@@ -216,7 +227,7 @@ app.whenReady().then(async () => {
   front.load([path.join(process.resourcesPath || '', 'native'), ENV.NAVI_NATIVE || ''].filter(Boolean));
   ipcMain.handle('get', () => S); ipcMain.handle('act', (_, t, d) => act(t, d));
   win = makeWindows({ ROOT, cfg, S, saveCfg, note, onClose: () => { if (!cfg.data.tray) quit(); else if (!cfg.data.trayTold) { saveCfg({ trayTold: true }); win.tray?.displayBalloon?.({ title: '타르코프 내비', content: '창을 닫아도 계속 켜져 있습니다. 끄려면 오른쪽 아래 아이콘을 눌러 주세요.' }); } }, quit: () => quit(), toggle: () => DO.overlay(), hidden: process.argv.includes('--hidden') });
-  S.data = { at: data.load(S.mode).at, mode: S.mode, busy: false, v: 1 }; bindKeys(); let metT; screen.on('display-metrics-changed', () => { win.layout(gameDisplay()); clearTimeout(metT); metT = setTimeout(() => watching && sendWatch(), 1500); });
+  S.data = { at: data.load(S.mode).at, mode: S.mode, busy: false, v: 1 }; bindKeys(); friends.set(cfg.data.friend); let metT; screen.on('display-metrics-changed', () => { win.layout(gameDisplay()); clearTimeout(metT); metT = setTimeout(() => watching && sendWatch(), 1500); });
   await locate(); shots.start(); watcher.start(); setInterval(tick, 400); setInterval(calm, 30e3); setTimeout(calm, 4000);
   setTimeout(() => { refresh(); updater.check(true); }, ENV.NAVI_FEED ? 1500 : 6000); setInterval(() => { updater.check(true); refresh(); }, 3 * 36e5); if (cfg.data.lan.on) phone(true); autostart();
   note('시작', VERSION, `런타임 ${BOOT.runtime || '-'}`, `앞창 확인 ${front.ready}`, `기록 ${logs}`);

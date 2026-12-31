@@ -9,10 +9,11 @@ import { h, fill, icon, ic, dist, clock, ago, josa, $ } from './util.js';
 import { questTab } from './quests.js';
 import { recordTab } from './record.js';
 import { setupTab } from './setup.js';
+import { friendTab, matesOn, mateCard } from './friends.js';
 import { gate, isScav, NEED, has, listed, exitNames } from './exits.js';
 
 const mem = JSON.parse(localStorage.ui || '{}'); const save = () => (localStorage.ui = JSON.stringify(mem));
-export const ui = { tab: 'map', map: null, el: $('#panel'), again: () => tab(true), view: null, guide: null, openMap, fly, toast, menu, pop: null };
+export const ui = { go: (k) => go(k), tab: 'map', map: null, el: $('#panel'), again: () => tab(true), view: null, guide: null, openMap, fly, toast, menu, pop: null };
 let view, guide, loading = 0, loaded = null;
 
 // ── 위쪽 막대 ───────────────────────────────────────
@@ -32,11 +33,11 @@ function menu(at, items) { const r = at.getBoundingClientRect(), m = h('div.card
 function toast(t, kind = '', ms = 5000, btns = []) { $('.toast')?.remove(); const e = h(`div.toast.${kind || 'x'}`, { role: 'status' }, t, btns.map(([n, f]) => h('button.btn.sm', { onclick: () => { e.remove(); f(); } }, n))); $('#over').append(e); setTimeout(() => e.remove(), ms); }
 
 // ── 탭 ─────────────────────────────────────────────
-const TABS = [['map', '지도', 'map'], ['quest', '퀘스트', 'quest'], ['record', '생존 기록', 'chart'], ['setup', '설정', 'gear']].filter((t) => (!phone || ['map', 'quest'].includes(t[0])) && (QUEST || t[0] !== 'quest'));
-const WATCH = { map: ['raid', 'plan', 'settings', 'pos', 'quest', 'D', 'game', 'peek', 'screens'], quest: ['quest', 'D', 'mode', 'data'], record: ['raids', 'scan', 'mode'], setup: ['settings', 'game', 'keys', 'lan', 'update', 'data', 'scan'] };
+const TABS = [['map', '지도', 'map'], ['quest', '퀘스트', 'quest'], ['friend', '친구', 'users'], ['record', '생존 기록', 'chart'], ['setup', '설정', 'gear']].filter((t) => (!phone || ['map', 'quest'].includes(t[0])) && (QUEST || t[0] !== 'quest'));
+const WATCH = { friend: ['settings', 'friends', 'raid', 'pos'], map: ['raid', 'plan', 'settings', 'pos', 'quest', 'D', 'game', 'peek', 'screens'], quest: ['quest', 'D', 'mode', 'data'], record: ['raids', 'scan', 'mode'], setup: ['settings', 'game', 'keys', 'lan', 'update', 'data', 'scan'] };
 function tabs() { fill($('#tabs'), TABS.map(([k, n, i]) => h('button', { role: 'tab', 'aria-selected': String(ui.tab === k), onclick: () => { const side = $('#side'); if (phone && ui.tab === k) side.classList.toggle('shut'); else { side.classList.remove('shut'); go(k); } if (phone) setTimeout(size, 0); } }, icon(i, 19), n))); }
 export function go(k) { ui.tab = mem.tab = k; save(); tabs(); tab(); ui.el.scrollTop = 0; }
-function tab(keep) { const y = ui.el.scrollTop; ({ map: mapTab, quest: questTab, record: recordTab, setup: setupTab })[ui.tab](ui); if (keep) ui.el.scrollTop = y; }
+function tab(keep) { const y = ui.el.scrollTop; ({ map: mapTab, quest: questTab, friend: friendTab, record: recordTab, setup: setupTab })[ui.tab](ui); if (keep) ui.el.scrollTop = y; }
 
 // 처음 준비: 게임과 같이 쓰려면 한 번 해 둘 것들. 다 되면 스스로 줄어든다
 function first() {
@@ -83,7 +84,7 @@ function mapTab() {
 // ── 지도 ───────────────────────────────────────────
 async function openMap(k) {
   if (!k || k === loaded) return; if (FLAT.has(k)) { if (S.raid) toast(`${josa(mapName(k), '은', '는')} 아직 3D 지도가 없습니다. 레이드 기록만 남깁니다.`, '', 9000); return; } const n = ++loading; ui.map = mem.map = k; save(); bar(); $('.load')?.remove(); const ld = h('div.load', {}, `${mapName(k)} 여는 중`); $('#stage').append(ld);
-  try { const m = await view.load(`/maps/${k}.tnm`); if (n !== loading) return; loaded = k; guide.open(m, k); view.labels.set(baseLabels(m)); await view.built.ready; const p = here(k); if (p) { view.setPlayer(p, 0); view.setFollow(true, 0); } trail(); floors(); replan(); tab(); hud(); dirty(); } catch (e) { ld.textContent = '맵을 열지 못했습니다.'; console.error(e); return; } finally { if (n === loading) ld.isConnected && ld.textContent !== '맵을 열지 못했습니다.' && ld.remove(); }
+  try { const m = await view.load(`/maps/${k}.tnm`); if (n !== loading) return; loaded = k; guide.open(m, k); view.labels.set(baseLabels(m)); await view.built.ready; const p = here(k); if (p) { view.setPlayer(p, 0); view.setFollow(true, 0); } trail(); floors(); replan(); tab(); hud(); mates(true); dirty(); } catch (e) { ld.textContent = '맵을 열지 못했습니다.'; console.error(e); return; } finally { if (n === loading) ld.isConnected && ld.textContent !== '맵을 열지 못했습니다.' && ld.remove(); }
 }
 let planT, planAt = 0, planD = 0; function replan(ms = 0) { clearTimeout(planT); planT = setTimeout(async () => { if (!loaded) return; planAt = performance.now(); planD = S.est?.d ?? 0; await guide.plan(S, D); marks(); if (ui.tab === 'map') tab(true); }, ms); }
 function marks() { if (loaded) view.labels.set(pins(S, D, loaded, guide, { onPick: showPop }), 'pins'); }
@@ -111,6 +112,11 @@ function hud() {
   if (!q('.ctl')) H.append(h('div.card.ctl', {}, h('button.cmp', { title: '북쪽을 위로', onclick: () => { if (view.follow) { view.northUp = !view.northUp; view.setFollow(true); } else view.fly({ heading: view.map.up }); } }, h('span#nd', { html: '<svg viewBox="0 0 24 24" width="24" height="24"><path d="M12 2.500 16 12H8Z" fill="#ff6257"/><path d="M12 21.500 8 12h8Z" fill="#8c9aa4"/></svg>' })), h('div.two', {}, h('button', { title: '가까이', onclick: () => zoom(0.7) }, icon('plus', 20, 2.2)), h('button', { title: '멀리', onclick: () => zoom(1.43) }, icon('minus', 20, 2.2))), h('button', { title: '맵 전체 보기', onclick: () => { if (view.map.indoor) view.setFloor(null); view.fit(); floors(); } }, icon('layers', 20)), h('button#me', { title: '내 위치 따라가기', onclick: () => { view.plain = false; if (view.player) view.setFollow(!view.follow); else toast('아직 내 위치를 모릅니다. 레이드 안에서 스크린샷 키를 누르면 찍힙니다.'); } }, icon('arrow', 20)))); $('#me').classList.toggle('on', view.follow);
 }
 function last() { const e = $('.last'); const p = loaded && here(loaded); if (!p) return e?.remove(); const a = now() - p.t, lost = S.raid?.t0 && S.est && !S.est.good && S.est.map === loaded && S.est.from, el = e || h('div.card.last'); el.classList.toggle('old', a > 9e4 || !!lost); const w = where(); fill(el, icon(w ? 'house' : 'pin', 15, 2), p.est != null ? `따라가는 중 · ${p.est < 5 ? '거의 정확' : `±${p.est} m`}${w ? ` · ${w}` : ''}` : lost ? `위치를 놓쳤습니다. 스크린샷 키(${shotKey(S)})를 한 번 눌러 주세요` : `내 위치 ${ago(p.t, now())}${w ? ` · ${w}` : ''}`); if (!e) $('#hud').append(el); }
+// 같은 판에 있는 친구들: 지도 위의 화살표와 왼쪽 아래 작은 목록
+let mateAt = 0; function mates(force) {
+  if (!loaded || !view.map) return; const t = performance.now(); if (!force && t - mateAt < 900) return; mateAt = t; const L = matesOn(loaded); if (L.length || view.mates?.size) { view.setMates(L, (f) => fly(f.p, 140)); dirty(); }
+  const old = $('.mates'), c = mateCard(loaded, view.cam.heading, (p) => fly(p, 140)); if (old && c) old.replaceWith(c); else if (old) old.remove(); else if (c) $('#hud').append(c);
+}
 const zoom = (f) => { if (view.follow) view.setNavDist(view.navDist * f); else view.fly({ dist: Math.max(30, Math.min(3200, view.cam.dist * f)) }, 220); };
 function skip() { const i = guide.info; if (i) act(i.exit ? 'shut' : 'visit', { id: i.id }); }
 
@@ -141,15 +147,15 @@ const size = () => { view.resize($('#stage').clientWidth, $('#stage').clientHeig
 function patch(p) {
   if (p.quest || p.plan || p.settings || p.D || p.raid !== undefined || p.pos !== undefined) replan(p.pos ? 0 : 30);
   if (p.map && (S.raid || !loaded)) openMap(p.map); if ('pos' in p) { if (p.pos && p.pos.map !== loaded) openMap(p.pos.map); else if (p.pos) { const first = !view.player; view.setPlayer(p.pos, first ? 0 : 900); trail(); if (first || view.follow) view.setFollow(true); anim = performance.now() + 4000; hud(); if (!phone && !S.settings.overlay.on) setTimeout(() => talk(S, guide.info), 500); } else { view.setPlayer(null); view.setTrail(null); hud(); } }
-  if ('est' in p) walk(); if ('raid' in p || p.game || p.update || p.link !== undefined || p.D) bar(); if (p.peek || ('raid' in p && !p.pos)) hud(); if (p.skip) skip(); if (p.key === 'zoom') { view.cycle(); mem.nav = view.navDist; save(); } if (p.key === 'all') view.follow ? view.fit() : view.setFollow(true); if (p.settings) quality();
+  if (p.friends || 'raid' in p) mates(true); if ('est' in p) { walk(); if (S.friends?.list?.length) mates(); } if ('raid' in p || p.game || p.update || p.link !== undefined || p.D) bar(); if (p.peek || ('raid' in p && !p.pos)) hud(); if (p.skip) skip(); if (p.key === 'zoom') { view.cycle(); mem.nav = view.navDist; save(); } if (p.key === 'all') view.follow ? view.fit() : view.setFollow(true); if (p.settings) quality();
   if (p.toast) { const r = (S.raids || []).find((x) => x.id === p.toast.raid); toast(p.toast.text, p.toast.kind, p.toast.ms, p.toast.kind === 'ask' && r && !phone ? [['살았음', () => act('raid', { id: r.id, result: 'survived' })], ['죽었음', () => act('raid', { id: r.id, result: 'dead' })]] : []); }
-  if (WATCH[ui.tab].some((k) => k in p) && !(ui.tab === 'setup' && ui.busy)) tab(true);
+  if (WATCH[ui.tab].some((k) => k in p) && !(['setup', 'friend'].includes(ui.tab) && ui.busy)) tab(true);
 }
 let qual; function quality() { const q = S.settings.quality; if (q === qual) return; qual = q; view.opt.dpr = { low: 1, mid: Math.min(1.5, devicePixelRatio), high: Math.min(2, devicePixelRatio) }[q] || 1; size(); }
 
 (async () => {
   await start(); view = ui.view = new MapView($('#c'), { labels: $('#l'), fog: [2.2, 5], power: 'default' }); guide = ui.guide = new Guide(view, act); guide.here = here; guide.onInfo = (i) => { const s = S.est?.good ? sign(i) : ''; if (s && s === said) return; said = s; hud(); dirty(); };
   view.navDist = mem.nav || view.navDist; view.onDirty = dirty; view.onTap = tap; view.onFollow = () => $('#me')?.classList.toggle('on', view.follow); view.onFloor = () => { floors(); last(); }; view.onHouse = () => { floors(); last(); if (ui.tab === 'map') tab(true); }; view.controls(); new ResizeObserver(size).observe($('#stage'));
-  ui.tab = TABS.some((t) => t[0] === mem.tab) ? mem.tab : 'map'; quality(); on(patch); bar(); tabs(); tab(); if (phone) $('#side').classList.add('shut'); await openMap(S.raid?.map || S.pos?.map || S.map || mem.map || (S.raids || []).at(-1)?.map || 'customs'); let beat = 0; setInterval(() => { if (document.hidden) return; bar(); last(); if (S.raid?.t0 && ++beat % 30 === 0) replan(); }, 1000); // 시간이 지나 열리고 닫히는 탈출구가 있다
+  ui.tab = TABS.some((t) => t[0] === mem.tab) ? mem.tab : 'map'; quality(); on(patch); bar(); tabs(); tab(); if (phone) $('#side').classList.add('shut'); await openMap(S.raid?.map || S.pos?.map || S.map || mem.map || (S.raids || []).at(-1)?.map || 'customs'); let beat = 0; setInterval(() => { if (document.hidden) return; bar(); last(); mates(); if (ui.tab === 'friend' && !ui.busy && S.friends?.list?.length && beat % 5 === 0) tab(true); if (S.raid?.t0 && ++beat % 30 === 0) replan(); }, 1000); // 시간이 지나 열리고 닫히는 탈출구가 있다
   addEventListener('keydown', (e) => { if (e.key === 'Escape') closePop(); if (/INPUT/.test(e.target.tagName)) return; if (e.key === '+' || e.key === '=') zoom(0.8); if (e.key === '-') zoom(1.25); }); document.addEventListener('visibilitychange', dirty); act('ready'); window.app = { ui, S, view, guide };
 })();
