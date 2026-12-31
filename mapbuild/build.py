@@ -458,6 +458,8 @@ def build(key, svgdir, mapsjson, outdir):
     def bld(q, b):
         st = (b[2] if len(b) > 2 else "") or ("" if cfg.get("city") else cfg.get("style", ""))
         d = dict(r=rings10(q), h=round(b[1], 1), b=round(base(q), 2), s=st)
+        if any(f["rooms"].intersects(q.buffer(-1)) for f in floors.values()):
+            d["in"] = 1                    # 안을 볼 수 있는 건물
         if st in ("house", "ind", "brick") and q.area < 2600:
             g = gable(q)
             if g:

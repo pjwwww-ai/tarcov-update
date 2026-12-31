@@ -1,12 +1,13 @@
-<!doctype html><meta charset=utf-8><style>html,body{margin:0;background:#15191d;overflow:hidden}#c{width:100vw;height:100vh;display:block}#l{position:fixed;inset:0;pointer-events:none}
-.lb{position:absolute;left:0;top:0;font:600 13px Pretendard;color:#fff;text-shadow:0 1px 3px #000,0 0 2px #000;white-space:nowrap}
-@font-face{font-family:Pretendard;src:url(/app/ui/vendor/PretendardVariable.woff2);font-weight:45 920}</style>
-<canvas id=c></canvas><div id=l></div>
+<!doctype html><meta charset=utf-8><link rel=stylesheet href=/app/ui/css/map.css><style>html,body{margin:0;background:#15191d;overflow:hidden}#c{width:100vw;height:100vh;display:block}#l{position:fixed;inset:0;pointer-events:none;overflow:hidden}</style>
+<canvas id=c></canvas><div id=l class=labels></div>
 <script type=module>
-import { MapView } from '/app/ui/js/view.js';
-window.go = async (key, cam, opt={}) => { const v = window.v ||= new MapView(document.getElementById('c'), { labels: opt.labels? document.getElementById('l'):null, keep:true });
- if (window.key!==key){ await v.load('/app/maps/'+key+'.tnm'); await v.built.ready; window.key=key; }
- v.resize(innerWidth, innerHeight, devicePixelRatio); if(cam) Object.assign(v.cam,cam); else v.fit(); const t=performance.now(); v.render(); const gl=v.renderer.getContext(); gl.finish(); const px=new Uint8Array(4); gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,px);
- return {ms:performance.now()-t, info:v.renderer.info.render, cam:v.cam, m:{x0:v.map.x0,z0:v.map.z0,w:v.map.w,d:v.map.d}}; };
+import { MapView, toWorld } from '/app/ui/js/view.js'; import { Nav } from '/app/ui/js/nav.js'; import { baseLabels } from '/app/ui/js/labels.js';
+window.go = async (key, cam, opt={}) => { await document.fonts.load('600 13px Pretendard'); cam = cam || {}; const v = window.v ||= new MapView(document.getElementById('c'), { labels: document.getElementById('l'), keep:true, fog: cam.follow?[2.2,5]:null });
+ if (window.key!==key){ await v.load('/app/maps/'+key+'.tnm'); await v.built.ready; window.key=key; window.nav=new Nav(v.map); }
+ v.resize(innerWidth, innerHeight, devicePixelRatio); if (cam.labels!==0) v.labels.set(baseLabels(v.map)); if('floor' in cam) v.setFloor(cam.floor); v.fit(false);
+ if (cam.player) { v.setPlayer(cam.player,0); v.move=null; } if (cam.to) { const p=toWorld(cam.player||cam.from), t=toWorld(cam.to); if(v.map.indoor){p.level=cam.player?v.levelAt(p.x,p.y,p.z):1;t.level=cam.to.level;} const r=window.nav.find(p,t); window.route=r; if(r) v.setRoute([{pts:r.pts,kind:'next'}]); v.setBeacon({...t}); }
+ if (cam.follow) { v.navDist=cam.navDist||120; v.setFollow(true,0); } for (const k of ['x','z','y','dist','tilt','heading','shift']) if(k in cam) v.cam[k]=cam[k];
+ const t=performance.now(); v.anim=null; v.render(); v.render(); const gl=v.renderer.getContext(); const px=new Uint8Array(4); gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,px);
+ return {ms:Math.round(performance.now()-t), tri:v.renderer.info.render.triangles, calls:v.renderer.info.render.calls, len:window.route&&Math.round(window.route.len)}; };
 window.ready=1;
 </script>

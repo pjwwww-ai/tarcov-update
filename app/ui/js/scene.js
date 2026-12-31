@@ -38,7 +38,6 @@ float vnoise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mi
 const PEEK = /* glsl */`
 uniform vec4 uPlayer; uniform vec3 uCut; uniform vec3 uEye;
 void peek(vec3 w){
-  if(uCut.x<1e4){ float dc=distance(w.xz,uPlayer.xz); if(w.y>uCut.x && (uCut.y<=0. || dc<uCut.y)) discard; }
   if(uPlayer.w>0.5){
     vec3 a=uPlayer.xyz+vec3(0.,1.5,0.), d=uEye-a; float L=length(d); d/=L; float t=dot(w-a,d);
     if(t>1.0 && t<L){ float r=length(w-a-d*t); float k=1.-smoothstep(5.,13.,r);
@@ -74,12 +73,13 @@ export function buildScene(m, U, opt = {}) {
     g.setIndex(new T.BufferAttribute(m.idx, 1));
     const mat = keep(new T.ShaderMaterial({
       side: T.DoubleSide,
-      uniforms: { ...U, uPal: { value: pal.ground.map(hex) }, uLight: { value: tex }, uOrg: { value: new T.Vector4(m.x0, m.z0, m.w, m.d) } },
+      uniforms: { ...U, uPal: { value: pal.ground.map(hex) }, uLight: { value: tex }, uSee: { value: 1 }, uOrg: { value: new T.Vector4(m.x0, m.z0, m.w, m.d) } },
       vertexShader: /* glsl */`attribute vec4 aPos; uniform vec4 uOrg; varying vec3 vW; flat varying float vM;
         void main(){ vW=vec3(uOrg.x+aPos.x/32., aPos.y/100.-200., uOrg.y+aPos.z/32.); vM=aPos.w; gl_Position=projectionMatrix*viewMatrix*vec4(vW,1.); }`,
-      fragmentShader: /* glsl */`precision highp float; uniform vec3 uPal[12]; uniform sampler2D uLight; uniform vec4 uOrg; uniform vec3 uSun; uniform float uTime; varying vec3 vW; flat varying float vM;
+      fragmentShader: /* glsl */`precision highp float; uniform vec3 uPal[12]; uniform sampler2D uLight; uniform vec4 uOrg; uniform vec3 uSun; uniform float uTime,uSee; varying vec3 vW; flat varying float vM;
         ${FOG}${NOISE}
         void main(){
+          if(uSee<.99){ ivec2 q=ivec2(gl_FragCoord.xy)&1; if(q.x!=q.y||uSee<.3&&(((int(gl_FragCoord.x)>>1)&1)==0)) discard; }
           int k=int(vM+.5); vec3 c=uPal[k];
           float px=length(fwidth(vW.xz));
           float n1=vnoise(vW.xz*.13), n2=vnoise(vW.xz*1.7), n3=vnoise(vW.xz*6.);
@@ -136,10 +136,11 @@ export function buildScene(m, U, opt = {}) {
   if (m.buildings.length) {
     const KIND = { tower: 3, res: 1, brick: 2, ind: 4, house: 5, tank: 6, pool: 6, frame: 7, shop: 8, mall: 9 };
     const P = [], N = [], A = [], B = [], I = [];
-    const roofs = { P: [], N: [], C: [], I: [] };
+    const roofA = { P: [], N: [], C: [], I: [] }, roofB = { P: [], N: [], C: [], I: [] };
     let seed = 1;
     const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
     for (const b of m.buildings) {
+      const roofs = b.in ? roofB : roofA; // 안을 볼 수 있는 건물의 지붕은 따로 둔다
       const s = rnd(), kind = KIND[b.s] ?? (b.h >= 30 ? 0 : s < 0.42 ? 1 : s < 0.64 ? 2 : 0);
       const tank = kind === 6, flatTop = tank || kind === 7;
       const pitch = b.g ? Math.min(b.g[4] * (kind === 5 ? 0.62 : 0.22), kind === 5 ? 3.4 : 2.2) : 0, wh = Math.max(b.h * 0.55, b.h - pitch);
@@ -156,7 +157,7 @@ export function buildScene(m, U, opt = {}) {
           P.push(ax, y0, az, bx, y0, bz, bx, y1, bz, ax, y1, az);
           for (let q = 0; q < 4; q++) N.push(nx, 0, nz);
           A.push(u, y0 - b.b, u + L, y0 - b.b, u + L, y1 - b.b, u, y1 - b.b);
-          for (let q = 0; q < 4; q++) B.push(y1 - b.b, s, kind, tank ? 1e3 : L);
+          for (let q = 0; q < 4; q++) B.push(y1 - b.b, b.in ? s + 2 : s, kind, tank ? 1e3 : L);
           if (flip > 0) I.push(k, k + 2, k + 1, k, k + 3, k + 2); else I.push(k, k + 1, k + 2, k, k + 2, k + 3);
           u += L;
         }
@@ -185,6 +186,7 @@ export function buildScene(m, U, opt = {}) {
         void main(){ vW=position; vN=normal; vU=aUv; vB=aB; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }`,
       fragmentShader: /* glsl */`precision highp float; uniform vec3 uW[10],uGlass,uLit,uLit2,uSun; varying vec3 vW,vN; varying vec2 vU; flat varying vec4 vB; ${FOG}${NOISE}${PEEK}
         void main(){
+          if(vB.y>=2.&&vU.y>uCut.x) discard;
           peek(vW);
           int k=int(vB.z+.5); float id=fract(vB.y*7.3); vec3 c=uW[k]*(.86+.3*id);
           vec3 n=normalize(vN); bool inner=!gl_FrontFacing;
@@ -240,8 +242,10 @@ export function buildScene(m, U, opt = {}) {
           gl_FragColor=vec4(fogged(c,vW),1.);
         }`,
     }));
-    const wm = new T.Mesh(g, wall), rg = keep(toGeo(roofs)), rm = new T.Mesh(rg, solid({ peek: true, side: T.DoubleSide }));
-    const grp = new T.Group(); grp.add(wm, rm); grp.name = 'buildings'; root.add(grp); out.buildings = grp;
+    const rmat = solid({ peek: true, side: T.DoubleSide }), grp = new T.Group(); grp.add(new T.Mesh(g, wall));
+    if (roofA.I.length) grp.add(new T.Mesh(keep(toGeo(roofA)), rmat));
+    if (roofB.I.length) grp.add((out.roofIn = new T.Mesh(keep(toGeo(roofB)), rmat)));
+    grp.name = 'buildings'; root.add(grp); out.buildings = grp;
   }
 
   // ── 굴뚝, 등대, 돔, 철탑 ─────────────────
@@ -425,13 +429,15 @@ function coniferGeo(p) { const o = { P: [], N: [], C: [], I: [] }, c = hex(p.tre
 function leafyGeo(p) { const o = { P: [], N: [], C: [], I: [] }, c = hex(p.tree2); cone(o, 0.17, 0.13, 0, 2.2, 4, hex('#5b4a38')); cone(o, 0.9, 2.1, 1.9, 3.3, 6, c.clone().multiplyScalar(0.82)); cone(o, 2.1, 1.7, 3.3, 4.6, 6, c, 0.2); cone(o, 1.7, 0, 4.6, 6, 6, c.clone().multiplyScalar(1.15), 0.4); return toGeo(o); }
 
 // 땅을 따라가는 띠
-export function ribbonGeo(lines, width, gy, step, lift = 0.05) {
+export function ribbonGeo(lines, width, gy, step, lift = 0.05, flatAcross = false) {
   const P = [], A = [], I = [];
+  if (lines.length && typeof lines[0][0] === 'number') lines = [lines];
   for (const raw of lines) {
     const p = []; for (let i = 0; i + 1 < raw.length; i++) { const [ax, az] = raw[i], [bx, bz] = raw[i + 1], L = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.ceil(L / step)); for (let k = 0; k < n; k++) p.push([ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n]); } if (!raw.length) continue; p.push(raw[raw.length - 1].slice(0, 2));
     if (p.length < 2) continue; let u = 0; const k0 = P.length / 3;
     for (let i = 0; i < p.length; i++) { const a = p[Math.max(0, i - 1)], b = p[Math.min(p.length - 1, i + 1)]; let dx = b[0] - a[0], dz = b[1] - a[1]; const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L; if (i) u += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]);
-      for (const s of [-1, 1]) { const x = p[i][0] - dz * s * width * 0.5, z = p[i][1] + dx * s * width * 0.5; P.push(x, gy(x, z) + lift, z); A.push(u, s * width * 0.5); }
+      const yc = flatAcross ? Math.max(gy(p[i][0], p[i][1]), gy(p[i][0] - dz * width * 0.5, p[i][1] + dx * width * 0.5), gy(p[i][0] + dz * width * 0.5, p[i][1] - dx * width * 0.5)) : 0;
+      for (const s of [-1, 1]) { const x = p[i][0] - dz * s * width * 0.5, z = p[i][1] + dx * s * width * 0.5; P.push(x, (flatAcross ? yc : gy(x, z)) + lift, z); A.push(u, s * width * 0.5); }
       if (i) { const k = k0 + i * 2; I.push(k - 2, k - 1, k, k, k - 1, k + 1); } }
   }
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setAttribute('aUv', new T.Float32BufferAttribute(A, 2)); g.setIndex(I); return g;

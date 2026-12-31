@@ -1,0 +1,22 @@
+// 맵 이름표 만들기
+import { ko, EXTRA_LABELS } from './ko.js';
+import { roomAt } from './view.js';
+
+const ROAD = /(거리|대로|골목)$/;
+export function baseLabels(m) {
+  const out = [], seen = new Map();
+  const push = (t, x, z, level, big) => {
+    const road = ROAD.test(t), k = t + (level ?? ''); // 같은 이름이 가까이 두 번 나오면 하나만
+    if ((seen.get(k) || []).some(([a, b]) => Math.hypot(a - x, b - z) < 60)) return; seen.set(k, [...(seen.get(k) || []), [x, z]]);
+    const b = !m.indoor && !road && m.buildings.find((q) => inside(q.r[0], x, z)); const y = m.indoor ? m.floors.find((f) => f.level === level)?.y ?? 0 : b ? b.b + b.h : ground(m, x, z);
+    out.push({ text: t, x, z, y: y + (m.indoor ? 1.5 : b ? 1.5 : 3), level: m.indoor ? level : undefined, cls: road ? 'road' : big ? 'big' : 'place', pr: big ? 9 : road ? 6 : b ? 5 : 4, max: m.indoor ? 1e9 : big ? 1e9 : Math.max(m.w, m.d) * (m.labels.length > 40 ? 0.75 : 1.6) });
+  };
+  for (const l of m.labels) {
+    let lv; if (m.indoor) { const mid = l.top != null && l.bottom != null ? (l.top + l.bottom) / 2 : null; lv = 1; for (const [k, [a, b]] of Object.entries(m.extra.ranges)) if (mid != null && mid >= a && mid < b) lv = +k; }
+    push(ko(l.t), l.x, l.z, lv, false);
+  }
+  for (const [t, x, z, lv] of EXTRA_LABELS[m.key] || []) push(t, -x, z, lv ?? (m.indoor ? 1 : undefined), false);
+  return out;
+}
+const inside = (r, x, z) => { let c = false; const X = x * 10, Z = z * 10; for (let i = 0, n = r.length / 2, j = n - 1; i < n; j = i++) { const zi = r[i * 2 + 1], zj = r[j * 2 + 1]; if (zi > Z !== zj > Z && X < ((r[j * 2] - r[i * 2]) * (Z - zi)) / (zj - zi) + r[i * 2]) c = !c; } return c; };
+function ground(m, x, z) { const i = Math.min(m.nx, Math.max(0, Math.round((x - m.x0) / m.cell))), j = Math.min(m.nz, Math.max(0, Math.round((z - m.z0) / m.cell))); return m.height[j * (m.nx + 1) + i]; }

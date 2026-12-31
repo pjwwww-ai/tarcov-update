@@ -1,0 +1,11 @@
+@font-face { font-family: Pretendard; src: url(../vendor/PretendardVariable.woff2) format('woff2'); font-weight: 45 920; font-display: block; }
+.labels { font-family: Pretendard, 'Malgun Gothic', sans-serif; user-select: none; }
+.lb { position: absolute; left: 0; top: 0; white-space: nowrap; color: #eef2f4; font-weight: 600; font-size: 12.5px; line-height: 1.2; text-shadow: 0 0 3px #0b0e10, 0 1px 2px #0b0e10, 0 0 6px rgba(11,14,16,.7); will-change: transform; }
+.lb.hit { pointer-events: auto; cursor: pointer; }
+.lb.road { color: #b9c4cc; font-weight: 500; font-size: 12px; }
+.lb.place { color: #f3f1e8; }
+.lb.big { font-size: 15px; font-weight: 700; }
+.pin { display: flex; align-items: center; gap: 5px; padding: 3px 8px 3px 3px; border-radius: 13px; background: rgba(18,23,27,.88); color: #eef2f4; font-weight: 600; font-size: 12px; text-shadow: none; box-shadow: 0 1px 4px rgba(0,0,0,.5); }
+.pin b { display: grid; place-items: center; min-width: 20px; height: 20px; border-radius: 10px; font-size: 12px; font-weight: 800; color: #10161a; background: #9fb0ba; padding: 0 1px; }
+.pin.ex b { background: #35c26b; } .pin.scav b { background: #57a7ff; } .pin.co b { background: #b58cff; } .pin.tr b { background: #ff8b3d; } .pin.q b { background: #ffc531; } .pin.on { outline: 2px solid #ffc531; } .pin.off { opacity: .45; }
+.pin.mini { padding: 0; background: none; box-shadow: none; }

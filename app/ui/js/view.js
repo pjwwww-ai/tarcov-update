@@ -1,11 +1,17 @@
-// 3D 맵 화면. 카메라, 이름표, 내 위치, 경로를 다룬다.
+// 3D 맵 화면. 카메라, 층 보기, 이름표, 내 위치, 경로를 다룬다.
 import * as T from '../vendor/three.js';
 import { loadMap, groundAt } from './tnm.js';
-import { buildScene, sharedUniforms, ribbonGeo, ribbonMat, hex, PALETTE, toGeo } from './scene.js';
+import { buildScene, sharedUniforms, ribbonGeo, ribbonMat, hex, PALETTE } from './scene.js';
 
 const DEG = Math.PI / 180;
-const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-const lerpAng = (a, b, t) => a + ((((b - a) % 360) + 540) % 360 - 180) * t;
+export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+export const angDiff = (a, b) => ((((b - a) % 360) + 540) % 360) - 180; // a 에서 b 로 도는 각 (오른쪽 +)
+const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
+
+// 게임 좌표 <-> 월드. 월드 X = -x, Z = z
+export const toWorld = (p) => ({ x: -p.x, y: p.y, z: p.z });
+export const yawToHeading = (yaw) => (((yaw + 180) % 360) + 360) % 360;
+export const UP = { 180: 0, 90: 270, 270: 90, 0: 180 };
 
 export class MapView {
   constructor(canvas, opt = {}) {
@@ -13,90 +19,268 @@ export class MapView {
     const r = (this.renderer = new T.WebGLRenderer({ canvas, antialias: opt.antialias !== false, alpha: !!opt.alpha, powerPreference: opt.power || 'default', preserveDrawingBuffer: !!opt.keep, premultipliedAlpha: true }));
     r.outputColorSpace = T.LinearSRGBColorSpace; // 셰이더가 sRGB 값을 바로 낸다
     r.setClearColor(hex(PALETTE.night.sky), opt.alpha ? 0 : 1);
+    r.info.autoReset = true;
     this.scene = new T.Scene();
-    this.scene.matrixWorldAutoUpdate = true;
     this.camera = new T.PerspectiveCamera(opt.fov || 38, 1, 1, 6000);
     this.U = sharedUniforms();
-    // heading: 화면 위쪽이 가리키는 방위(도). 0 = 북
+    // heading: 화면 위쪽이 가리키는 방향(도). 0 = 월드 -Z
     this.cam = { x: 0, z: 0, y: 0, dist: 900, tilt: 52, heading: 0, shift: 0 };
-    this.goal = null; this.map = null; this.built = null; this.player = null; this.level = null;
-    this.dynamic = new T.Group(); this.scene.add(this.dynamic);
-    this.labels = opt.labels ? new LabelLayer(opt.labels) : null;
-    this.dirty = true;
+    this.anim = null; this.map = null; this.built = null; this.player = null; this.level = null; this.route = null;
+    this.dyn = new T.Group(); this.scene.add(this.dyn);
+    this.labels = opt.labels ? new LabelLayer(opt.labels, this) : null;
+    this.follow = false; this.navDist = opt.navDist || 120; this.northUp = false; this.dirty = true; this.lastRender = 0;
+    this.playerObj = makePlayer(this.U); this.playerObj.visible = false; this.dyn.add(this.playerObj);
     this.resize();
   }
 
   async load(url, map = null) {
     const m = map || (await loadMap(url));
     if (this.built) { this.scene.remove(this.built.root); this.built.dispose(); }
-    this.map = m; this.level = null; this.player = null; this.U.uPlayer.value.w = 0;
+    m.up = UP[m.rot] ?? 0;
+    this.map = m; this.level = null; this.anim = null;
+    this.setRoute(null); this.setTrail(null); this.setPlayer(null);
     this.built = buildScene(m, this.U, this.opt);
     this.scene.add(this.built.root);
-    this.dynamic.clear();
-    this.fit();
+    this.follow = false; this.setFloor(null); this.fit(false);
+    if (this.labels) this.labels.set([]);
     this.built.ready.then(() => this.touch());
     return m;
   }
+  unload() { if (this.built) { this.scene.remove(this.built.root); this.built.dispose(); this.built = this.map = null; } }
   gy(x, z) { return this.map ? groundAt(this.map, x, z) : 0; }
+  // 그 자리의 바닥 높이 (층이 있으면 층 바닥)
+  floorY(x, z, level) { const f = level != null && this.map.floors.find((q) => q.level === level); if (f) { const r = roomAt(f, x, z); return (r ? r.y : f.y ?? this.gy(x, z)) + this.lift(level); } return this.gy(x, z); }
 
-  // 북쪽(게임 +z 를 위로 놓은 원래 지도 방향)을 화면 위로
-  get north() { return this.map ? this.map.north ?? 0 : 0; }
+  // ── 층 ─────────────────────────────────
+  get exploded() { return !!(this.map?.indoor && this.level == null); }
+  lift(level) {
+    if (!this.exploded || level == null) return 0;
+    const L = this.map.floors.map((f) => f.level), gap = this.map.style === 'ship' ? 9 : Math.max(14, Math.min(this.map.w, this.map.d) * 0.2), i = L.indexOf(level);
+    return i < 0 ? 0 : (i - (L.length - 1) / 2) * gap;
+  }
+  setFloor(level) {
+    const m = this.map; if (!m) return;
+    this.level = level;
+    const at = m.floors.findIndex((f) => f.level === level);
+    m.floors.forEach((f, i) => {
+      const g = this.built.floors.get(f.level);
+      if (m.indoor) {
+        const ex = level == null, below = at - i;
+        g.visible = ex || (below >= 0 && below <= (m.style === 'ship' ? 2 : 1));
+        g.position.y = this.lift(f.level);
+        const dim = ex || !below ? 1 : 0.34; g.userData.mats.forEach((q) => (q.uniforms.uDim.value = dim));
+        g.children[1].visible = ex || !below;
+      } else g.visible = f.level === level;
+    });
+    const cut = !m.indoor && level != null;
+    this.U.uCut.value.set(cut ? (level < 0 ? -1.2 : Math.max(0, (level - 1) * 3.4) + 0.3) : 1e5, 0, 0);
+    if (this.built.roofIn) this.built.roofIn.visible = !cut;
+    if (this.built.ground) this.built.ground.material.uniforms.uSee.value = level != null && level < 0 && !m.indoor ? 0.24 : 1;
+    if (this.built.trees) this.built.trees.visible = !(level != null && level < 0);
+    if (this.built.hull) this.built.hull.visible = level == null || level < 2;
+    if (this.player) this.placePlayer();
+    if (this.route) this.setRoute(this.route.src);
+    this.touch(); this.onFloor?.(level);
+  }
+  // 높이로 내가 있는 층 찾기. 건물 밖이면 null
+  levelAt(x, y, z) {
+    let best = null, bd = 9; const m = this.map;
+    for (const f of m.floors) {
+      const r = roomAt(f, x, z) || (m.indoor ? { y: f.y } : null); if (!r) continue;
+      const d = y - r.y; const c = d >= -0.8 ? d : -d * 3; if (c < bd) { bd = c; best = f.level; }
+    }
+    if (m.indoor) return best ?? m.floors.find((f) => f.level === 1)?.level ?? m.floors[0].level;
+    return bd < 3.4 ? best : null;
+  }
 
-  fit() {
-    const m = this.map, a = this.camera.aspect;
-    this.cam = { x: m.x0 + m.w / 2, z: m.z0 + m.d / 2, y: 0, dist: 1, tilt: 54, heading: m.up ?? 0, shift: 0 };
-    const h = (this.cam.heading * DEG), w = Math.abs(m.w * Math.cos(h)) + Math.abs(m.d * Math.sin(h)), d = Math.abs(m.w * Math.sin(h)) + Math.abs(m.d * Math.cos(h));
-    this.cam.dist = Math.max(w / a, d * 0.86) / (2 * Math.tan((this.camera.fov * DEG) / 2)) * 0.98;
-    this.cam.y = this.gy(this.cam.x, this.cam.z);
+  // ── 카메라 ───────────────────────────────
+  fit(smooth = true) {
+    const m = this.map; if (!m) return; const a = this.camera.aspect, tilt = m.indoor ? 56 : 54;
+    const h = m.up * DEG, w = Math.abs(m.w * Math.cos(h)) + Math.abs(m.d * Math.sin(h)), d = Math.abs(m.w * Math.sin(h)) + Math.abs(m.d * Math.cos(h));
+    const dist = (Math.max(w / a, d * 0.86) / (2 * Math.tan((this.camera.fov * DEG) / 2))) * (this.exploded ? 1.25 : 1.0);
+    const x = m.x0 + m.w / 2, z = m.z0 + m.d / 2, y = m.indoor ? (this.level != null ? this.map.floors.find((f) => f.level === this.level).y : (m.floors[0].y + m.floors.at(-1).y) / 2) : this.gy(x, z);
+    this.follow = false; this.fly({ x, z, y, dist, tilt, heading: m.up, shift: 0 }, smooth ? 700 : 0);
+  }
+  fly(to, ms = 600) {
+    if (!ms) { Object.assign(this.cam, to); this.anim = null; this.touch(); return; }
+    const from = { ...this.cam }; const t = { ...from, ...to }; t.heading = from.heading + angDiff(from.heading, t.heading);
+    this.anim = { from, to: t, t0: performance.now(), ms, jump: Math.hypot(t.x - from.x, t.z - from.z) }; this.touch();
+  }
+  // 좌표를 화면 가운데로
+  focus(x, z, dist = 160, level = undefined) {
+    if (level !== undefined && level !== this.level) this.setFloor(level);
+    this.follow = false; this.fly({ x, z, y: this.floorY(x, z, this.level), dist: Math.min(this.cam.dist, dist), shift: 0 }, 650);
+  }
+  navCam() {
+    const p = this.player; const tall = clamp(this.camera.aspect, 0.6, 1.8);
+    return { x: p.x, z: p.z, y: p.gy + this.lift(this.level), dist: this.navDist, tilt: this.navDist < 90 ? 47 : this.navDist < 200 ? 50 : 56, heading: this.northUp ? this.map.up : p.heading, shift: this.northUp ? 0 : 0.42 / Math.max(1, tall * 0.8) };
+  }
+  setFollow(on, ms = 700) { this.follow = on && !!this.player; if (this.follow) this.fly(this.navCam(), ms); this.onFollow?.(this.follow); }
+  setNavDist(d) { this.navDist = clamp(d, 35, 700); if (this.follow) this.fly(this.navCam(), 300); }
+
+  // ── 내 위치 ─────────────────────────────
+  setPlayer(p, ms = 900) {
+    if (!p) { this.player = null; this.playerObj.visible = false; this.U.uPlayer.value.w = 0; this.follow = false; this.touch(); return; }
+    const w = { x: -p.x, z: p.z, y: p.y, heading: yawToHeading(p.yaw), t: p.t };
+    const lev = this.levelAt(w.x, w.y, w.z), old = this.player;
+    this.player = w; if (lev !== this.level && (this.follow || !old)) this.setFloor(lev); w.level = lev;
+    this.placePlayer(); this.playerObj.visible = true;
+    if (old && Math.hypot(old.x - w.x, old.z - w.z) < 400) this.move = { from: old, t0: performance.now(), ms };
+    if (this.follow) this.fly(this.navCam(), old ? ms : 0);
+    this.touch();
+  }
+  placePlayer() {
+    const p = this.player; p.gy = p.level != null ? this.floorY(p.x, p.z, p.level) - this.lift(p.level) : Math.max(this.gy(p.x, p.z), p.y - 1.7);
+    this.putPlayer(p.x, p.gy + this.lift(p.level), p.z, p.heading);
+  }
+  putPlayer(x, y, z, h) { const o = this.playerObj; o.position.set(x, y + 0.35, z); o.rotation.y = -h * DEG; this.U.uPlayer.value.set(x, y, z, 1); }
+
+  // ── 경로 ───────────────────────────────
+  // src: [{pts:[[x,z,level?]...], kind}] 월드 좌표
+  setRoute(src) {
+    if (this.route) { this.route.objs.forEach((o) => { this.dyn.remove(o); o.geometry.dispose(); o.material.dispose(); }); this.route = null; }
+    if (!src?.length || !this.map) { this.touch(); return; }
+    this.route = { src, objs: [], width: 0 }; this.buildRoute(); this.touch();
+  }
+  buildRoute() {
+    const R = this.route; const wd = clamp(this.cam.dist * 0.011, 0.9, 11); if (Math.abs(wd / (R.width || 1e-3) - 1) < 0.22) return; R.width = wd;
+    R.objs.forEach((o) => { this.dyn.remove(o); o.geometry.dispose(); o.material.dispose(); }); R.objs = [];
+    R.src.forEach((s, i) => {
+      if (s.pts.length < 2) return; const lines = this.map.indoor ? splitLevels(s.pts) : [s.pts];
+      for (const ln of lines) {
+        const lev = ln[0][2]; const off = this.map.indoor && !this.exploded && lev != null && lev !== this.level;
+        const gy = this.map.indoor ? (x, z) => this.floorY(x, z, lev) + 0.25 : (x, z) => this.gy(x, z);
+        const g = ribbonGeo(ln.map((p) => [p[0], p[1]]), wd, gy, this.map.indoor ? 1.5 : this.map.cell * 0.4, 0.3, true);
+        const base = { uC: { value: hex(s.kind === 'next' || i === 0 ? '#2f9bff' : '#5b83b5') }, uWd: { value: wd }, uFade: { value: off ? 0.3 : 1 } };
+        const core = 'float e=abs(vU.y)/uWd*2.; float ar=step(fract((vU.x-uTime*uWd*1.4)/(uWd*2.6)+abs(vU.y)/uWd*.9),.16)*step(e,.62); c=mix(uC,vec3(1.),step(.74,e)*.92+ar*.85*(1.-step(.74,e))); a=(1.-smoothstep(.94,1.,e))*uFade;';
+        const o = new T.Mesh(g, ribbonMat(this.U, core, base)); o.renderOrder = 20; o.frustumCulled = false;
+        const thru = new T.Mesh(g.clone(), ribbonMat(this.U, core + 'a*=.34;', base, { depthTest: false, polygonOffset: false })); thru.renderOrder = 19; thru.frustumCulled = false;
+        this.dyn.add(thru, o); R.objs.push(thru, o);
+      }
+    });
+  }
+  setTrail(pts) {
+    if (this.trail) { this.dyn.remove(this.trail); this.trail.geometry.dispose(); this.trail.material.dispose(); this.trail = null; }
+    if (pts?.length > 1 && !this.map.indoor) { const o = new T.Mesh(ribbonGeo([pts], 1.6, (x, z) => this.gy(x, z), this.map.cell * 0.5, 0.22), ribbonMat(this.U, 'float d=step(fract(vU.x/4.),.5); c=vec3(.95,.97,1.); a=.55*d*(1.-smoothstep(.55,.8,abs(vU.y)));')); o.renderOrder = 18; o.frustumCulled = false; this.dyn.add(o); this.trail = o; }
+    this.touch();
+  }
+  // 목표 지점에 세우는 빛기둥
+  setBeacon(p, color = '#ffc531') {
+    if (this.beacon) { this.dyn.remove(this.beacon); this.beacon.geometry.dispose(); this.beacon.material.dispose(); this.beacon = null; }
+    if (p && this.map) { const h = this.map.indoor ? 9 : 46, g = new T.CylinderGeometry(1, 1, h, 14, 1, true); g.translate(0, h / 2, 0);
+      const mt = new T.ShaderMaterial({ transparent: true, depthWrite: false, depthTest: false, side: T.DoubleSide, uniforms: { ...this.U, uC: { value: hex(color) }, uH: { value: h } }, vertexShader: 'varying float vY; varying vec3 vN,vV; void main(){ vY=position.y; vec4 p=modelMatrix*vec4(position,1.); vN=normalize(mat3(modelMatrix)*normal); vV=normalize(cameraPosition-p.xyz); gl_Position=projectionMatrix*viewMatrix*p; }', fragmentShader: 'precision highp float; uniform vec3 uC; uniform float uH,uTime; varying float vY; varying vec3 vN,vV; void main(){ float t=vY/uH; float f=pow(abs(dot(vN.xz,normalize(vV.xz))),1.6); gl_FragColor=vec4(uC,(1.-t)*(1.-t)*(.16+.34*f)*(.86+.14*sin(uTime*2.-t*9.))); }' });
+      const o = new T.Mesh(g, mt); o.position.set(p.x, this.floorY(p.x, p.z, p.level), p.z); o.renderOrder = 21; o.frustumCulled = false; this.beacon = o; this.dyn.add(o); }
     this.touch();
   }
 
-  resize(w = this.canvas.clientWidth, h = this.canvas.clientHeight, dpr = this.opt.dpr || Math.min(2, window.devicePixelRatio || 1)) {
+  resize(w = this.canvas.clientWidth, h = this.canvas.clientHeight, dpr = (this.opt.dpr || Math.min(2, window.devicePixelRatio || 1)) * (this.quality || 1)) {
     if (!w || !h) return;
     this.w = w; this.h = h; this.renderer.setPixelRatio(dpr); this.renderer.setSize(w, h, false);
-    this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); this.touch();
+    this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); if (this.follow) Object.assign(this.cam, this.navCam()); this.touch();
   }
-  touch() { this.dirty = true; }
+  touch() { this.dirty = true; this.onDirty?.(); }
 
   placeCamera() {
     const c = this.cam, cam = this.camera, h = c.heading * DEG, t = c.tilt * DEG;
-    // heading 0 -> 화면 위 = 월드 -Z
     const fx = Math.sin(h), fz = -Math.cos(h);
-    const s = c.shift * c.dist * Math.tan((cam.fov * DEG) / 2); // 중심을 화면 아래로 내린다
+    const s = c.shift * c.dist * Math.tan((cam.fov * DEG) / 2) / Math.max(0.35, Math.sin(t)); // 중심을 화면 아래로 내린다
     const tx = c.x + fx * s, tz = c.z + fz * s;
     cam.position.set(tx - fx * Math.cos(t) * c.dist, c.y + Math.sin(t) * c.dist, tz - fz * Math.cos(t) * c.dist);
-    cam.up.set(fx, 0.0001 + Math.cos(t), fz); if (c.tilt > 89) cam.up.set(fx, 0, fz);
+    if (!this.map?.indoor && this.map) { const g = this.gy(cam.position.x, cam.position.z) + 4; if (cam.position.y < g) cam.position.y = g; }
+    cam.up.set(fx * Math.sin(t), Math.cos(t) + 1e-5, fz * Math.sin(t));
     cam.lookAt(tx, c.y, tz);
-    cam.near = Math.max(0.5, c.dist * 0.04); cam.far = c.dist * 6 + 3000; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+    cam.near = Math.max(0.5, c.dist * 0.05); cam.far = c.dist * 6 + 3000; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
     this.U.uEye.value.copy(cam.position); this.U.uFocus.value.set(tx, c.y, tz);
-    this.U.uFog.value.set(this.opt.fog ? this.opt.fog[0] * c.dist : c.dist * 2.2 + 500, this.opt.fog ? this.opt.fog[1] * c.dist : c.dist * 4.5 + 1600);
+    const f = this.opt.fog; this.U.uFog.value.set(f && this.follow ? f[0] * c.dist : c.dist * 2.2 + 500, f && this.follow ? f[1] * c.dist : c.dist * 4.5 + 1600);
   }
 
-  render() {
-    this.placeCamera();
-    this.renderer.render(this.scene, this.camera);
-    if (this.labels) this.labels.update(this);
-    this.dirty = false;
+  // 한 번 그린다. 움직임이 남았으면 true
+  render(now = performance.now()) {
+    let more = false; this.U.uTime.value = (now / 1000) % 1000;
+    if (this.anim) {
+      const A = this.anim, t = clamp((now - A.t0) / A.ms, 0, 1), k = ease(t); for (const q of ['x', 'y', 'z', 'dist', 'tilt', 'heading', 'shift']) this.cam[q] = A.from[q] + (A.to[q] - A.from[q]) * k;
+      if (A.jump > this.cam.dist * 1.4) this.cam.dist += Math.sin(Math.PI * k) * A.jump * 0.35; // 멀리 갈 때는 잠깐 높이 뜬다
+      if (t >= 1) { this.anim = null; this.cam.heading = ((this.cam.heading % 360) + 360) % 360; } else more = true;
+    }
+    if (this.move && this.player) {
+      const M = this.move, t = clamp((now - M.t0) / M.ms, 0, 1), k = ease(t), p = this.player, f = M.from, y0 = f.gy ?? p.gy;
+      this.putPlayer(f.x + (p.x - f.x) * k, y0 + (p.gy - y0) * k + this.lift(p.level), f.z + (p.z - f.z) * k, f.heading + angDiff(f.heading, p.heading) * k); if (t >= 1) this.move = null; else more = true;
+    }
+    if (this.playerObj.visible) { const s = clamp(this.cam.dist * 0.032, 1.6, 26); this.playerObj.scale.setScalar(s); }
+    if (this.route) this.buildRoute();
+    if (this.beacon) { const s = clamp(this.cam.dist * 0.008, 0.7, 6); this.beacon.scale.set(s, clamp(this.cam.dist / 160, 0.7, 4), s); }
+    this.placeCamera(); this.renderer.render(this.scene, this.camera); if (this.labels) this.labels.update();
+    this.dirty = false; this.lastRender = now; return more;
+  }
+
+  // 화면 점 -> 땅 좌표
+  pick(px, py) {
+    const v = new T.Vector3((px / this.w) * 2 - 1, 1 - (py / this.h) * 2, 0.5).unproject(this.camera), o = this.camera.position, d = v.sub(o).normalize(); if (d.y >= -0.01) return null;
+    if (this.map.indoor) { const y = this.level != null ? this.map.floors.find((f) => f.level === this.level).y : this.cam.y, t = (y - o.y) / d.y; return { x: o.x + d.x * t, z: o.z + d.z * t, y }; }
+    let t = 0, step = this.cam.dist / 60; for (let i = 0; i < 400; i++) { t += step; const x = o.x + d.x * t, y = o.y + d.y * t, z = o.z + d.z * t; if (y <= this.gy(x, z)) { let a = t - step, b = t; for (let k = 0; k < 14; k++) { const m = (a + b) / 2; o.y + d.y * m <= this.gy(o.x + d.x * m, o.z + d.z * m) ? (b = m) : (a = m); } return { x: o.x + d.x * b, z: o.z + d.z * b, y: this.gy(o.x + d.x * b, o.z + d.z * b) }; } if (t > this.cam.dist * 8) break; }
+    return null;
+  }
+
+  // 마우스와 손가락으로 움직이기
+  controls(el = this.canvas) {
+    const P = new Map(); let mode = null, last = null, moved = 0, pinch = null;
+    const pan = (dx, dy) => { const c = this.cam, k = (2 * c.dist * Math.tan((this.camera.fov * DEG) / 2)) / this.h, h = c.heading * DEG, a = -dx * k, b = (dy * k) / Math.max(0.35, Math.sin(c.tilt * DEG)); c.x += Math.cos(h) * a + Math.sin(h) * b; c.z += Math.sin(h) * a - Math.cos(h) * b; const m = this.map; c.x = clamp(c.x, m.x0 - 60, m.x0 + m.w + 60); c.z = clamp(c.z, m.z0 - 60, m.z0 + m.d + 60); if (!m.indoor) c.y += (this.gy(c.x, c.z) - c.y) * 0.25; };
+    const free = () => { this.anim = null; if (this.follow) { this.follow = false; this.cam.x = this.U.uFocus.value.x; this.cam.z = this.U.uFocus.value.z; this.cam.shift = 0; this.onFollow?.(false); } };
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+    el.addEventListener('pointerdown', (e) => { if (!this.map) return; el.setPointerCapture(e.pointerId); P.set(e.pointerId, [e.offsetX, e.offsetY]); moved = 0; last = [e.offsetX, e.offsetY]; mode = e.button === 2 || e.button === 1 || e.ctrlKey || e.shiftKey ? 'turn' : 'pan'; pinch = null; });
+    el.addEventListener('pointermove', (e) => {
+      if (!P.has(e.pointerId)) return; const prev = P.get(e.pointerId); P.set(e.pointerId, [e.offsetX, e.offsetY]);
+      if (P.size === 2) { const [a, b] = [...P.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), g = Math.atan2(b[1] - a[1], b[0] - a[0]), mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2; if (pinch) { free(); this.cam.dist = clamp((this.cam.dist * pinch.d) / d, 30, 3200); this.cam.heading -= (g - pinch.g) / DEG; pan(mx - pinch.mx, my - pinch.my); this.touch(); } pinch = { d, g, mx, my }; moved += 9; return; }
+      const dx = e.offsetX - prev[0], dy = e.offsetY - prev[1]; moved += Math.abs(dx) + Math.abs(dy); if (moved < 4) return; free();
+      if (mode === 'pan') pan(dx, dy); else { this.cam.heading += dx * 0.32; this.cam.tilt = clamp(this.cam.tilt + dy * 0.22, 18, 89.5); } this.touch();
+    });
+    const up = (e) => { if (P.has(e.pointerId) && moved < 5 && P.size === 1 && e.button === 0) this.onTap?.(e.offsetX, e.offsetY, e); P.delete(e.pointerId); pinch = null; };
+    el.addEventListener('pointerup', up); el.addEventListener('pointercancel', (e) => P.delete(e.pointerId));
+    el.addEventListener('wheel', (e) => {
+      e.preventDefault(); if (!this.map) return; const f = Math.exp(clamp(e.deltaY, -120, 120) * 0.0016);
+      if (this.follow) { this.setNavDist(this.navDist * f); return; } free(); const c = this.cam, a = this.pick(e.offsetX, e.offsetY), d0 = c.dist; c.dist = clamp(c.dist * f, 25, 3200);
+      if (a) { const k = 1 - c.dist / d0; c.x += (a.x - c.x) * k; c.z += (a.z - c.z) * k; if (!this.map.indoor) c.y += (this.gy(c.x, c.z) - c.y) * 0.3; } this.touch();
+    }, { passive: false });
   }
 }
 
-// 화면에 겹쳐 놓는 HTML 이름표
+function splitLevels(pts) { const out = []; let cur = []; for (const p of pts) { if (cur.length && cur.at(-1)[2] !== p[2]) { if (cur.length > 1) out.push(cur); cur = []; } cur.push(p); } if (cur.length > 1) out.push(cur); return out; }
+export function inRing(r, x, z) { let c = false; const X = x * 10, Z = z * 10; for (let i = 0, n = r.length / 2, j = n - 1; i < n; j = i++) { const zi = r[i * 2 + 1], zj = r[j * 2 + 1]; if (zi > Z !== zj > Z && X < ((r[j * 2] - r[i * 2]) * (Z - zi)) / (zj - zi) + r[i * 2]) c = !c; } return c; }
+export const inPoly = (rs, x, z) => inRing(rs[0], x, z) && !rs.slice(1).some((h) => inRing(h, x, z));
+export function roomAt(f, x, z) { return f.rooms.find((r) => inPoly(r.r, x, z)) || f.stairs.find((r) => inPoly(r.r, x, z)) || null; }
+
+function makePlayer(U) {
+  const g = new T.Group();
+  const flat = (pts, y, color, a = 1, order = 32) => { const s = new T.Shape(pts.map(([x, z]) => new T.Vector2(x, -z))); const q = new T.ShapeGeometry(s); q.rotateX(-Math.PI / 2); q.translate(0, y, 0); const m = new T.Mesh(q, new T.MeshBasicMaterial({ color: hex(color), transparent: true, opacity: a, depthTest: false, depthWrite: false, side: T.DoubleSide })); m.renderOrder = order; m.frustumCulled = false; return m; };
+  const arrow = (k) => [[0, -1.25 * k], [0.86 * k, 0.95 * k], [0, 0.48 * k], [-0.86 * k, 0.95 * k]];
+  const cone = new T.Mesh(new T.CircleGeometry(4.6, 24, Math.PI / 2 - 0.62, 1.24).rotateX(-Math.PI / 2), new T.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, side: T.DoubleSide, vertexShader: 'varying vec2 vP; void main(){ vP=position.xz; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: 'precision highp float; varying vec2 vP; void main(){ float d=length(vP)/4.6; gl_FragColor=vec4(.35,.72,1.,.42*(1.-d)*(1.-d*.4)); }' }));
+  cone.renderOrder = 30; cone.frustumCulled = false; g.add(cone);
+  const ring = new T.Mesh(new T.RingGeometry(1.5, 1.66, 40).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: hex('#ffffff'), transparent: true, opacity: 0.55, depthTest: false, side: T.DoubleSide })); ring.renderOrder = 31; ring.frustumCulled = false; g.add(ring);
+  g.add(flat(arrow(1.32), 0.0, '#ffffff', 1, 32), flat(arrow(1), 0.02, '#1f8bff', 1, 33)); return g;
+}
+
+// 화면에 겹쳐 놓는 HTML 이름표와 표시
 export class LabelLayer {
-  constructor(el) { this.el = el; this.items = []; this.v = new T.Vector3(); }
-  set(items) {
-    this.el.textContent = ''; this.items = items;
-    for (const it of items) { const d = document.createElement('div'); d.className = 'lb ' + (it.cls || ''); d.textContent = it.text; this.el.append(d); it.el = d; it.on = true; }
+  constructor(el, view) { this.el = el; this.view = view; this.groups = new Map(); this.v = new T.Vector3(); this.max = 400; }
+  // items: {x,y,z,level,text,cls,max(보이는 최대 거리),min,pr(우선순위),html,force,click}
+  set(items, group = 'base') {
+    this.groups.get(group)?.forEach((i) => i.el.remove());
+    for (const it of items) { const d = document.createElement('div'); d.className = 'lb ' + (it.cls || ''); if (it.html) d.innerHTML = it.html; else d.textContent = it.text; if (it.click) { d.classList.add('hit'); d.addEventListener('click', it.click); } d.style.display = 'none'; this.el.append(d); it.el = d; it.on = false; it.bw = 0; }
+    this.groups.set(group, items); this.sorted = [...this.groups.values()].flat().sort((a, b) => (b.pr || 0) - (a.pr || 0)); this.view.touch();
   }
-  update(view) {
-    const boxes = [], W = view.w, H = view.h;
-    for (const it of this.items) {
-      this.v.set(it.x, it.y, it.z).project(view.camera);
-      let on = this.v.z < 1 && Math.abs(this.v.x) < 1.05 && Math.abs(this.v.y) < 1.05 && !it.hidden && (!it.max || view.cam.dist < it.max);
-      const x = (this.v.x * 0.5 + 0.5) * W, y = (0.5 - this.v.y * 0.5) * H;
-      if (on) { if (!it.bw) { it.bw = it.el.offsetWidth || it.text.length * 12; it.bh = it.el.offsetHeight || 18; }
-        const b = [x - it.bw / 2 - 3, y - it.bh / 2 - 2, x + it.bw / 2 + 3, y + it.bh / 2 + 2];
-        if (!it.force && boxes.some((o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1])) on = false; else boxes.push(b); }
-      if (on !== it.on) { it.el.style.display = on ? '' : 'none'; it.on = on; }
+  update() {
+    const V = this.view, boxes = [], W = V.w, H = V.h, D = V.cam.dist; let n = 0; const m = V.map; if (!m || !this.sorted) return;
+    const lv = V.level;
+    for (const it of this.sorted) {
+      let on = n < this.max && !(it.max && D > it.max) && !(it.min && D < it.min), x = 0, y = 0;
+      if (on && it.level !== undefined && !it.anyLevel) on = m.indoor ? V.exploded || it.level === lv : it.level == null || lv == null || it.level === lv || it.force;
+      if (on) { this.v.set(it.x, it.y + (m.indoor ? V.lift(it.level ?? lv) : 0) + (it.up || 0), it.z).project(V.camera); on = this.v.z < 1 && Math.abs(this.v.x) < 1.02 && Math.abs(this.v.y) < 1.02; x = (this.v.x * 0.5 + 0.5) * W; y = (0.5 - this.v.y * 0.5) * H; }
+      if (on) {
+        if (!it.bw) { it.el.style.display = ''; it.bw = it.el.offsetWidth || 40; it.bh = it.el.offsetHeight || 18; }
+        const px = it.pin ? 3 : 5, b = [x - it.bw / 2 - px, y - it.bh / 2 - 3, x + it.bw / 2 + px, y + it.bh / 2 + 3];
+        if (!it.force && boxes.some((o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1])) on = false; else { boxes.push(b); n++; }
+      }
+      if (on !== it.on || !on) { it.el.style.display = on ? '' : 'none'; it.on = on; }
       if (on) it.el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%)`;
     }
   }
