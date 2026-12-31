@@ -1,0 +1,10 @@
+<!doctype html><meta charset="utf-8"><canvas id="c" width="320" height="180" style="width:320px;height:180px"></canvas>
+<script type="module">
+import * as T from '/app/ui/vendor/three.js'; import { MapView, yawToHeading } from '/app/ui/js/view.js';
+const W = 320, H = 180, c = document.querySelector('#c'); const v = new MapView(c, { labels: null, dpr: 1, maxTrees: 60000, keep: true }); window.v = v; const cam = new T.PerspectiveCamera(54, W / H, 0.12, 3000); cam.rotation.order = 'YXZ'; const D = Math.PI / 180;
+window.open_ = async (k) => { await v.load(`/app/maps/${k}.tnm`); await v.built.ready; v.resize(W, H, 1); v.playerObj.visible = false; return [v.map.w, v.map.d]; };
+window.clear_ = (path, r) => { const nt = v.map.trees.length / 4; let n = 0; const G = v.built.trees; if (!G) return 0; const m4 = new T.Matrix4(), ps = new T.Vector3(); G.traverse((o) => { if (!o.isInstancedMesh) return; for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, m4); ps.setFromMatrixPosition(m4); if (path.some((q) => Math.hypot(-q[0] - ps.x, q[1] - ps.z) < r)) { m4.makeScale(0, 0, 0); o.setMatrixAt(i, m4); n++; } } o.instanceMatrix.needsUpdate = true; }); return n; };
+window.film = (list) => { const gl = v.renderer.getContext(), out = new Uint8Array(list.length * W * H), px = new Uint8Array(W * H * 4); list.forEach((q, n) => {
+  const x = -q.x, z = q.z, y = v.gy(x, z) + 1.6 + q.bob; cam.position.set(x, y, z); cam.rotation.set(q.pitch * D, -yawToHeading(q.yaw) * D, q.roll * D); cam.updateMatrixWorld(); v.U.uEye.value.copy(cam.position); v.U.uFocus.value.set(x, y, z); v.U.uFog.value.set(260, 1100); v.renderer.render(v.scene, cam); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const o = ((H - 1 - j) * W + i) * 4; out[n * W * H + j * W + i] = (px[o] * 77 + px[o + 1] * 150 + px[o + 2] * 29) >> 8; } }); let s = ''; for (let i = 0; i < out.length; i += 32768) s += String.fromCharCode(...out.subarray(i, i + 32768)); return btoa(s); }; window.ready = 1;
+</script>
