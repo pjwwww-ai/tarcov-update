@@ -1,4 +1,4 @@
 {
- "내용": "{\"version\":\"1.0.1\",\"notes\":[\"처음 켰을 때 타르코프와 같이 쓸 준비 목록이 나옵니다\",\"레이드에 들어가지 않고도 작은 창이 게임 위에 뜨는지 시험할 수 있습니다\",\"단축키는 게임이 앞에 있을 때만 듣습니다\"],\"minRuntime\":1,\"setup\":{\"url\":\"https://github.com/pjwwww-ai/tarcov-update/releases/download/v1.0.1/tarkov-navi-setup.exe\"},\"app\":{\"url\":\"https://github.com/pjwwww-ai/tarcov-update/releases/download/v1.0.1/app-1.0.1.asar.gz\",\"size\":10255093,\"sha256\":\"a21ad356a06e4deb5b7a2179ac5ac2708318b60f1fbe3bc05ba08cd1ef0de9b9\"}}",
- "서명": "4uRt0TfMRFaxmbERPjMWfhYnZY808TcRtjlLCfil4ivNIMmcH9B+brPCEQ4shRJx49Qr84itR5p6Oi5TY6vpDQ=="
+ "내용": "{\"version\":\"1.0.2\",\"notes\":[\"탈출구 안내가 출발한 쪽에서 열리는 곳만 고릅니다\",\"탈출구마다 필요한 준비물과 조건을 적었습니다\",\"가던 탈출구가 닫혀 있으면 F10으로 다른 탈출구를 찾습니다\",\"큰 창이 게임 위로 바로 뜹니다\"],\"minRuntime\":1,\"setup\":{\"url\":\"https://github.com/pjwwww-ai/tarcov-update/releases/download/v1.0.2/tarkov-navi-setup.exe\"},\"app\":{\"url\":\"https://github.com/pjwwww-ai/tarcov-update/releases/download/v1.0.2/app-1.0.2.asar.gz\",\"size\":10260331,\"sha256\":\"c8942df23520513b3ceb5f7edbcf6fa11ac762d586966f543160a3b7d49255c4\"}}",
+ "서명": "SELX73SJ56OaB2byt09glzqPpN6xu14iUa+VvFy7XNCqhvp9Nd0uu8OKpU/PWT2NDeNkS/jtLBZZaH/RBhGfDg=="
 }
