@@ -1,7 +1,7 @@
 // 안내: 고른 퀘스트의 자리를 모아 도는 순서를 정하고, 길을 찾고, 다음에 할 일을 알려 준다.
 import { Nav, nextTurn } from './nav.js';
 import { toWorld, yawToHeading, angDiff } from './view.js';
-import { ic, dist, josa } from './util.js';
+import { ic, dist } from './util.js';
 import { FLOOR } from './ko.js';
 import { gate, isScav, pickExit } from './exits.js';
 import { length, legs, short } from './inside.js';
@@ -60,7 +60,12 @@ export function say(i) {
 }
 // 층이 바뀌는 길이면 층마다 얼마나 가는지: 3층 20 m, 1층 15 m, 바깥 300 m
 export const steps = (i, m) => (i?.legs?.length > 1 ? i.legs.map((l, k, a) => `${!m.indoor && l.level === 1 && k === a.length - 1 ? '바깥' : short(m, l.level)}${l.len < 4 ? '' : ` ${dist(l.len)}`}`) : null);
-export const voiceLine = (i) => (i ? `${josa(i.name, '까지', '까지')} ${Math.round(i.len / 10) * 10 || 10} 미터. ${say(i)}` : '');
+const voiceLine = (i) => (i ? `${i.name}까지 ${Math.round(i.len / 10) * 10 || 10} 미터. ${say(i)}` : '');
+// 새 위치가 찍히면 다음 길을 말로. 작은 창을 켰으면 작은 창이, 아니면 큰 창이 말한다
+let spoken = ''; export function talk(S, i) { if (!S.settings.voice || !i?.live) return; const t = voiceLine(i); if (t === spoken) return; spoken = t; speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.lang = 'ko-KR'; u.rate = 1.1; speechSynthesis.speak(u); }
+
+// 게임에서 위치를 찍는 키의 이름
+export const shotKey = (S) => (S.game?.shotKey?.length ? S.game.shotKey.map((k) => ({ SysReq: 'PrtScn', Print: 'PrtScn', Mouse3: '마우스 옆 버튼', Mouse4: '마우스 옆 버튼 2', Mouse2: '휠 버튼' })[k] || k).join(' 또는 ') : 'PrtScn');
 
 // 지도 위 표시들
 export function pins(S, D, key, g, { onPick, big } = {}) {

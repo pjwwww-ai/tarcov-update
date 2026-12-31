@@ -3,13 +3,13 @@ import { MapView } from './view.js';
 import { baseLabels } from './labels.js';
 import { MAPS, mapName, FLAT } from './ko.js';
 import { S, D, QUEST, on, act, start, phone, now, duration } from './store.js';
-import { Guide, pins, say, steps } from './guide.js';
+import { Guide, pins, say, steps, talk, shotKey } from './guide.js';
 import { short, layered } from './inside.js';
-import { h, fill, icon, ic, dist, clock, mins, ago, day, trader, josa, $ } from './util.js';
+import { h, fill, icon, ic, dist, clock, ago, josa, $ } from './util.js';
 import { questTab } from './quests.js';
 import { recordTab } from './record.js';
 import { setupTab } from './setup.js';
-import { gate, isScav, NEED, has } from './exits.js';
+import { gate, isScav, NEED, has, listed, exitNames } from './exits.js';
 
 const mem = JSON.parse(localStorage.ui || '{}'); const save = () => (localStorage.ui = JSON.stringify(mem));
 export const ui = { tab: 'map', map: null, el: $('#panel'), again: () => tab(true), view: null, guide: null, openMap, fly, toast, menu, pop: null };
@@ -33,21 +33,22 @@ function toast(t, kind = '', ms = 5000, btns = []) { $('.toast')?.remove(); cons
 
 // ── 탭 ─────────────────────────────────────────────
 const TABS = [['map', '지도', 'map'], ['quest', '퀘스트', 'quest'], ['record', '생존 기록', 'chart'], ['setup', '설정', 'gear']].filter((t) => (!phone || ['map', 'quest'].includes(t[0])) && (QUEST || t[0] !== 'quest'));
-const WATCH = { map: ['raid', 'plan', 'settings', 'pos', 'quest', 'D', 'game'], quest: ['quest', 'D', 'mode', 'data'], record: ['raids', 'scan', 'mode'], setup: ['settings', 'game', 'keys', 'lan', 'update', 'data', 'scan'] };
+const WATCH = { map: ['raid', 'plan', 'settings', 'pos', 'quest', 'D', 'game', 'peek', 'screens'], quest: ['quest', 'D', 'mode', 'data'], record: ['raids', 'scan', 'mode'], setup: ['settings', 'game', 'keys', 'lan', 'update', 'data', 'scan'] };
 function tabs() { fill($('#tabs'), TABS.map(([k, n, i]) => h('button', { role: 'tab', 'aria-selected': String(ui.tab === k), onclick: () => { const side = $('#side'); if (phone && ui.tab === k) side.classList.toggle('shut'); else { side.classList.remove('shut'); go(k); } if (phone) setTimeout(size, 0); } }, icon(i, 19), n))); }
 export function go(k) { ui.tab = mem.tab = k; save(); tabs(); tab(); ui.el.scrollTop = 0; }
 function tab(keep) { const y = ui.el.scrollTop; ({ map: mapTab, quest: questTab, record: recordTab, setup: setupTab })[ui.tab](ui); if (keep) ui.el.scrollTop = y; }
 
 // 처음 준비: 게임과 같이 쓰려면 한 번 해 둘 것들. 다 되면 스스로 줄어든다
 function first() {
-  if (phone || S.raid || !S.settings.start) return null; const g = S.game || {}, t = S.settings.told || {}, only = !g.shotKey?.length || g.shotKey.every((k) => /^(SysReq|Print)$/.test(k)); const bye = () => act('settings', { start: false });
+  if (phone || S.raid || !S.settings.start) return null; const g = S.game || {}, t = S.settings.told || {}, only = !g.shotKey?.length || g.shotKey.every((k) => /^(SysReq|Print)$/.test(k)); const bye = () => act('settings', { start: false }), two = S.screens?.n > 1;
   const L = [
     [!!g.logs, '게임 기록 찾기', '타르코프가 깔린 폴더를 골라 주세요.', ['고르기', () => act('folder', { what: 'logs' })]],
-    [g.fs != null && g.fs !== 0, '게임 화면을 테두리 없음으로', g.fs === 0 ? '지금은 전체 화면이라 작은 창이 가려집니다. 게임 설정의 그래픽에서 바꿔 주세요.' : '게임을 한 번 켜면 확인합니다.'],
+    [g.fs != null && g.fs !== 0, '게임 화면을 테두리 없음으로', g.fs === 0 ? '지금은 전체 화면이라 화면의 탈출구 목록을 읽지 못할 수 있습니다. 게임 설정의 그래픽에서 바꿔 주세요.' : '게임을 한 번 켜면 확인합니다.'],
+    two ? [S.screens.apart, '이 창을 옆 모니터에 두기', '게임이 없는 모니터로 끌어다 놓으면 다음에도 그 자리에 열립니다. 게임 화면 위에는 아무것도 띄우지 않습니다.'] : null,
     [!only, '스크린샷 키 넣기', '게임 설정의 조작에서 ‘스크린샷’ 둘째 칸에 마우스 옆 버튼처럼 누르기 쉬운 키를 넣어 주세요. PrtScn은 윈도우 캡처 도구가 가로챌 수 있습니다.'],
-    [t.test, '작은 창 시험', '누르고 게임으로 돌아가면 15초 동안 게임 위에 떠 있습니다.', ['시험', () => act('overlay', { cmd: 'test', map: ui.map })]],
+    two ? null : [t.test, '작은 창 시험', '모니터가 하나면 게임 위에 작은 창을 띄울 수 있습니다. 누르고 게임으로 돌아가면 15초 동안 떠 있습니다.', ['시험', () => act('overlay', { cmd: 'test', map: ui.map })]],
     [t.pos, '레이드에서 스크린샷 한 번', '누르면 내 위치와 보는 방향이 지도에 찍힙니다.'],
-  ], n = L.filter((x) => x[0]).length;
+  ].filter(Boolean), n = L.filter((x) => x[0]).length;
   return h('section.s.first', {}, h('h3', {}, n === L.length ? '준비가 끝났습니다' : `타르코프와 같이 쓸 준비 ${n}/${L.length}`, h('button.link', { onclick: bye }, n === L.length ? '닫기' : '그만 보기')), L.map(([ok, name, sub, b]) => h(`div.li${ok ? '.done' : ''}`, {}, h('span.dot', { html: ok ? ic('check', 13, 2.8) : '' }), h('span.t', {}, h('b', {}, name), ok ? null : h('small', {}, sub)), b && (!ok || name === '작은 창 시험') ? h(`button.btn.sm${ok ? '' : '.pri'}`, { onclick: b[1] }, b[0]) : null)));
 }
 // 층이 여럿인 실내 맵(연구소 등): 층마다 탈출구와 방
@@ -58,14 +59,19 @@ function layerGuide(ex) {
     const out = ex.filter((e) => lvl(e) === f.level).map((e) => e.name), rooms = [...new Set(base.filter((b) => (b.levels?.length ? b.levels : [b.level]).includes(f.level)).map((b) => b.text))], t = short(m, f.level), rest = f.ko.replace(t, '').trim();
     return h(`button.li.ext${view.level === f.level ? '.on' : ''}`, { onclick: () => floorTo(f.level) }, h('span.lv', {}, t), h('span.t', {}, view.player?.level === f.level || rest ? h('b', {}, [rest, view.player?.level === f.level ? '지금 있는 층' : null].filter(Boolean).join(' · ')) : null, out.length ? h('small.ex', {}, `탈출구 ${out.join(', ')}`) : null, rooms.length ? h('small', {}, rooms.join(', ')) : null)); }));
 }
+// 게임의 탈출구 목록을 읽었는지
+function listText() {
+  const r = S.raid, o = r?.open, again = (t) => (phone || !S.settings.exits ? null : h('button.link', { onclick: () => act('exits') }, t)); if (!r?.t0) return '레이드에서 O 키를 두 번 누르면 이번 판에 열리는 탈출구를 화면에서 읽어 표시합니다.';
+  if (o) return [h('b', {}, `게임 목록에서 이번 판 탈출구 ${exitNames(S, D, r.map).length}곳을 읽었습니다${o.sure ? '' : ' (덜 읽었을 수 있음)'}. `), again('다시 읽기')]; if (S.peek?.on) return h('b', {}, '게임에서 O 키를 두 번 누르세요. 이번 판 탈출구를 읽습니다.'); return ['게임에서 O 키를 두 번 누르면 이번 판에 열리는 탈출구가 나옵니다. ', again('지금 읽기')];
+}
 function mapTab() {
   const M = D.maps[ui.map], end = S.plan?.end, me = S.pos?.map === ui.map ? S.pos : null, gap = (e) => (me ? Math.hypot(e.x - me.x, e.z - me.z) : null); const scav = isScav(S); const all = M ? M.ex : [], ex = all.filter((e) => e.f === 'shared' || e.f === (scav ? 'scav' : 'pmc')).map((e) => ({ e, w: gate(S, e) })).sort((a, b) => (a.w.t > 2) - (b.w.t > 2) || (me ? gap(a.e) - gap(b.e) : Math.min(a.w.t, 2) - Math.min(b.w.t, 2)));
-  const row = (id, name, sub, cls, i, v, e, off) => h(`button.li${end === id ? '.on' : ''}${off ? '.no' : ''}${e ? '.ext' : ''}`, { onclick: () => { act('end', { id }); if (e) fly(e); } }, h(`span.dot.${cls}`, { html: ic(i, 13, 2.4) }), h('span.t', {}, h('b', {}, name), sub ? h('small', {}, sub) : null), v != null || e ? h('span.v', {}, [e && lvl(e) != null ? short(view.map, lvl(e)) : null, v != null ? dist(v) : null].filter(Boolean).join(' · ')) : null);
+  const row = (id, name, sub, cls, i, v, e, off, seen) => h(`button.li${end === id ? '.on' : ''}${off ? '.no' : ''}${e ? '.ext' : ''}`, { onclick: () => { act('end', { id }); if (e) fly(e); } }, h(`span.dot.${cls}`, { html: ic(i, 13, 2.4) }), h('span.t', {}, h('b', {}, name), seen ? h('small.ex', {}, '이번 판 목록에 있음') : null, sub ? h('small', {}, sub) : null), v != null || e ? h('span.v', {}, [e && lvl(e) != null ? short(view.map, lvl(e)) : null, v != null ? dist(v) : null].filter(Boolean).join(' · ')) : null);
   const auto = guide?.end && end === 'auto' ? guide.end.name : null, L = S.settings.layers, lay = [['extract', '탈출구', 'exit'], ['transit', '맵 이동', 'swap'], ['quest', '퀘스트', 'target'], ['boss', '보스', 'skull'], ['lock', '잠긴 문', 'lock'], ['switch', '스위치', 'bolt'], ['hazard', '위험 지역', 'warn'], ['btr', 'BTR 정류장', 'bus'], ['gun', '거치 총', 'gun']].filter((l) => QUEST || l[0] !== 'quest');
   const extra = (S.plan?.extra || []).filter((x) => x.map === ui.map), big = loaded && loaded === ui.map ? view.houses.list.filter((q) => q.names.length) : []; const set = (p) => act('settings', p), needs = scav ? [] : Object.keys(NEED).filter((n) => ex.some(({ e }) => e.need?.includes(n)));
   const LG = layerGuide([...ex.map((x) => x.e), ...(M?.tr || [])]), few = view?.map?.floors.length < 5; fill(ui.el, first(), few ? LG : null,
-    h('section.s', {}, h('h3', {}, '어디로 나갈까요', phone ? null : h('span.seg', { style: { padding: '2px' } }, [['pmc', 'PMC'], ['scav', '스캐브']].map(([k, n]) => h(`button${(scav ? 'scav' : 'pmc') === k ? '.on' : ''}`, { onclick: () => set({ faction: k }), disabled: !!S.raid?.side }, n)))), ex.length ? h('p.sub', {}, S.raid?.fromKo && !scav ? `${S.raid.fromKo}에서 출발한 판입니다. ` : S.mode === 'pvp-season' && !scav ? '시즌 PvP 조건입니다. ' : '', '게임에서 O 키를 두 번 누르면 이번 판에 열리는 탈출구가 나옵니다.') : null, needs.length ? h('div.have', {}, h('span', {}, '갖춘 것'), needs.map((n) => h(`button.chip${has(S, n) ? '.on' : ''}`, { 'aria-pressed': String(has(S, n)), title: NEED[n][1], onclick: () => set({ have: { [n]: !has(S, n) } }) }, NEED[n][0]))) : null,
-      row('auto', '가까운 탈출구 자동', auto ? `지금은 ${auto}` : '들를 곳을 다 돈 뒤 가장 가까운 곳', 'pmc', 'flag'), ex.map(({ e, w }) => row(e.id, e.name, w.how || (e.sw.length ? `스위치: ${e.sw.join(', ')}` : ''), e.f, 'exit', gap(e), e, w.t > 2)), M?.tr.map((e) => row(e.id, e.name, e.cond || '다른 맵으로 이동', 'tr', 'swap', gap(e), e)), h(`button.li${end == null ? '.on' : ''}`, { onclick: () => act('end', { id: null }) }, h('span.dot', { html: ic('x', 13, 2.6) }), h('span.t', {}, h('b', {}, '탈출구 안내 안 함'))),
+    h('section.s', {}, h('h3', {}, '어디로 나갈까요', phone ? null : h('span.seg', { style: { padding: '2px' } }, [['pmc', 'PMC'], ['scav', '스캐브']].map(([k, n]) => h(`button${(scav ? 'scav' : 'pmc') === k ? '.on' : ''}`, { onclick: () => set({ faction: k }), disabled: !!S.raid?.side }, n)))), ex.length ? h('p.sub', {}, S.raid?.fromKo && !scav ? `${S.raid.fromKo}에서 출발한 판입니다. ` : S.mode === 'pvp-season' && !scav ? '시즌 PvP 조건입니다. ' : '', listText()) : null, needs.length ? h('div.have', {}, h('span', {}, '갖춘 것'), needs.map((n) => h(`button.chip${has(S, n) ? '.on' : ''}`, { 'aria-pressed': String(has(S, n)), title: NEED[n][1], onclick: () => set({ have: { [n]: !has(S, n) } }) }, NEED[n][0]))) : null,
+      row('auto', '가까운 탈출구 자동', auto ? `지금은 ${auto}` : '들를 곳을 다 돈 뒤 가장 가까운 곳', 'pmc', 'flag'), ex.map(({ e, w }) => row(e.id, e.name, w.how || (e.sw.length ? `스위치: ${e.sw.join(', ')}` : ''), e.f, 'exit', gap(e), e, w.t > 2, listed(S.raid, e) > 0)), M?.tr.map((e) => row(e.id, e.name, e.cond || '다른 맵으로 이동', 'tr', 'swap', gap(e), e)), h(`button.li${end == null ? '.on' : ''}`, { onclick: () => act('end', { id: null }) }, h('span.dot', { html: ic('x', 13, 2.6) }), h('span.t', {}, h('b', {}, '탈출구 안내 안 함'))),
       !M ? h('div.empty', {}, D.at ? '이 맵의 탈출구 자료가 아직 없습니다.' : '탈출구 자료를 아직 받지 못했습니다.', h('div', {}, h('button.btn', { onclick: () => act('data') }, '다시 받기'))) : null),
     few ? null : LG, big.length ? h('section.s', {}, h('h3', {}, '큰 건물 안쪽 보기'), h('div.chips', {}, big.map((q) => h(`button.chip${view.house === q ? '.on' : ''}`, { onclick: () => (view.house === q ? view.leave() : view.enter(q)) }, icon('house', 14, 2), view.houses.name(q))))) : null,
     extra.length ? h('section.s', {}, h('h3', {}, '직접 찍은 곳', h('button.link', { onclick: () => act('target', { clear: true }) }, '모두 지우기')), extra.map((x) => h('div.li', {}, h('span.dot', { style: { background: 'var(--amber)' }, html: ic('pin', 13, 2.2) }), h('span.t', {}, h('b', {}, x.name)), h('button.btn.sm', { onclick: () => act('target', { remove: x.id }) }, '지우기')))) : null,
@@ -92,7 +98,8 @@ const where = () => { const p = view.player, q = p?.in; return !q ? null : q.h ?
 function hud() {
   const H = $('#hud'), i = guide.info, q = (c) => $(c, H); q('.guide')?.remove(); q('.tip')?.remove();
   if (i && loaded) {
-    const st = steps(i, view.map), rot = i.rel ?? 0, main = i.live ? say(i) || dist(i.len) : dist(i.len); H.append(h(`div.card.guide${i.exit ? '.exit' : ''}`, { role: 'status' }, h('div.a', {}, h('span', { html: ic(i.live ? 'up' : 'target', 42, 2.6), style: { transform: `rotate(${rot}deg)`, display: 'grid' } })), h('div.b', {}, h('div.m', {}, main), h('div.n', {}, i.name), h('div.o', {}, [i.floor, i.dy ? `${i.dy > 0 ? '위로' : '아래로'} ${Math.abs(i.dy)} m` : null, i.text].filter(Boolean).join(' · ')), st ? h('div.st', {}, st.map((t, k) => [k ? icon('stairs', 13, 2.2) : null, h('span', {}, t)])) : null), h('div.f', {}, h('span', {}, `${dist(i.len)} · 약 ${Math.max(1, Math.round(i.nextTime / 6e4))}분`), i.left > 1 ? h('span', {}, `모두 ${i.left}곳 ${dist(i.total)}`) : null, h('button.btn.sm', { onclick: skip, title: i.exit ? '이 탈출구가 닫혀 있으면 다음으로 가까운 곳을 찾습니다' : '이 목표는 다녀온 것으로 하고 다음으로' }, i.exit ? '다른 탈출구' : '다음 목표'))));
+    const st = steps(i, view.map), rot = i.rel ?? 0, main = i.live ? say(i) || dist(i.len) : dist(i.len); H.append(h(`div.card.guide${i.exit ? '.exit' : ''}`, { role: 'status' }, h('div.a', {}, h('span', { html: ic(i.live ? 'up' : 'target', 42, 2.6), style: { transform: `rotate(${rot}deg)`, display: 'grid' } })), h('div.b', {}, h('div.m', {}, main), h('div.n', {}, i.name), h('div.o', {}, [i.floor, i.dy ? `${i.dy > 0 ? '위로' : '아래로'} ${Math.abs(i.dy)} m` : null, i.text].filter(Boolean).join(' · ')), st ? h('div.st', {}, st.map((t, k) => [k ? icon('stairs', 13, 2.2) : null, h('span', {}, t)])) : null, i.exit && S.peek?.on && !S.raid?.open ? h('div.st', {}, 'O 두 번 누르면 이번 판에 열린 곳으로 다시 고릅니다') : null), h('div.f', {}, h('span', {}, `${dist(i.len)} · 약 ${Math.max(1, Math.round(i.nextTime / 6e4))}분`), i.left > 1 ? h('span', {}, `모두 ${i.left}곳 ${dist(i.total)}`) : null, h('button.btn.sm', { onclick: skip, title: i.exit ? '이 탈출구가 닫혀 있으면 다음으로 가까운 곳을 찾습니다' : '이 목표는 다녀온 것으로 하고 다음으로' }, i.exit ? '다른 탈출구' : '다음 목표'))));
+  } else if (loaded && S.raid?.t0 && S.raid.map === loaded && !S.pos) { const o = S.raid.open; H.append(h('div.card.tip', {}, h('b', {}, o ? `이번 판 탈출구: ${exitNames(S, D, loaded).join(', ')}` : S.settings.exits ? 'O 키를 두 번 누르면 이번 판 탈출구를 읽습니다' : '내 위치를 아직 모릅니다'), h('div', {}, `스크린샷 키(${shotKey(S)})를 한 번 누르면 ${o ? '가장 가까운 탈출구로 안내합니다' : '내 위치가 찍힙니다'}.`)));
   } else if (loaded && !S.pos && (guide.list.some((t) => !t.done && !t.seen))) H.append(h('div.card.tip', {}, h('b', {}, '어디서 출발하나요?'), h('div', {}, phone ? '게임에서 스크린샷 키를 누르면 내 위치에서 길을 잇습니다.' : '지도를 눌러 출발할 곳을 정하거나, 레이드 안에서 스크린샷 키를 눌러 내 위치를 찍으세요.')));
   last();
   if (!q('.ctl')) H.append(h('div.card.ctl', {}, h('button.cmp', { title: '북쪽을 위로', onclick: () => { if (view.follow) { view.northUp = !view.northUp; view.setFollow(true); } else view.fly({ heading: view.map.up }); } }, h('span#nd', { html: '<svg viewBox="0 0 24 24" width="24" height="24"><path d="M12 2.500 16 12H8Z" fill="#ff6257"/><path d="M12 21.500 8 12h8Z" fill="#8c9aa4"/></svg>' })), h('div.two', {}, h('button', { title: '가까이', onclick: () => zoom(0.7) }, icon('plus', 20, 2.2)), h('button', { title: '멀리', onclick: () => zoom(1.43) }, icon('minus', 20, 2.2))), h('button', { title: '맵 전체 보기', onclick: () => { if (view.map.indoor) view.setFloor(null); view.fit(); floors(); } }, icon('layers', 20)), h('button#me', { title: '내 위치 따라가기', onclick: () => { view.plain = false; if (view.player) view.setFollow(!view.follow); else toast('아직 내 위치를 모릅니다. 레이드 안에서 스크린샷 키를 누르면 찍힙니다.'); } }, icon('arrow', 20)))); $('#me').classList.toggle('on', view.follow);
@@ -123,8 +130,8 @@ const size = () => { view.resize($('#stage').clientWidth, $('#stage').clientHeig
 
 function patch(p) {
   if (p.quest || p.plan || p.settings || p.D || p.raid !== undefined || p.pos !== undefined) replan(p.pos ? 0 : 30);
-  if (p.map && (S.raid || !loaded)) openMap(p.map); if ('pos' in p) { if (p.pos && p.pos.map !== loaded) openMap(p.pos.map); else if (p.pos) { const first = !view.player; view.setPlayer(p.pos, first ? 0 : 900); trail(); if (first || view.follow) view.setFollow(true); anim = performance.now() + 4000; hud(); } else { view.setPlayer(null); view.setTrail(null); hud(); } }
-  if ('raid' in p || p.game || p.update || p.link !== undefined || p.D) bar(); if (p.skip) skip(); if (p.settings) quality();
+  if (p.map && (S.raid || !loaded)) openMap(p.map); if ('pos' in p) { if (p.pos && p.pos.map !== loaded) openMap(p.pos.map); else if (p.pos) { const first = !view.player; view.setPlayer(p.pos, first ? 0 : 900); trail(); if (first || view.follow) view.setFollow(true); anim = performance.now() + 4000; hud(); if (!phone && !S.settings.overlay.on) setTimeout(() => talk(S, guide.info), 500); } else { view.setPlayer(null); view.setTrail(null); hud(); } }
+  if ('raid' in p || p.game || p.update || p.link !== undefined || p.D) bar(); if (p.peek || ('raid' in p && !p.pos)) hud(); if (p.skip) skip(); if (p.key === 'zoom') { view.cycle(); mem.nav = view.navDist; save(); } if (p.key === 'all') view.follow ? view.fit() : view.setFollow(true); if (p.settings) quality();
   if (p.toast) { const r = (S.raids || []).find((x) => x.id === p.toast.raid); toast(p.toast.text, p.toast.kind, p.toast.ms, p.toast.kind === 'ask' && r && !phone ? [['살았음', () => act('raid', { id: r.id, result: 'survived' })], ['죽었음', () => act('raid', { id: r.id, result: 'dead' })]] : []); }
   if (WATCH[ui.tab].some((k) => k in p) && !(ui.tab === 'setup' && ui.busy)) tab(true);
 }
@@ -132,7 +139,7 @@ let qual; function quality() { const q = S.settings.quality; if (q === qual) ret
 
 (async () => {
   await start(); view = ui.view = new MapView($('#c'), { labels: $('#l'), fog: [2.2, 5], power: 'default' }); guide = ui.guide = new Guide(view, act); guide.onInfo = () => { hud(); dirty(); };
-  view.onDirty = dirty; view.onTap = tap; view.onFollow = () => $('#me')?.classList.toggle('on', view.follow); view.onFloor = () => { floors(); last(); }; view.onHouse = () => { floors(); last(); if (ui.tab === 'map') tab(true); }; view.controls(); new ResizeObserver(size).observe($('#stage'));
+  view.navDist = mem.nav || view.navDist; view.onDirty = dirty; view.onTap = tap; view.onFollow = () => $('#me')?.classList.toggle('on', view.follow); view.onFloor = () => { floors(); last(); }; view.onHouse = () => { floors(); last(); if (ui.tab === 'map') tab(true); }; view.controls(); new ResizeObserver(size).observe($('#stage'));
   ui.tab = TABS.some((t) => t[0] === mem.tab) ? mem.tab : 'map'; quality(); on(patch); bar(); tabs(); tab(); if (phone) $('#side').classList.add('shut'); await openMap(S.raid?.map || S.pos?.map || S.map || mem.map || (S.raids || []).at(-1)?.map || 'customs'); let beat = 0; setInterval(() => { if (document.hidden) return; bar(); last(); if (S.raid?.t0 && ++beat % 30 === 0) replan(); }, 1000); // 시간이 지나 열리고 닫히는 탈출구가 있다
   addEventListener('keydown', (e) => { if (e.key === 'Escape') closePop(); if (/INPUT/.test(e.target.tagName)) return; if (e.key === '+' || e.key === '=') zoom(0.8); if (e.key === '-') zoom(1.25); }); document.addEventListener('visibilitychange', dirty); act('ready'); window.app = { ui, S, view, guide };
 })();

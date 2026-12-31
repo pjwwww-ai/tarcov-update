@@ -7,6 +7,7 @@ export function h(tag, props, ...kids) {
 export function add(e, kids) { for (const k of kids.flat(9)) if (k != null && k !== false) e.append(k instanceof Node ? k : document.createTextNode(k)); return e; }
 export const fill = (e, ...kids) => { e.replaceChildren(); return add(e, kids); };
 export const $ = (q, r = document) => r.querySelector(q);
+export const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 const P = {
   map: '<path d="M9 4 3 6.5v13L9 17l6 3 6-2.5v-13L15 7 9 4Z"/><path d="M9 4v13M15 7v13"/>', quest: '<path d="M7 3h10a2 2 0 0 1 2 2v16l-7-4-7 4V5a2 2 0 0 1 2-2Z"/>', chart: '<path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/>',

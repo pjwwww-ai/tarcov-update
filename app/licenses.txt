@@ -6,7 +6,7 @@ CC BY-NC-SA 4.0
 ==============================================================================
 
 Maps: the-hideout/tarkov-dev-svg-maps contributors, https://github.com/the-hideout/tarkov-dev-svg-maps
-Maps of The Labyrinth, The Lab and Icebreaker: re3mr and tarkov.dev contributors, https://reemr.se/ , https://tarkov.dev/
+Maps of The Labyrinth and Icebreaker, stairwells of the Shoreline resort: re3mr, https://reemr.se/
 Licensed under Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International
 https://creativecommons.org/licenses/by-nc-sa/4.0/legalcode
 
@@ -261,7 +261,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ==============================================================================
-tesseract.js, tesseract.js-core, kor.traineddata
+tesseract.js, tesseract.js-core, kor.traineddata, eng.traineddata
 Apache License 2.0, https://github.com/naptha/tesseract.js , https://github.com/tesseract-ocr/tessdata
 ==============================================================================
 

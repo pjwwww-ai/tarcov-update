@@ -142,6 +142,8 @@ export class MapView {
     return { x: p.x, z: p.z, y: p.gy + this.lift(this.level), dist: this.navDist, tilt: clamp(33 + (this.navDist - 60) * 0.055, 33, 62), heading: this.northUp ? this.map.up : p.heading, shift: this.northUp ? 0 : 0.42 / Math.max(1, tall * 0.8) };
   }
   setFollow(on, ms = 700) { this.follow = on && !!this.player; if (this.follow) { const p = this.player; this.setHouse((!this.plain && p.in?.h) || null); if (p.level !== this.level) this.setFloor(p.level); } if (this.follow) this.fly(this.navCam(), ms); this.onFollow?.(this.follow); }
+  // 가까이·멀리 키. 큰 건물 안에서는 지도로 넘어가고, 한 바퀴 돌면 건물 보기로 돌아온다
+  cycle() { const Z = [60, 110, 200, 360], z = Z.find((q) => q > this.navDist + 1) ?? Z[0]; if (this.player?.in?.h) this.plain = this.house ? true : z > 60 && this.plain; this.navDist = z; this.setFollow(true); }
   setNavDist(d) { if (this.house && this.follow) this.houseZoom = clamp((this.houseZoom * this.navDist) / d, 0.5, 6); else this.navDist = clamp(d, 35, 700); if (this.follow) this.fly(this.navCam(), 300); }
 
   // ── 내 위치 ─────────────────────────────

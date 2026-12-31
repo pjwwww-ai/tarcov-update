@@ -1,16 +1,19 @@
-// 게임 위에 떠 있는 작은 창. 마우스는 게임으로 그대로 지나간다.
+// 게임 위에 떠 있는 작은 창(켠 사람만). 마우스는 게임으로 그대로 지나간다.
+// 꺼 둔 동안에는 지도를 만들지 않고, 보이지 않는 채로 화면 글자 읽기만 맡는다.
 import { MapView } from './view.js';
 import { baseLabels } from './labels.js';
 import { mapName, FLAT } from './ko.js';
 import { S, D, on, act, start, now, duration } from './store.js';
-import { Guide, pins, say, voiceLine } from './guide.js';
+import { Guide, pins, say, talk, shotKey } from './guide.js';
+import { exitNames } from './exits.js';
 import { strip, short } from './inside.js';
 import { h, fill, ic, dist, clock, ago, $ } from './util.js';
 import { readImage } from './ocr.js';
+import { look } from './look.js';
 
-let view, guide, loaded = null, shown = false, raf = 0, prev = 0, anim = 0, planT, spoken = '', noteT; const box = $('#box'); const G = {};
+let view, guide, loaded = null, shown = false, raf = 0, prev = 0, anim = 0, planT, noteT; const box = $('#box'); const G = {};
 window.app = { ready: false, S, get g() { return guide; }, get view() { return view; } };
-const want = () => S.raid?.map || S.pos?.map || S.map;
+const want = () => S.raid?.map || S.pos?.map || S.map, need = () => S.settings.overlay.on || S.overlay.big || S.overlay.edit || S.overlay.test > now();
 async function open(k) {
   if (!k || k === loaded || FLAT.has(k)) return; loaded = k; const m = await view.load(`/maps/${k}.tnm`); if (loaded !== k) return; guide.open(m, k); view.labels.set(baseLabels(m)); await view.built.ready; me(0); replan(); frame(); hud(); app.ready = true;
 }
@@ -23,7 +26,7 @@ function frame() {
 }
 function hud() {
   const i = guide?.info, T = $('#top'), p = S.pos?.map === loaded ? S.pos : null, r = S.raid; T.className = i && S.settings.overlay.hud ? `on${i.exit ? ' exit' : ''}` : ''; if (i) fill(T, h('div.a', {}, h('span', { html: ic('up', 30, 2.8), style: { transform: `rotate(${i.rel ?? 0}deg)` } })), h('div.b', {}, h('div.m', {}, say(i) || dist(i.len)), h('div.n', {}, h('b', {}, i.name), ` ${[i.floor, i.dy ? `${i.dy > 0 ? '위' : '아래'} ${Math.abs(i.dy)} m` : null, dist(i.len)].filter(Boolean).join(' · ')}`), i.warn ? h('div.w', {}, i.warn) : null));
-  const key = S.game?.shotKey?.length ? S.game.shotKey.map((k) => ({ SysReq: 'PrtScn' })[k] || k).join(' 또는 ') : 'PrtScn'; const W = $('#wait'); W.className = !p && !S.overlay.big ? 'on' : ''; $('#l').style.visibility = W.className ? 'hidden' : ''; if (!p) fill(W, h('b', {}, mapName(loaded || '')), S.overlay.test && !r ? '시험 중입니다. 레이드에서는 저절로 나타납니다' : r && !r.t0 ? '곧 시작합니다' : `스크린샷 키(${key})를 누르면 내 위치가 뜹니다`); floor(); foot();
+  const key = shotKey(S), o = r?.open; const W = $('#wait'); W.className = !p && !S.overlay.big ? 'on' : ''; $('#l').style.visibility = W.className ? 'hidden' : ''; if (!p) fill(W, h('b', {}, mapName(loaded || '')), S.overlay.test && !r ? '시험 중입니다. 레이드에서는 저절로 나타납니다' : r && !r.t0 ? '곧 시작합니다' : [o ? h('div', {}, `이번 판 탈출구: ${exitNames(S, D, loaded).join(', ')}`) : S.peek?.on ? h('div', {}, 'O 두 번: 이번 판 탈출구 읽기') : null, h('div', {}, `스크린샷 키(${key}): ${o ? '가까운 탈출구로 안내' : '내 위치'}`)]); $('#peek').className = p && S.peek?.on && !S.overlay.big ? 'on' : ''; floor(); foot();
 }
 // 층 막대: 지금 층과 다음에 갈 층
 function floor() { const L = view.map && view.player && !S.overlay.big ? strip(view, guide.info) : null, e = $('#fl'); e.className = L ? 'on' : ''; fill(e, L?.map((q) => h(`div${q.on ? '.on' : q.go ? '.go' : ''}`, {}, q.t, q.go ? h('span', { html: ic(q.go > 0 ? 'up' : 'dn', 11, 3.4) }) : null))); }
@@ -31,19 +34,21 @@ function floor() { const L = view.map && view.player && !S.overlay.big ? strip(v
 function where() { const p = view.player, q = p?.in; if (!q) return null; return q.h ? `${view.houses.name(q.h, p)} ${short(view.map, q.level)}` : `건물 안${q.name ? ` · ${q.name}` : ''}`; }
 function foot() { const p = S.pos?.map === loaded ? S.pos : null, r = S.raid, dur = duration(r), left = r?.t0 && dur && r.side !== 'scav' ? dur * 6e4 - (now() - r.t0) : null, a = p ? now() - p.t : 0, w = p && where(); fill($('#foot'), p ? h(`span${a > 9e4 ? '.old' : ''}`, {}, `위치 ${ago(p.t, now())}`) : h('span', { style: { visibility: 'hidden' } }), w ? h('span.in', {}, w) : null, r?.t0 ? h(`span${left != null && left < 6e5 ? '.low' : ''}`, {}, left != null ? `${clock(left)} 남음` : clock(now() - r.t0)) : null); }
 function note(t) { const n = $('#note'); n.className = `on ${t.kind || ''}`; n.textContent = t.text; clearTimeout(noteT); noteT = setTimeout(() => (n.className = ''), t.ms || 6000); }
-function talk() { const i = guide.info; if (!S.settings.voice || !i?.live) return; const t = voiceLine(i); if (t === spoken) return; spoken = t; speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.lang = 'ko-KR'; u.rate = 1.1; speechSynthesis.speak(u); }
 
 const dirty = () => { if (!raf) raf = requestAnimationFrame(draw); };
 function draw(t) { raf = 0; if (!view.map || (!shown && !G.test)) return; if (t - prev < 31) return dirty(); prev = t; if (view.render(t) || t < anim) dirty(); }
 const size = () => { view.resize(innerWidth, innerHeight, { low: 1, mid: Math.min(1.25, devicePixelRatio), high: Math.min(2, devicePixelRatio) }[S.settings.quality] || 1); frame(); dirty(); };
 function patch(p) {
-  if ('shown' in p) { shown = p.shown; dirty(); return; } const k = want(); if (k && k !== loaded) { open(k); return; } if ('pos' in p) { me(); if (p.pos) { if (!S.overlay.big) view.setFollow(true); setTimeout(talk, 500); } else frame(); hud(); }
-  if (p.quest || p.plan || p.D || p.raid !== undefined || 'pos' in p || p.settings) replan(p.pos ? 0 : 40); if (p.overlay || p.settings) { if (p.settings) turn(); p.settings ? size() : frame(); hud(); } if ('raid' in p) hud(); if (p.toast) note(p.toast); if (p.skip) { const i = guide.info; if (i) act(i.exit ? 'shut' : 'visit', { id: i.id }); }
+  if ('shown' in p) shown = p.shown; if (!view) { if (!need()) return; make(); return; } if ('shown' in p) { dirty(); return; } const k = want(); if (k && k !== loaded) { open(k); return; } if ('pos' in p) { me(); if (p.pos) { if (!S.overlay.big) view.setFollow(true); setTimeout(() => S.settings.overlay.on && talk(S, guide.info), 500); } else frame(); hud(); }
+  if (p.quest || p.plan || p.D || p.raid !== undefined || 'pos' in p || p.settings) replan(p.pos ? 0 : 40); if (p.overlay || p.settings) { if (p.settings) turn(); p.settings ? size() : frame(); hud(); } if ('raid' in p || p.peek) hud(); if (p.toast) note(p.toast); if (p.skip) { const i = guide.info; if (i) act(i.exit ? 'shut' : 'visit', { id: i.id }); }
 }
 // 큰 건물 안에서 가까이·멀리 키: 건물 보기에서 지도로 넘어가고, 한 바퀴 돌면 건물 보기로 돌아온다
 function turn() { const z = S.settings.overlay.zoom, was = G.zoom; G.zoom = z; if (was === z || !view.player?.in?.h) return; view.plain = view.house ? true : z > 60 && view.plain; }
+function make() {
+  view = new MapView($('#c'), { labels: $('#l'), alpha: false, fog: [2.2, 5], power: 'low-power', maxTrees: 5000, pad: [0.24, 0.12], span: 100 }); guide = new Guide(view, act); guide.onInfo = () => { hud(); dirty(); }; view.onDirty = dirty; G.zoom = S.settings.overlay.zoom; view.onHouse = view.onFloor = () => { if (guide.nav) { floor(); foot(); } }; view.controls(); G.test = !!window.acts;
+  addEventListener('resize', size); size(); let beat = 0; setInterval(() => { if (!shown && !G.test) return; foot(); if (S.raid?.t0 && ++beat % 30 === 0) replan(); }, 1000); const k = want(); if (k) open(k); else app.ready = true;
+}
 (async () => {
-  await start(); view = new MapView($('#c'), { labels: $('#l'), alpha: false, fog: [2.2, 5], power: 'low-power', maxTrees: 5000, pad: [0.24, 0.12], span: 100 }); guide = new Guide(view, act); guide.onInfo = () => { hud(); dirty(); }; view.onDirty = dirty; G.zoom = S.settings.overlay.zoom; view.onHouse = view.onFloor = () => { if (guide.nav) { floor(); foot(); } }; view.controls(); G.test = !!window.acts;
-  addEventListener('resize', size); on(patch); size(); let beat = 0; setInterval(() => { if (!shown && !G.test) return; foot(); if (S.raid?.t0 && ++beat % 30 === 0) replan(); }, 1000); window.navi.onOcr?.(readImage); $('#done').onclick = () => act('overlay', { cmd: 'done' }); const g = $('#grip'); let s = null; g.onpointerdown = (e) => { g.setPointerCapture(e.pointerId); s = [e.screenX, e.screenY]; act('overlay', { cmd: 'size', start: true }); }; g.onpointermove = (e) => { if (s) act('overlay', { cmd: 'size', dx: e.screenX - s[0], dy: e.screenY - s[1] }); }; g.onpointerup = () => (s = null);
-  addEventListener('keydown', (e) => { if (e.key === 'Escape') act('overlay', { cmd: 'done' }); }); const k = want(); if (k) await open(k); app.ready = true;
+  await start(); on(patch); window.navi.onOcr?.(readImage); window.navi.onLook?.((o) => look(o, () => S.game?.front !== false, window.navi.seen)); if (need()) make(); else app.ready = true; $('#done').onclick = () => act('overlay', { cmd: 'done' }); const g = $('#grip'); let s = null; g.onpointerdown = (e) => { g.setPointerCapture(e.pointerId); s = [e.screenX, e.screenY]; act('overlay', { cmd: 'size', start: true }); }; g.onpointermove = (e) => { if (s) act('overlay', { cmd: 'size', dx: e.screenX - s[0], dy: e.screenY - s[1] }); }; g.onpointerup = () => (s = null);
+  addEventListener('keydown', (e) => { if (e.key === 'Escape') act('overlay', { cmd: 'done' }); });
 })();

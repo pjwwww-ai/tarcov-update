@@ -1,0 +1,10 @@
+// 맵마다 건물 구조(방, 벽, 계단, 층)를 어디서 얻었는지. README 의 표와 같게 둔다.
+export const DEV = 'https://github.com/the-hideout/tarkov-dev-svg-maps', R3 = 'https://reemr.se/';
+// [맵, 담긴 층, 근거, 주소]
+export const SOURCE = [
+  ['customs', '지하에서 3층까지', 'Customs.svg', DEV], ['factory', '지하에서 3층까지', 'Factory.svg', DEV], ['ground-zero', '지하에서 3층까지. 원본에 계단이 없음', 'GroundZero.svg', DEV],
+  ['streets-of-tarkov', '지하에서 5층까지', 'StreetsOfTarkov.svg', DEV], ['shoreline', '요양원 지하에서 3층까지. 계단 여섯 곳은 re3mr 요양원 도면에서 옮김', 'Shoreline.svg', DEV],
+  ['interchange', '쇼핑몰 2층과 3층 매장. 원본에 계단이 없음', 'Interchange.svg', DEV], ['reserve', '지하 벙커만', 'Reserve.svg', DEV], ['terminal', '1층만', 'Terminal.svg', DEV],
+  ['the-lab', '지하, 1층, 2층. 게임 안 물건 좌표 1,585개로 자리를 맞춤', 'Labs.svg', DEV], ['the-labyrinth', '1층과 2호실 위층. 그림을 따라 그림', '미궁 도면', R3], ['icebreaker', '14개 층. 그림을 따라 그림', '쇄빙선 도면', R3],
+  ['lighthouse', '안쪽 도면 없음. 바깥 모양만', 'Lighthouse.svg', DEV], ['woods', '안쪽 도면 없음. 바깥 모양만', 'Woods.svg', DEV],
+];
