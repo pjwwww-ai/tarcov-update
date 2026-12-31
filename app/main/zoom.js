@@ -1,10 +1,11 @@
 'use strict';
-/* 조준하면 화면이 확대된다(시야각이 좁아진다). 그러면 같은 각도를 돌아도 화면이 더 크게 밀리므로, 모르고 있으면 돈 각도와 걸은 거리를 크게 잘못 잰다. 지금 어느 시야각인지 세 가지로 알아낸다.
-   1) 확대되는 동안에는 모든 점이 한가운데에서 똑같은 비율로 벌어진다. 걸을 때는 먼 것이 덜 벌어진다. 벌어지기 앞의 그림을 그만큼 키워 지금 그림과 겹쳐 보면 그사이 돈 각도도 안다
-   2) 시야각이 좁으면 돌 때 화면 가장자리가 가운데보다 덜 밀린다. 그 비율 κ(자리표가 맞으면 1)를 돈 각도와 함께 최소제곱으로 잰다
-   3) 아주 빨리 돌 때는 맞는 시야각으로 폈을 때 두 장이 가장 잘 겹친다
-   시야각 후보마다 그럴듯함(zp)을 이어 가다가 다른 것이 뚜렷해지면 눈(eye.js)의 자리표를 바꾸고, 그동안 잘못 잰 각도를 고친다. 눈의 메서드로 섞여 들어간다 */
-const D = Math.PI / 180, SPAN = 38, GROW = 0.08, tilt = (p) => Math.max(-20, Math.min(20, Math.round(p / 3)));
+/* 조준하면 화면이 확대된다(시야각이 좁아진다). 그러면 같은 각도를 돌아도 화면이 더 크게 밀리므로, 모르고 있으면 돈 각도와 걸은 거리를 크게 잘못 잰다. 지금 어느 시야각인지 네 가지로 알아낸다.
+   1) 확대되는 동안에는 먼 것까지 모두 한가운데에서 똑같은 비율로 벌어진다. 걸을 때는 먼 것이 벌어지지 않는다. 벌어진 만큼을 더하면 얼마나 확대됐는지 나온다
+   2) 벌어지기 앞뒤의 그림을 시야각 후보마다 펴서 겹쳐 본다. 맞는 후보에서 가장 잘 겹치고, 그사이 돈 각도도 바로 나온다
+   3) 시야각이 좁으면 돌 때 화면 가장자리가 가운데보다 덜 밀린다. 그 비율 κ(자리표가 맞으면 1)를 돈 각도와 함께 최소제곱으로 잰다
+   4) 아주 빨리 돌 때는 맞는 시야각으로 폈을 때 잇닿은 두 장이 가장 잘 겹친다
+   지난 십 초 동안 시야각이 어떻게 달라져 왔다고 보아야 이 모든 것에 가장 잘 맞는지를 장마다 다시 찾는다(비터비). 달라진 때를 놓쳤다가 나중에 알게 되어도 그때부터 잘못 잰 각도를 되짚어 고칠 수 있다. 눈(eye.js)의 메서드로 섞여 들어간다 */
+const D = Math.PI / 180, SPAN = 38, GROW = 0.04, KEEP = 100, NO = -20, tilt = (p) => Math.max(-20, Math.min(20, Math.round(p / 3)));
 // 4개(돈 각도 셋과 κ)를 한꺼번에 푸는 최소제곱. 걷는 중이면 걷는 쪽과 수직인 만큼만 본다. sd: κ 의 어림 오차
 function kappa(L, S, W0, W1, c) {
   const T = S.dir != null ? S.T : null, p = [0, 0, 0, 0], w = S.w; let s = 0; for (let it = 0; it < 5; it++) {
@@ -16,43 +17,53 @@ function kappa(L, S, W0, W1, c) {
     H[0][0] += 1e-4; H[1][1] += 1e-4; H[2][2] += 1e-4; H[3][3] += 1e-9; for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) { const t = H[j][i] / H[i][i]; for (let k = i; k < 5; k++) H[j][k] -= t * H[i][k]; } const d = [0, 0, 0, 0]; for (let i = 3; i >= 0; i--) { let q = H[i][4]; for (let k = i + 1; k < 4; k++) q -= H[i][k] * d[k]; d[i] = q / H[i][i]; p[i] += d[i]; } s = H[3][3];
   } return { k: 1 + p[3], sd: (c * 0.6) / Math.sqrt(s) };
 }
+const flag = (B) => (!B ? 0 : B[0] > GROW ? 1 : B[1] < -GROW && B[2] < 0.02 ? -1 : 0); // 먼 것까지 모두 벌어졌나(1), 오므라들었나(-1). 걸을 때는 먼 것이 벌어지지 않고, 앞으로 가면서 오므라드는 일은 없다
 const zoom = {
-  /* 점들이 한가운데에서 벌어진(오므라든) 비율. 가장 빽빽하게 모인 값을 쓴다(손에 든 총은 벌어지지 않는다). 옆쪽에 벌어지지 않은 먼 것이 꽤 있으면 가까운 벽을 지나가는 것이므로 0으로 친다
-     e: 그 값의 로그, all: 거의 모두 똑같이 벌어졌음 */
+  // 점들이 한가운데에서 벌어진(오므라든) 비율의 로그: [적은 쪽 20%, 가운데, 많은 쪽 20%]
   spread(L, S) {
-    const V = [], [a, b, c] = S.w; for (const [x, y, u, v] of L) { const q = x * x + y * y; if (q > 0.05) V.push([((u - (x * y * a - (1 + x * x) * b + y * c)) * x + (v - ((1 + y * y) * a - x * y * b - x * c)) * y) / q, Math.abs(x) > 0.25]); } if (V.length < 8) return null; V.sort((p, q) => p[0] - q[0]);
-    const h = Math.max(4, Math.round(V.length * 0.4)); let w = 9, e = 0; for (let i = 0; i + h <= V.length; i++) if (V[i + h - 1][0] - V[i][0] < w) { w = V[i + h - 1][0] - V[i][0]; e = V[i + (h >> 1)][0]; }
-    if (Math.abs(e) > 0.05) { let n = 0, far = 0; for (const [q, side] of V) if (side) { n++; if (q / e < 0.3) far++; } if (far > n * 0.2) return { e: 0, all: false }; } return { e: Math.log(Math.max(0.3, 1 + e)), all: Math.abs(e) > 0.05 && w < 0.3 * Math.abs(e) };
+    const V = [], [a, b, c] = S.w; for (const [x, y, u, v] of L) { const q = x * x + y * y; if (q > 0.05) V.push(((u - (x * y * a - (1 + x * x) * b + y * c)) * x + (v - ((1 + y * y) * a - x * y * b - x * c)) * y) / q); } if (V.length < 8) return null; V.sort((p, q) => p - q); return [0.2, 0.5, 0.8].map((q) => Math.log(Math.max(0.3, 1 + V[Math.floor(q * (V.length - 1))])));
   },
-  // 3) 두 장을 시야각마다 펴서 견준다
+  // 4) 잇닿은 두 장을 시야각마다 펴서 견준다
   whirl(Q, F, dyaw, ll) {
     const { kap, zk } = this, C = kap.map((_, k) => { const s = Math.sqrt(kap[k] / kap[zk]); this.lens(k); const X = Math.round((-dyaw * s * D) / this.d), t = tilt(Math.atan(Math.tan(this.pitch * D) * s) / D); return this.shift(this.wrap(Q, t, this.f, this.V), this.wrap(F, t, this.f, this.V), [0, 0], Math.max(-SPAN, X - 6), Math.min(SPAN, X + 6), -4, 4).c; }), m = Math.max(...C); this.lens(zk); if (m > 0.35) for (let k = 0; k < ll.length; k++) ll[k] += Math.max(-3, 12 * (C[k] - m));
   },
-  // 그림 A 를 (x, y) 칸 밀어 B 와 겹쳤을 때, 옆으로 다섯 토막 저마다 얼마나 맞나. inA: A 의 자리로 나눈다. [맞는 정도, 무늬의 세기]
-  parts(A, B, x, y, inA) {
-    const { CW, CH } = this, dy = y + B.top - A.top, R = Array.from({ length: 5 }, () => [0, 0, 0, 0]); for (let v = Math.max(0, -dy); v < Math.min(CH, CH - dy); v++) for (let u = Math.max(0, -x); u < Math.min(CW, CW - x); u++) { const p = v * CW + u, q = (v + dy) * CW + u + x; if (!A.m[p] || !B.m[q]) continue; const a = A.O[p], b = B.O[q], r = R[Math.min(4, Math.floor(((inA ? u : u + x) * 5) / CW))]; r[0] += a * b; r[1] += a * a; r[2] += b * b; r[3]++; }
-    return R.map(([ab, aa, bb, n]) => (n < 40 ? [0, 0] : [ab / Math.sqrt(aa * bb + 1e-6), Math.sqrt(aa * bb)]));
+  /* 2) 앞의 그림 q(시야각 후보 j)와 지금 그림 F(후보 k)를 겹쳐 본다. 가까운 것은 걸으면서 어긋나므로 옆으로 다섯 토막마다 따로 재어, 맞는 토막들이 얼마나 되는지 본다.
+     어림한 돈 각도 둘레에서 찾고, 고개가 달라졌으면 그 각도로 다시 펴서 한 번 더 본다. s: 맞는 정도(0~1), yaw·pitch: 그사이 돌고 고개를 든 각도 */
+  same(q, F, j, k, turn) {
+    const { CW, CH, zk, sets } = this; for (const i of [j, k, 0]) this.lens(i); const dg = this.d / D, V = (this.V2 ||= {}), pic = (c, t, i) => this.wrap({ c }, t, sets[i].f, (V[i] ||= [])), i0 = tilt(q.p), A = pic(q.c, i0, j), T = [0, 1, 2, 3].map(() => new Float64Array(5));
+    const scan = (B, X0, X1, Y0, Y1, by) => { const oy = B.top - A.top, [ab, aa, bb, nn] = T, S = new Map(); let b = { s: 0, dx: 0, dy: 0 }; for (let dy = Y0; dy <= Y1; dy++) for (let dx = X0; dx <= X1; dx++) {
+      const x0 = Math.max(0, -dx), x1 = Math.min(CW, CW - dx), y0 = Math.max(0, -dy - oy), y1 = Math.min(CH, CH - dy - oy), o = (dy + oy) * CW + dx; for (const t of T) t.fill(0); for (let y = y0; y < y1; y += by) for (let x = x0, p = y * CW + x0; x < x1; x++, p++) if (A.m[p] && B.m[p + o]) { const a = A.O[p], c = B.O[p + o], t = (((x + dx / 2) * 5) / CW) | 0; ab[t] += a * c; aa[t] += a * a; bb[t] += c * c; nn[t]++; }
+      let n = 0, s = 0, w = 20; for (let t = 0; t < 5; t++) { n += nn[t]; if (nn[t] * by > 40) { const e = Math.sqrt(aa[t] * bb[t]); s += e * Math.max(0, ab[t] / (e + 1e-6)) ** 2; w += e; } } s = n * by < 200 ? 0 : Math.sqrt(s / w); S.set(dy * 256 + dx, s); if (s > b.s) b = { s, dx, dy }; }
+      const l = S.get(b.dy * 256 + b.dx - 1), r = S.get(b.dy * 256 + b.dx + 1), c = l + r - 2 * b.s; b.x = b.dx + (c < -1e-6 ? Math.max(-0.5, Math.min(0.5, (0.5 * (l - r)) / c)) : 0); return b; };
+    const X = Math.max(-34, Math.min(34, Math.round(-turn / dg))); let b = scan(pic(F.c, i0, k), Math.min(0, X) - 6, Math.max(0, X) + 6, -9, 9, 2), i = tilt((i0 + (b.dy * dg) / 3) * 3); b = i === i0 ? scan(pic(F.c, i0, k), b.dx - 2, b.dx + 2, b.dy - 1, b.dy + 1, 1) : scan(pic(F.c, i, k), b.dx - 3, b.dx + 3, -2, 2, 1); this.lens(zk); return { s: b.s, yaw: -b.x * dg, pitch: (i - i0) * 3 + b.dy * dg };
   },
-  // 1) 막 벌어지기를 마쳤으면, 벌어지기 앞의 그림 q 와 견준다. 돌려줄 값: 가장 잘 맞는 후보 k 와 그때 잰 각도
-  grown(F, Y, e, ll) {
-    const { zr, kap, zk, CW } = this; if (e == null) return null; let s = 0, i = zr.length - 2, gap = 0, big = 0, best = null; for (; i > 0 && zr.length - i < 7; i--) { const q = zr[i].e; if (q == null) { gap++; continue; } if (Math.abs(q) < 0.03 || q * s < 0) break; s += q; if (Math.abs(q) > GROW) big++; }
-    const q = zr[i]; if (!q || (Math.abs(e) > 0.055 && e * s > 0) || !((big > 1 - gap && Math.abs(s) > (gap ? 0.1 : 0.15)) || gap > 1)) return null; // 아직 벌어지는 중이거나, 천천히 다가가는 것이거나, 그대로다
-    const dg = this.d / D, X = Math.max(-34, Math.min(34, Math.round((q.Y - Y) / dg))), n0 = this.shift(q, F, [0, 0], X - 3, X + 3, -3, 3), o = Y - q.Y, cell = (m) => [Math.round(-m.yaw / dg), Math.round(m.pitch / dg)]; for (let k = 0; k < kap.length; k++) {
-      const d = Math.log(kap[zk] / kap[k]) / 2, r = s / d; if (k === zk || Math.abs(d) < 0.2 || r < (gap > 1 ? -0.2 : gap ? 0.3 : 0.4)) continue; const W = this.wrap(F, q.i, this.f * Math.exp(d), (this.V2[k] ||= [])), m = this.shift(q, W, [0, 0], Math.min(0, X) - 6, Math.max(0, X) + 6, -4, 4), P = this.parts(q, W, ...cell(m), d < 0), P0 = this.parts(q, F, ...cell(n0), d < 0); let g = 0, w = 0; for (let t = 0; t < 5; t++) if (P[t][1]) { g += P[t][1] * Math.max(-0.4, Math.min(0.4, P[t][0] - P0[t][0])); w += P[t][1]; } g /= w || 1;
-      if (this.ev) this.ev.push({ k, zk, r, gap, c: m.c, c0: n0.c, g, P, P0, s, d, yaw: m.yaw, o, in: m.in });
-    } return best;
+  /* 1) 이번 장 me 에서 벌어짐(오므라듦)이 그쳤나. 그쳤으면 { q: 그 앞의 장, s: 걷느라 벌어진 만큼을 뺀 합, n: 벌어진 장 수, nul: 보지 못한 장 수 }
+     먼 것까지 모두, 바로 앞 장보다 뚜렷이 더 벌어지면 시작이고, 벌어짐이 그 앞만큼으로 돌아오면 끝이다. 먼 것이 벌어지지 않은 듯 보이는 장도 둘까지는 넣는다(손에 든 총처럼 화면에 붙박인 점이 많을 때 그렇다) */
+  ended(me) {
+    const { B } = me, Z = this.zr, p = Z[0], more = (B, b, d) => d * (B[1] - b[1]) > 0.045 || (d > 0 && B[0] - b[0] + B[1] - b[1] > 0.07), g = flag(B), R = this.rn; this.zr = [me, ...Z.slice(0, 3)]; if (!R) {
+      if (!p?.B) return null; let i = 0; while (g && i < 2 && Z[i + 1]?.B && g * (Z[i].B[1] - Z[i + 1].B[1]) > 0.025) i++; const q = Z[i]; if (!B || (g && more(B, q.B, g))) this.rn = { q, L: B ? [...Z.slice(0, i).map((z) => z.B[1]), B[1]] : [], d: g, nul: B ? 0 : 1, soft: 0 }; return null; }
+    if (!B) { R.nul++; if (R.nul > 14) this.rn = null; return null; } const d0 = R.d || g; if (d0 && more(B, R.q.B, d0) && (g === d0 || R.soft < 2) && R.L.length < 7) { R.L.push(B[1]); R.soft = g ? 0 : R.soft + 1; R.d = d0; return null; } this.rn = null; if (!R.L.length) return { q: R.q, dir: 0, s: 0, n: 0, nul: R.nul };
+    const n = R.L.length, m = R.L.reduce((x, y) => x + y) / n, d = Math.sign(m), part = (B) => d < 0 && B[2] < 0.012 && B[1] < -0.02, C = [R.q.B, B].filter((B) => !part(B)).map((B) => B[1]); let b = C.length ? C.reduce((x, y) => x + y) / C.length : 0; b = d < 0 ? Math.max(-0.02, Math.min(0.08, b)) : Math.min(b, 0.5 * m); let s = (m - b) * n; for (const x of [R.q.B, B]) if (part(x)) s += x[1]; return { q: R.q, dir: d, s, n, nul: R.nul };
   },
-  // 점 L 과 풀이 S, 어림한 각도 g, 이번에 돌았다고 본 각도 dyaw, 그림 두 장, 벌어진 정도 e, 걷는 빠르기 v(m/s). 돌려줄 값: 자리표를 바꿨으면 고칠 각도, 아니면 null
-  zoom(L, S, g, dyaw, Q, F, e, v) {
-    const { zp, zh, kap, zr, zk } = this, n = kap.length, still = S?.dir == null, W1 = g.yaw * D + (S ? S.w[1] : 0), W0 = g.pitch * D + (S ? S.w[0] : 0), w = Math.hypot(W0, W1) / D, ll = new Array(n).fill(0), Y = this.Y + dyaw;
-    if (S && L.length >= 12 && w > (still ? 0.1 : 2)) { const K = kappa(L, S, W0, W1, 0.6 / this.f), q = ((still ? 1 : 3) * K.sd * kap[zk]) ** 2 + (still ? 0.07 : 0.35) ** 2 + (0.3 * (w / 8) ** 2) ** 2; for (let k = 0; k < n; k++) ll[k] = Math.log(Math.exp(-((K.k * kap[zk] - kap[k]) ** 2) / 2 / q) + (still ? 0.04 : 0.3)); } // 서 있을 때는 아주 정확하고, 걸을 때는 가까운 것들 때문에 흔들린다
-    if (zk && v > 3.2) ll[0] += 0.5; if (Math.abs(dyaw) > 10) this.whirl(Q, F, dyaw, ll); // 조준한 채로는 뛰지 못한다
-    zr.push({ O: F.O, m: F.m, top: F.top, i: F.i, Y, p: this.pitch, e }); if (zr.length > 12) zr.shift(); const J = this.grown(F, Y, e, ll);
-    const P = zp.map((p, k) => (k ? p * 0.985 + (zp[0] * 0.003) / (n - 1) : p * 0.997 + 0.015 * (1 - p))); let sum = 0, b = 0; for (let k = 0; k < n; k++) sum += P[k] *= Math.exp(ll[k]); for (let k = 0; k < n; k++) { zp[k] = P[k] / sum; if (zp[k] > zp[b]) b = k; } zh.push({ ll, dyaw }); if (zh.length > 40) zh.shift(); if (b === zk || zp[zk] > 0.35) return null;
-    const f = this.f; let fix = 0; this.lens(b); if (J?.k === b) { if (J.yaw != null) { fix = J.q.Y + J.yaw - Y; this.lost = 0; } this.pitch = J.q.p + J.pitch; } else { // 언제부터 달라졌는지 되짚는다
-      let m = 0, at = zh.length, c = 0; for (let i = zh.length - 1; i >= 0; i--) { c += zh[i].ll[b] - zh[i].ll[zk]; if (c > m) { m = c; at = i; } } for (let i = at; i < zh.length; i++) fix += zh[i].dyaw * (f / this.f - 1); this.pitch = Math.atan((Math.tan(this.pitch * D) * f) / this.f) / D;
-    }
-    zh.length = zr.length = 0; this.ti = tilt(this.pitch); this.g = [0, 0]; const { lut, CW, CH } = this, A = new Float32Array(CW * CH); for (let k = 0; k < A.length; k++) A[k] = F.c[lut[k]]; F.A = A; F.X = null; F.K = null; this.wrap(F, this.ti); return fix;
+  // 막 그친 벌어짐이 시야각이 달라진 것일 그럴듯함: 후보 j 에서 k 로 달라졌다고 볼 때와 그대로라고 볼 때의 차이(로그)
+  change(E, F, Y) {
+    const { kap, zk } = this, n = kap.length, turn = Y - E.q.Y, a = Math.abs(E.s), A = E.n ? Math.min(6, (a - 0.06) * 40) - 1.5 * Math.max(0, E.n + E.nul - 5) : -1.5, T = kap.map((_, j) => kap.map((_, k) => (j === k ? 0 : NO))), J = {}; if (Math.abs(turn) > 60 || (E.n && a < 0.05) || (!E.n && E.nul < 2)) return null;
+    const C = this.same(E.q, F, zk, zk, turn), log = { dir: E.dir, s: E.s, n: E.n, nul: E.nul, turn, zk, C0: C.s, C: [] }; for (let j = 0; j < n; j++) for (let k = 0; k < n; k++) { if (!j === !k) continue; const d = Math.log(kap[j] / kap[k]) / 2; if (E.dir * d < 0) continue; if (!E.dir && j !== zk) continue; const m = this.same(E.q, F, j, k, turn), top = Math.max(m.s, C.s), r = E.n ? E.s / d : 1, B = Math.max(-4, Math.min(5, 14 * (m.s - C.s) - 0.5)) * Math.max(0, Math.min(1, (top - 0.3) / 0.3)); T[j][k] = A + B - (r > 1.12 ? Math.min(4, (r - 1.12) * 20) : !E.nul && r < 0.85 ? 0.8 : 0); J[j * 3 + k] = m; log.C.push([j, k, m.s, m.yaw, m.pitch, T[j][k]]); }
+    this.zev = log; return { T, J, q: E.q };
+  },
+  /* 점 L 과 풀이 S, 어림한 각도 g, 이번에 돌았다고 본 각도 dyaw, 그림 두 장, 벌어진 정도 B, 걷는 빠르기 v(m/s). 돌려줄 값: 지난 일을 다르게 보게 되었으면 { fix: 고칠 각도, found: 놓쳤던 것까지 다시 찾았나 }, 아니면 null
+     zh: 지난 장들. ll 시야각마다 맞는 정도, T 이 장에서 달라졌을 그럴듯함, raw 자리표 u 로 잰 돈 각도, val 지금까지 친 각도, k 그렇다고 보는 시야각, from 어느 시야각에서 왔나 */
+  zoom(L, S, g, dyaw, Q, F, B, v) {
+    const { zh, kap, zk, sets } = this, n = kap.length, still = S?.dir == null, W1 = g.yaw * D + (S ? S.w[1] : 0), W0 = g.pitch * D + (S ? S.w[0] : 0), w = Math.hypot(W0, W1) / D, ll = new Array(n).fill(0), Y = this.Y + dyaw;
+    if (S && L.length >= 12 && !flag(B) && w > (still ? 0.1 : 2)) { const K = kappa(L, S, W0, W1, 0.6 / this.f), q = ((still ? 1 : 3) * K.sd * kap[zk]) ** 2 + (still ? 0.07 : 0.35) ** 2 + (0.3 * (w / 8) ** 2) ** 2; for (let k = 0; k < n; k++) ll[k] = Math.log(Math.exp(-((K.k * kap[zk] - kap[k]) ** 2) / 2 / q) + (still ? 0.04 : 0.3)); } // 서 있을 때는 아주 정확하고, 걸을 때는 가까운 것들 때문에 흔들린다
+    if (zk && v > 3.2) ll[0] += 0.3; if (Math.abs(dyaw) > 10) this.whirl(Q, F, dyaw, ll); // 조준한 채로는 뛰지 못한다
+    const E = this.ended({ c: F.c, Y, p: this.pitch, B, n: this.n }), X = E && this.change(E, F, Y), cost = (j, k, X) => (j === k ? 0 : X ? X.T[j][k] - 3 : !j === !k ? NO : -9);
+    const h = { ll, X, raw: dyaw, u: zk, val: dyaw, k: zk, n: this.n, from: [], v: [] }, P = zh.length ? zh.at(-1).v : kap.map((_, k) => (k ? -3 : 0)); for (let k = 0; k < n; k++) { let b = -1e9; for (let j = 0; j < n; j++) { const q = P[j] + cost(j, k, X); if (q > b) { b = q; h.from[k] = j; } } h.v[k] = b + ll[k]; } const top = Math.max(...h.v); h.v = h.v.map((x) => x - top); zh.push(h); if (zh.length > KEEP) zh.shift();
+    // 가장 그럴듯한 흐름을 거꾸로 되짚고, 지금 믿고 있는 흐름보다 뚜렷이 나을 때만 바꾼다
+    const N = zh.length, st = new Array(N); st[N - 1] = h.v.indexOf(0); for (let i = N - 1; i > 0; i--) st[i - 1] = zh[i].from[st[i]]; const score = (f) => { let s = zh[0].v[f(0)]; for (let i = 1; i < N; i++) s += zh[i].ll[f(i)] + cost(f(i - 1), f(i), zh[i].X); return s; }; let at = 0; while (at < N && st[at] === zh[at].k) at++; if (at === N || score((i) => st[i]) - score((i) => zh[i].k) < 1) return null;
+    for (let k = 0; k < n; k++) if (!sets[k]) this.lens(k); const want = zh.map((h, i) => (h.raw * sets[h.u].f) / sets[st[i]].f), J = (i) => (i && st[i] !== st[i - 1] && zh[i].X ? zh[i].X.J[st[i - 1] * 3 + st[i]] : null); for (let i = 1; i < N; i++) { const m = J(i); if (!m) continue; let s = want[i]; const c = zh[i].n - zh[i].X.q.n - 1, f0 = sets[st[i - 1]].f, f1 = sets[st[i]].f; for (let k = i - 1, t = c; k >= 0 && t > 0; k--, t--) s += want[k] = (zh[k].raw * sets[zh[k].u].f) / (f0 + ((f1 - f0) * (t - 0.5)) / c); if (m.s > 0.6 && Math.abs(m.yaw - s) < 4 + 0.6 * Math.abs(s)) want[i] += m.yaw - s; }
+    let fix = 0; for (let i = 0; i < N; i++) { fix += want[i] - zh[i].val; zh[i].val = want[i]; zh[i].k = st[i]; } this.keys = this.keys.filter((k) => k.n < zh[at].n); const to = st[N - 1], f = sets[zk].f, m = J(N - 1); this.lens(to); if (to === zk) return { fix };
+    this.pitch = m ? X.q.p + m.pitch : Math.atan((Math.tan(this.pitch * D) * f) / this.f) / D; this.ti = tilt(this.pitch); this.g = [0, 0]; const { lut, CW, CH } = this, A = new Float32Array(CW * CH); for (let k = 0; k < A.length; k++) A[k] = F.c[lut[k]]; F.A = A; F.X = null; F.K = null; this.wrap(F, this.ti); return { fix, found: !!m && m.s > 0.6 };
   },
 };
-module.exports = { zoom, tilt };
+module.exports = { zoom, tilt, flag };
