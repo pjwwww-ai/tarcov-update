@@ -1,7 +1,7 @@
 'use strict';
 // 퀘스트, 탈출구 등의 자료. tarkov.dev(커뮤니티 공개 자료)에서 하루 한 번 받아 저장하고, 못 받으면 함께 넣어 둔 것을 쓴다.
 const fs = require('fs'); const path = require('path'); const zlib = require('zlib'); const { mapKey } = require('./maps'); const { writeSafe } = require('./settings'); const { dress } = require('./exits');
-const BASE = 'https://json.tarkov.dev', DAY = 864e5, SV = 2; // SV: 저장하는 모양이 바뀌면 올린다. 옛 모양이면 하루가 안 지났어도 새로 받는다
+const BASE = 'https://json.tarkov.dev', DAY = 864e5, SV = 3; // SV: 저장하는 모양이 바뀌면 올린다. 옛 모양이면 하루가 안 지났어도 새로 받는다
 const vals = (o) => (Array.isArray(o) ? o : o && typeof o === 'object' ? Object.values(o) : []);
 const r1 = (v) => Math.round(v * 10) / 10; const pt = (p) => (p && isFinite(p.x) && isFinite(p.z) ? { x: r1(p.x), y: r1(p.y || 0), z: r1(p.z) } : null);
 // 번역표에 있는 글은 한국어로 바꾼다
@@ -32,7 +32,7 @@ const SLUG = new Set(['ground-zero', 'factory', 'customs', 'interchange', 'woods
 const slugKey = (s) => { s = String(s || '').toLowerCase(); if (SLUG.has(s)) return s; if (/^night-factory/.test(s)) return 'factory'; if (/^ground-zero/.test(s)) return 'ground-zero'; if (/labyrinth/.test(s)) return 'the-labyrinth'; if (/^lab/.test(s)) return 'the-lab'; return null; };
 
 // 위키 주소에서 영어 이름을 얻는다: .../wiki/Delivery_from_the_Past -> Delivery from the Past
-const wikiName = (u) => { try { return decodeURIComponent(String(u || '').split('/wiki/')[1] || '').replace(/_/g, ' ').replace(/ \((quest|event).*\)$/i, '').trim(); } catch { return ''; } };
+const wikiPage = (u) => { try { return decodeURIComponent(String(u || '').split('/wiki/')[1] || '').replace(/_/g, ' ').trim(); } catch { return ''; } }, wikiName = (u) => wikiPage(u).replace(/ \((quest|event).*\)$/i, '');
 function normTasks(raw, ids) {
   const items = raw?.questItems || {}; const Q = [];
   const mk = (m) => (m == null ? null : ids[typeof m === 'object' ? m.id : m] || slugKey(m.normalizedName) || null);
@@ -42,10 +42,10 @@ function normTasks(raw, ids) {
       for (const z of vals(o.zones)) { const p = pt(z.position), k = mk(z.map); if (p && k) at.push({ map: k, ...p, ring: vals(z.outline).map((q) => [r1(q.x), r1(q.z)]) }); }
       for (const l of vals(o.possibleLocations)) { const k = mk(l.map); for (const q of vals(l.positions)) { const p = pt(q); if (p && k) at.push({ map: k, ...p }); } }
       const it = o.questItem && (typeof o.questItem === 'string' ? items[o.questItem] : o.questItem);
-      return { id: o.id, type: String(o.type || ''), text: String(o.description || ''), n: o.count > 1 ? o.count : undefined, opt: o.optional || undefined, maps: [...new Set(vals(o.maps).map(mk).filter(Boolean))], item: it?.name || undefined, at };
+      return { id: o.id, type: String(o.type || ''), text: String(o.description || ''), en: o.en, n: o.count > 1 ? o.count : undefined, opt: o.optional || undefined, maps: [...new Set(vals(o.maps).map(mk).filter(Boolean))], item: it?.name || undefined, at };
     });
     const maps = [...new Set([mk(t.map), ...obj.flatMap((o) => [...o.maps, ...o.at.map((a) => a.map)])].filter(Boolean))];
-    Q.push({ id: t.id, name: String(t.name || ''), trader: String(t.trader?.name || t.trader || ''), lvl: t.minPlayerLevel || 0, kappa: t.kappaRequired || undefined, fac: /bear|usec/i.test(t.factionName || '') ? t.factionName.toLowerCase() : undefined, wiki: t.wikiLink || undefined, en: wikiName(t.wikiLink) || undefined, req: vals(t.taskRequirements).map((r) => r.task?.id || r.task).filter(Boolean), maps, keys: [...new Set(vals(t.neededKeys).flatMap((k) => vals(k.keys).map((x) => x.shortName || x.name || '')).filter(Boolean))], obj });
+    Q.push({ id: t.id, name: String(t.name || ''), trader: String(t.trader?.name || t.trader || ''), lvl: t.minPlayerLevel || 0, kappa: t.kappaRequired || undefined, fac: /bear|usec/i.test(t.factionName || '') ? t.factionName.toLowerCase() : undefined, wiki: t.wikiLink || undefined, page: wikiPage(t.wikiLink) || undefined, en: wikiName(t.wikiLink) || undefined, req: vals(t.taskRequirements).map((r) => r.task?.id || r.task).filter(Boolean), maps, keys: [...new Set(vals(t.neededKeys).flatMap((k) => vals(k.keys).map((x) => x.shortName || x.name || '')).filter(Boolean))], obj });
   }
   return Q;
 }
@@ -61,10 +61,10 @@ class Data {
   async get(p) { const r = await this.fetch(`${BASE}/${p}`, { signal: AbortSignal.timeout(60e3) }); if (!r.ok) throw new Error(`tarkov.dev ${r.status}`); return r.json(); }
   async refresh(mode, force) {
     const cur = this.load(mode); if (!force && Date.now() - cur.at < DAY && cur.at && cur.sv === SV) return null;
-    const [m, mk] = await Promise.all([this.get(`${mode}/maps`), this.get(`${mode}/maps_ko`).catch(() => null)]); let t = null, tk = null; try { [t, tk] = await Promise.all([this.get(`${mode}/tasks`), this.get(`${mode}/tasks_ko`)]); } catch {} // 퀘스트를 못 받아도 탈출구는 쓴다
-    const j = build(m, mk, t, tk); if (Object.keys(j.maps).length < 8 || Object.values(j.maps).filter((x) => x.ex.length).length < 6) throw new Error('받은 자료가 모자랍니다.'); if (!j.quests.length && cur.quests.length) j.quests = cur.quests;
+    const [m, mk] = await Promise.all([this.get(`${mode}/maps`), this.get(`${mode}/maps_ko`).catch(() => null)]); let t = null, tk = null, te = null; try { [t, tk, te] = await Promise.all([this.get(`${mode}/tasks`), this.get(`${mode}/tasks_ko`), this.get(`${mode}/tasks_en`).catch(() => null)]); } catch {} // 퀘스트를 못 받아도 탈출구는 쓴다
+    const j = build(m, mk, t, tk, te); if (Object.keys(j.maps).length < 8 || Object.values(j.maps).filter((x) => x.ex.length).length < 6) throw new Error('받은 자료가 모자랍니다.'); if (!j.quests.length && cur.quests.length) j.quests = cur.quests;
     j.at = Date.now(); fs.mkdirSync(this.dir, { recursive: true }); writeSafe(this.file(mode), zlib.gzipSync(JSON.stringify(j))); this.mem[mode] = dress(j, mode); return j;
   }
 }
-function build(m, mk, t, tk) { const ids = {}; for (const x of vals((m.data || m).maps || m.data || m)) for (const e of vals(x?.extracts)) e.raw = '#' + (e.name || ''); /* 번역되기 전 이름 */ const M = translate(m.data || m, mk?.data || mk || {}); normMaps(M, ids); const maps = normMaps(M, ids); return { at: 0, sv: SV, maps, quests: t ? normTasks(translate(t.data || t, tk?.data || tk || {}), ids) : [] }; }
+function build(m, mk, t, tk, te) { const ids = {}, E = te?.data || te || {}; for (const q of vals((t?.data || t)?.tasks || t?.data || t)) for (const o of vals(q?.objectives)) if (E[o.description]) o.en = E[o.description]; /* 위키와 짝을 맞출 영어 글 */ for (const x of vals((m.data || m).maps || m.data || m)) for (const e of vals(x?.extracts)) e.raw = '#' + (e.name || ''); /* 번역되기 전 이름 */ const M = translate(m.data || m, mk?.data || mk || {}); normMaps(M, ids); const maps = normMaps(M, ids); return { at: 0, sv: SV, maps, quests: t ? normTasks(translate(t.data || t, tk?.data || tk || {}), ids) : [] }; }
 module.exports = { Data, build, translate, normMaps, normTasks };
