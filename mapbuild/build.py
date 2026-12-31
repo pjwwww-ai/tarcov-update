@@ -253,6 +253,9 @@ def build(key, svgdir, mapsjson, outdir):
         if rooms:
             floors[lev] = dict(rooms=polygons(unary_union(rooms)), stairs=stairs, ko=ko, dy=dy,
                                locked=polygons(unary_union([x.poly for x in L if x.poly is not None and has(x, "locked")] or [Polygon()])))
+    for levs, *q in cfg.get("stairs", []):                     # 도면에 계단이라고 적히지 않은 계단 (월드 좌표)
+        for lev in levs:
+            floors[lev]["stairs"].append(polygons(box(*q)))
     shell_src = list(bpoly)
     for lev, f in floors.items():
         if lev >= 1 and cfg.get("shell_from_floors", True):

@@ -23,12 +23,16 @@ export function sharedUniforms() {
     uPlayer: { value: new T.Vector4(0, 0, 0, 0) },  // xyz, w=1 이면 앞을 가리는 건물을 비운다
     uCut: { value: new T.Vector3(1e5, 0, 0) },      // x: 이 높이 위를 자름, y: 반지름(0=전체)
     uEye: { value: new T.Vector3() },
+    uBox: { value: new T.Vector4(0, 0, 1, 1) },     // 건물 보기: 가운데 x·z, 긴 쪽·짧은 쪽 절반
+    uAxis: { value: new T.Vector3(0, 1, 0) },       // 긴 쪽 방향의 sin·cos, z=1 이면 건물 보기
   };
 }
 
 const FOG = /* glsl */`
-uniform vec3 uSky; uniform vec3 uFocus; uniform vec2 uFog;
-vec3 fogged(vec3 c, vec3 w){ float d=distance(w.xz,uFocus.xz); float f=smoothstep(uFog.x,uFog.y,d); return mix(c,uSky,f); }
+uniform vec3 uSky; uniform vec3 uFocus; uniform vec2 uFog; uniform vec4 uBox; uniform vec3 uAxis;
+vec3 fogged0(vec3 c, vec3 w){ float d=distance(w.xz,uFocus.xz); float f=smoothstep(uFog.x,uFog.y,d); return mix(c,uSky,f); }
+float beside(vec3 w){ vec2 q=w.xz-uBox.xy; q=abs(vec2(q.x*uAxis.x-q.y*uAxis.y,q.x*uAxis.y+q.y*uAxis.x))-uBox.zw; return length(max(q,0.)); }
+vec3 fogged(vec3 c, vec3 w){ c=fogged0(c,w); return uAxis.z>.5?mix(c,mix(uSky,c,.3),smoothstep(.2,3.,beside(w))):c; }
 `;
 const NOISE = /* glsl */`
 float h21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
@@ -98,7 +102,7 @@ export function buildScene(m, U, opt = {}) {
         }`,
     }));
     const mesh = new T.Mesh(g, mat);
-    mesh.frustumCulled = false; mesh.name = 'ground';
+    mesh.frustumCulled = false; mesh.name = 'ground'; mesh.renderOrder = -2;
     root.add(mesh);
     out.ground = mesh;
   }
@@ -186,7 +190,7 @@ export function buildScene(m, U, opt = {}) {
         void main(){ vW=position; vN=normal; vU=aUv; vB=aB; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }`,
       fragmentShader: /* glsl */`precision highp float; uniform vec3 uW[10],uGlass,uLit,uLit2,uSun; varying vec3 vW,vN; varying vec2 vU; flat varying vec4 vB; ${FOG}${NOISE}${PEEK}
         void main(){
-          if(vB.y>=2.&&vU.y>uCut.x) discard;
+          if(vB.y>=2.&&vU.y>uCut.x||uAxis.z>.5&&vB.y<2.&&vU.y>.8) discard;
           peek(vW);
           int k=int(vB.z+.5); float id=fract(vB.y*7.3); vec3 c=uW[k]*(.86+.3*id);
           vec3 n=normalize(vN); bool inner=!gl_FrontFacing;
@@ -243,7 +247,7 @@ export function buildScene(m, U, opt = {}) {
         }`,
     }));
     const rmat = solid({ peek: true, side: T.DoubleSide }), grp = new T.Group(); grp.add(new T.Mesh(g, wall));
-    if (roofA.I.length) grp.add(new T.Mesh(keep(toGeo(roofA)), rmat));
+    if (roofA.I.length) grp.add((out.roofOut = new T.Mesh(keep(toGeo(roofA)), rmat)));
     if (roofB.I.length) grp.add((out.roofIn = new T.Mesh(keep(toGeo(roofB)), rmat)));
     grp.name = 'buildings'; root.add(grp); out.buildings = grp;
   }
@@ -362,7 +366,8 @@ export function buildScene(m, U, opt = {}) {
     for (const o of f.glass || []) wallsTo(G, o.r, o.y, o.y + wallH, hex('#86c8dc'));
     const g = new T.Group(); g.visible = false;
     const mats = [solid({ side: T.DoubleSide, floor: true }), solid({ side: T.DoubleSide, floor: true })];
-    g.add(new T.Mesh(keep(toGeo(S)), mats[0]), new T.Mesh(keep(toGeo(W)), mats[1]));
+    const slab = new T.Mesh(keep(toGeo(S)), mats[0]); if (!m.indoor && f.level <= 1) { mats[0].depthTest = mats[0].depthWrite = false; slab.renderOrder = -1; } // 땅이 살짝 솟은 자리에서도 바닥이 가려지지 않게 땅 바로 다음에 그린다
+    g.add(slab, new T.Mesh(keep(toGeo(W)), mats[1]));
     if (G.P.length) { const gm = solid({ side: T.DoubleSide, alpha: 0.38, depthWrite: false }); g.add(new T.Mesh(keep(toGeo(G)), gm)); mats.push(gm); }
     g.userData = { f, mats }; root.add(g); out.floors.set(f.level, g);
   }
@@ -442,9 +447,9 @@ export function ribbonGeo(lines, width, gy, step, lift = 0.05, flatAcross = fals
   }
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setAttribute('aUv', new T.Float32BufferAttribute(A, 2)); g.setIndex(I); return g;
 }
-export function ribbonMat(U, frag, uni = {}, o = {}) {
+export function ribbonMat(U, frag, uni = {}, o = {}, bright = false) {
   return new T.ShaderMaterial({ transparent: true, depthWrite: false, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8, ...o, uniforms: { ...U, ...uni },
     vertexShader: `attribute vec2 aUv; varying vec2 vU; varying vec3 vW; void main(){ vU=aUv; vW=position; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }`,
-    fragmentShader: `precision highp float; uniform float uTime; ${Object.entries(uni).map(([k, v]) => `uniform ${v.value.isColor || v.value.isVector3 ? 'vec3' : 'float'} ${k};`).join('')} varying vec2 vU; varying vec3 vW; ${FOG} void main(){ float px=max(fwidth(vU.x),fwidth(vU.y)); vec3 c=vec3(1.); float a=1.; ${frag} gl_FragColor=vec4(fogged(c,vW),a); }` });
+    fragmentShader: `precision highp float; uniform float uTime; ${Object.entries(uni).map(([k, v]) => `uniform ${v.value.isColor || v.value.isVector3 ? 'vec3' : 'float'} ${k};`).join('')} varying vec2 vU; varying vec3 vW; ${FOG} void main(){ float px=max(fwidth(vU.x),fwidth(vU.y)); vec3 c=vec3(1.); float a=1.; ${frag} gl_FragColor=vec4(fogged${bright ? '0' : ''}(c,vW),a); }` });
 }
 export { hex };

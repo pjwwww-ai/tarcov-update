@@ -2,7 +2,10 @@
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url'; import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url); const { DEFAULTS } = require('../../app/main/settings.js'), { dress } = require('../../app/main/exits.js'); const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'app');
 const T = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css', woff2: 'font/woff2', json: 'application/json', webp: 'image/webp' };
+// DATA=<받아 둔 자료 .json.gz>: 꾸민 자료 대신 진짜 탈출구로 본다
+const real = () => (process.env.DATA ? { ...JSON.parse(require('node:zlib').gunzipSync(fs.readFileSync(process.env.DATA))), quests: [] } : null);
 export const quests = () => {
+  const R = real(); if (R) return R;
   const o = (id, text, map, x, y, z, more = {}) => ({ id, type: 'visit', text, maps: [map], at: [{ map, x, y, z }], ...more });
   const ex = (id, name, f, x, y, z, sw = []) => ({ id, name, f, x, y, z, sw });
   return { at: Date.now() - 3.6e6 * 5, quests: [

@@ -4,12 +4,13 @@ import { toWorld, yawToHeading, angDiff } from './view.js';
 import { ic, dist, josa } from './util.js';
 import { FLOOR } from './ko.js';
 import { gate, isScav, pickExit } from './exits.js';
+import { length, legs, short } from './inside.js';
 
 const SPEED = 3.9; // 걷고 뛰는 평균 빠르기(m/s)
 export class Guide {
   constructor(view, act) { this.v = view; this.act = act; this.info = null; this.from = null; this.n = 0; this.list = []; }
   open(m, key) { this.nav = new Nav(m); this.key = key; this.from = null; this.info = null; this.list = []; this.end = null; }
-  spot(p) { const w = toWorld(p), v = this.v; w.level = v.levelAt(w.x, w.y ?? 0, w.z); return w; }
+  spot(p) { const w = toWorld(p), v = this.v; w.level = p.hi != null ? v.levelIn(w.x, w.z, p.lo, p.hi) : v.levelAt(w.x, w.y ?? 0, w.z); return w; }
   // 이 맵에서 들를 곳
   targets(S, D) {
     const out = [], q = S.quest || { picks: [], objs: {} }, skip = new Set(S.plan?.visited || []);
@@ -19,6 +20,12 @@ export class Guide {
   }
   exits(S, D) { const M = D.maps[this.key]; if (!M) return []; const scav = isScav(S); return M.ex.filter((e) => e.f === 'shared' || e.f === (scav ? 'scav' : 'pmc')).map((e) => ({ ...e, w: this.spot(e) })); }
 
+  // 두 자리 사이의 길. 큰 건물의 위층이나 지하는 그 건물 계단까지 따로 찾아 잇는다
+  way(a, b, mode) {
+    const H = this.v.houses, h = a.level != null && b.level != null && (a.level !== 1 || b.level !== 1) ? H.at(a.x, a.z, a.level) : null; if (h && h === H.at(b.x, b.z, b.level)) { const r = H.nav(h)?.find(a, b, mode); if (r) return r; } // 같은 건물 안
+    const A = H.down(a, b, mode), B = H.down(b, a, mode); if (!A && !B) return this.nav.find(a, b, mode);
+    const m = this.nav.find(A ? A.end : a, B ? B.end : b, mode); if (!m) return null; const pts = [...(A ? A.pts : []), ...m.pts, ...(B ? B.pts.slice().reverse() : [])]; return { pts, len: length(pts) };
+  }
   async plan(S, D) {
     const run = ++this.n, v = this.v; if (!this.nav) return; const pos = S.pos && S.pos.map === this.key ? this.spot(S.pos) : null, me = pos || this.from, heading = pos ? yawToHeading(S.pos.yaw) : null;
     this.list = this.targets(S, D); const todo = this.list.filter((t) => !t.done && !t.seen), near = (t, p) => t.spots.reduce((a, b) => (gap(p, b) < gap(p, a) ? b : a));
@@ -31,7 +38,7 @@ export class Guide {
     const chain = [...stops]; if (end && (stops.length || me)) chain.push({ ...end.w, exit: end }); if (S.settings.route.end === false && stops.length) chain.pop();
     this.end = end; this.order = stops.map((s) => s.t.id); const segs = []; let a = me; if (!a) a = chain.shift(); this.chain = chain;
     const show = () => { v.setRoute(segs.filter((s) => s.pts).map((s, i) => ({ pts: s.pts, kind: i ? 'later' : 'next' }))); v.setBeacon(chain[0] || null, chain[0]?.exit ? '#35c26b' : '#ffc531'); };
-    for (let i = 0; i < chain.length; i++) { const b = chain[i], r = this.nav.find(a, b, S.settings.route.mode); segs.push({ to: b, pts: r?.pts, len: r?.len ?? gap(a, b) }); a = b; if (i === 0) { this.tell(segs, me, pos, heading, chain); show(); } if (i < chain.length - 1) { await new Promise((ok) => setTimeout(ok, 0)); if (run !== this.n) return; } }
+    for (let i = 0; i < chain.length; i++) { const b = chain[i], r = this.way(a, b, S.settings.route.mode); segs.push({ to: b, pts: r?.pts, len: r?.len ?? gap(a, b) }); a = b; if (i === 0) { this.tell(segs, me, pos, heading, chain); show(); } if (i < chain.length - 1) { await new Promise((ok) => setTimeout(ok, 0)); if (run !== this.n) return; } }
     this.tell(segs, me, pos, heading, chain); show(); if (!chain.length) { v.setRoute(null); v.setBeacon(null); }
   }
   tell(segs, me, pos, heading, chain) {
@@ -39,7 +46,7 @@ export class Guide {
     const total = segs.reduce((q, x) => q + (x.len || 0), 0), t = s.to, turn = s.pts ? nextTurn(s.pts, heading) : null; const pts = s.pts || [[me.x, me.z], [t.x, t.z]];
     let k = 1, run = 0; while (k < pts.length - 1 && run < 14) { run += Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]); if (run >= 14) break; k++; }
     const dir = ((Math.atan2(pts[k][0] - me.x, -(pts[k][1] - me.z)) * 180) / Math.PI + 360) % 360, rel = heading == null ? null : angDiff(heading, dir); const m = this.v.map, dy = (t.y ?? 0) - (me.y ?? 0);
-    this.info = { name: t.exit ? t.exit.name : t.t.name, text: t.exit ? t.exit.gate?.how || '탈출구' : t.t.item ? `${t.t.item} 찾기` : t.t.text, exit: !!t.exit, warn: t.exit?.gate?.how || null, id: t.exit?.id || t.t.id, len: s.len, total, left: segs.length, stops: chain.length, rel, turn, dir, floor: t.level != null && (m.indoor || t.level !== 1) ? FLOOR(m, t.level) : null, dy: Math.abs(dy) > 3 ? Math.round(dy) : 0, live: !!pos, time: (total / SPEED) * 1000, nextTime: (s.len / SPEED) * 1000 };
+    this.info = { name: t.exit ? t.exit.name : t.t.name, text: t.exit ? t.exit.gate?.how || '탈출구' : t.t.item ? `${t.t.item} 찾기` : t.t.text, exit: !!t.exit, warn: t.exit?.gate?.how || null, id: t.exit?.id || t.t.id, len: s.len, total, left: segs.length, stops: chain.length, rel, turn, dir, floor: t.level != null && (m.indoor || t.level !== 1) ? FLOOR(m, t.level) : null, dy: Math.abs(dy) > 3 ? Math.round(dy) : 0, legs: s.pts ? legs(s.pts) : [], live: !!pos, time: (total / SPEED) * 1000, nextTime: (s.len / SPEED) * 1000 };
     this.onInfo?.(this.info);
   }
 }
@@ -51,6 +58,8 @@ export function say(i) {
   if (!i) return ''; if (i.rel == null) return ''; const t = i.turn; if (Math.abs(i.rel) > 40) return `${WAY(i.rel)} 도세요`;
   if (!t || t.arrive) return `곧장 ${dist(i.len)}`; if (t.stairs) return `${dist(t.dist)} 앞에서 계단으로 ${t.stairs > 0 ? '올라가세요' : '내려가세요'}`; return `${dist(t.dist)} 앞에서 ${t.turn > 0 ? '오른쪽' : '왼쪽'}`;
 }
+// 층이 바뀌는 길이면 층마다 얼마나 가는지: 3층 20 m, 1층 15 m, 바깥 300 m
+export const steps = (i, m) => (i?.legs?.length > 1 ? i.legs.map((l, k, a) => `${!m.indoor && l.level === 1 && k === a.length - 1 ? '바깥' : short(m, l.level)}${l.len < 4 ? '' : ` ${dist(l.len)}`}`) : null);
 export const voiceLine = (i) => (i ? `${josa(i.name, '까지', '까지')} ${Math.round(i.len / 10) * 10 || 10} 미터. ${say(i)}` : '');
 
 // 지도 위 표시들

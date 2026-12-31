@@ -1,7 +1,7 @@
 'use strict';
 // 퀘스트, 탈출구 등의 자료. tarkov.dev(커뮤니티 공개 자료)에서 하루 한 번 받아 저장하고, 못 받으면 함께 넣어 둔 것을 쓴다.
 const fs = require('fs'); const path = require('path'); const zlib = require('zlib'); const { mapKey } = require('./maps'); const { writeSafe } = require('./settings'); const { dress } = require('./exits');
-const BASE = 'https://json.tarkov.dev', DAY = 864e5;
+const BASE = 'https://json.tarkov.dev', DAY = 864e5, SV = 2; // SV: 저장하는 모양이 바뀌면 올린다. 옛 모양이면 하루가 안 지났어도 새로 받는다
 const vals = (o) => (Array.isArray(o) ? o : o && typeof o === 'object' ? Object.values(o) : []);
 const r1 = (v) => Math.round(v * 10) / 10; const pt = (p) => (p && isFinite(p.x) && isFinite(p.z) ? { x: r1(p.x), y: r1(p.y || 0), z: r1(p.z) } : null);
 // 번역표에 있는 글은 한국어로 바꾼다
@@ -17,8 +17,8 @@ function normMaps(raw, ids) {
     const name = (v) => String(v || '').trim(); const zone = (h) => ({ name: name(h.name), ...pt(h.position), ring: vals(h.outline).map((p) => [r1(p.x), r1(p.z)]) });
     out[key] = {
       dur: m.raidDuration || null, durs: loc && m.raidDuration ? { [loc]: m.raidDuration } : {}, name: name(m.name),
-      ex: vals(m.extracts).map((e) => ({ id: e.id || name(e.name), k: e.raw ? e.raw.slice(1) : undefined, name: name(e.name), f: FACTION[String(e.faction || 'shared').toLowerCase()] || 'shared', sw: vals(e.switches).map((s) => name(s.name || s)).filter((s) => s && !/^[0-9a-f]{12,}$/i.test(s)), fee: fee(e.transferItem), ...pt(e.position) })).filter((e) => e.x != null && !WRONG[key]?.includes(e.k)),
-      tr: vals(m.transits).map((e) => ({ id: e.id, name: name(e.description || e.name), cond: name(e.conditions), to: ids?.[e.map?.id || e.map] || null, ...pt(e.position) })).filter((e) => e.x != null),
+      ex: vals(m.extracts).map((e) => ({ id: e.id || name(e.name), k: e.raw ? e.raw.slice(1) : undefined, name: name(e.name), f: FACTION[String(e.faction || 'shared').toLowerCase()] || 'shared', sw: vals(e.switches).map((s) => name(s.name || s)).filter((s) => s && !/^[0-9a-f]{12,}$/i.test(s)), fee: fee(e.transferItem), ...pt(e.position), ...(isFinite(e.bottom) && isFinite(e.top) && e.top > e.bottom ? { lo: r1(e.bottom), hi: r1(e.top) } : {}) })).filter((e) => e.x != null && !WRONG[key]?.includes(e.k)),
+      tr: vals(m.transits).map((e) => ({ id: e.id, name: name(e.description || e.name), cond: name(e.conditions).replace(/^[A-Z0-9_]+$/, ''), to: ids?.[e.map?.id || e.map] || null, ...pt(e.position) })).filter((e) => e.x != null),
       sp: vals(m.spawns).map((s) => ({ side: vals(s.sides).join(), cat: vals(s.categories).join(), zone: name(s.zoneName), ...pt(s.position) })).filter((s) => s.x != null && /player/i.test(s.cat)),
       boss: vals(m.bosses).map((b) => ({ name: name(b.name || b.boss?.name), ch: b.spawnChance ?? null, at: vals(b.spawnLocations).map((l) => ({ name: name(l.name), ch: l.chance ?? null, pts: vals(l.positions || l.spawnPoints).map(pt).filter(Boolean) })) })),
       lock: vals(m.locks).map((l) => ({ kind: name(l.lockType), key: name(l.key?.name || l.keyName || ''), kid: l.key?.id || (typeof l.key === 'string' ? l.key : null), power: !!l.needsPower, ...pt(l.position) })).filter((l) => l.x != null),
@@ -60,11 +60,11 @@ class Data {
   }
   async get(p) { const r = await this.fetch(`${BASE}/${p}`, { signal: AbortSignal.timeout(60e3) }); if (!r.ok) throw new Error(`tarkov.dev ${r.status}`); return r.json(); }
   async refresh(mode, force) {
-    const cur = this.load(mode); if (!force && Date.now() - cur.at < DAY && cur.at) return null;
+    const cur = this.load(mode); if (!force && Date.now() - cur.at < DAY && cur.at && cur.sv === SV) return null;
     const [m, mk] = await Promise.all([this.get(`${mode}/maps`), this.get(`${mode}/maps_ko`).catch(() => null)]); let t = null, tk = null; try { [t, tk] = await Promise.all([this.get(`${mode}/tasks`), this.get(`${mode}/tasks_ko`)]); } catch {} // 퀘스트를 못 받아도 탈출구는 쓴다
     const j = build(m, mk, t, tk); if (Object.keys(j.maps).length < 8 || Object.values(j.maps).filter((x) => x.ex.length).length < 6) throw new Error('받은 자료가 모자랍니다.'); if (!j.quests.length && cur.quests.length) j.quests = cur.quests;
     j.at = Date.now(); fs.mkdirSync(this.dir, { recursive: true }); writeSafe(this.file(mode), zlib.gzipSync(JSON.stringify(j))); this.mem[mode] = dress(j, mode); return j;
   }
 }
-function build(m, mk, t, tk) { const ids = {}; for (const x of vals((m.data || m).maps || m.data || m)) for (const e of vals(x?.extracts)) e.raw = '#' + (e.name || ''); /* 번역되기 전 이름 */ const M = translate(m.data || m, mk?.data || mk || {}); normMaps(M, ids); const maps = normMaps(M, ids); return { at: 0, maps, quests: t ? normTasks(translate(t.data || t, tk?.data || tk || {}), ids) : [] }; }
+function build(m, mk, t, tk) { const ids = {}; for (const x of vals((m.data || m).maps || m.data || m)) for (const e of vals(x?.extracts)) e.raw = '#' + (e.name || ''); /* 번역되기 전 이름 */ const M = translate(m.data || m, mk?.data || mk || {}); normMaps(M, ids); const maps = normMaps(M, ids); return { at: 0, sv: SV, maps, quests: t ? normTasks(translate(t.data || t, tk?.data || tk || {}), ids) : [] }; }
 module.exports = { Data, build, translate, normMaps, normTasks };

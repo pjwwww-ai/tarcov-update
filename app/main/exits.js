@@ -1,6 +1,6 @@
 'use strict';
 // 탈출구 조건표(exits.json, mapbuild/exits.py 가 만든다)를 받은 자료에 붙이고, 처음 찍힌 자리로 어느 쪽에서 출발했는지 짐작한다.
-const T = require('./exits.json');
+const T = require('./exits.json'), { near } = require('./raids');
 const norm = (s) => String(s || '').toLowerCase().replace(/\(.*?\)|\[.*?\]/g, '').replace(/[^0-9a-z가-힣]/g, '');
 function find(map, e) {
   const L = T[map]?.ex; if (!L || e.f === 'scav') return null; const one = L.find((x) => x.k === e.k); if (one) return one; const n = [norm(e.k), norm(e.name)].filter(Boolean);
@@ -21,5 +21,12 @@ function startSide(map, p, sec = 0) {
   const S = T[map]?.sides; if (!S) return null; const D = Object.entries(S).map(([s, v]) => { let d = 1e9; for (let i = 0; i < v.at.length; i += 2) d = Math.min(d, Math.hypot(v.at[i] - p.x, v.at[i + 1] - p.z)); return [s, d]; }).sort((a, b) => a[1] - b[1]);
   const far = 25 + Math.max(0, sec) * 5.5, L = D.filter((x) => x[1] <= far).map((x) => x[0]); return L.length ? L : D[0][1] < 90 ? [D[0][0]] : null;
 }
+// 화면에서 읽은 탈출구 목록의 글에서 이 맵의 탈출구를 찾는다. 글자 몇 개가 틀려도 되지만, 비슷한 이름끼리는 더 닮은 쪽만 고른다
+function readExits(text, L) {
+  const rows = String(text || '').split('\n').map((t) => fold(t.replace(/^.{0,3}[xf][f1il]{1,3}[l1i]?\s*[0-9oil]{1,2}/i, ''))).filter((t) => t.length > 2), out = new Map();
+  for (const r of rows) { let best = null; for (const e of L) for (const n of new Set([e.name, e.k].map((x) => fold(String(x || '').replace(/\(.*?\)|\[.*?\]/g, ''))).concat(fold(e.name)))) { if (n.length < 3) continue; const d = near(r, n), q = d / n.length; if (d <= (n.length > 12 ? 4 : n.length > 7 ? 2 : n.length > 4 ? 1 : 0) && (!best || q < best.q || (q === best.q && n.length > best.n))) best = { q, e, n: n.length }; } if (best && (!out.has(best.e.id) || out.get(best.e.id) > best.q)) out.set(best.e.id, best.q); }
+  return [...out.keys()];
+}
+const fold = (s) => String(s || '').toLowerCase().replace(/[^0-9a-z가-힣]/g, '').replace(/[0oq]/g, 'o').replace(/[1il|]/g, 'l').replace(/5/g, 's').replace(/8/g, 'b');
 const sideName = (map, L) => (L?.length === 1 && T[map]?.sides?.[L[0]]?.ko) || null;
-module.exports = { tag, dress, startSide, sideName, norm };
+module.exports = { readExits, tag, dress, startSide, sideName, norm };

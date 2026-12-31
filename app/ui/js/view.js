@@ -2,6 +2,7 @@
 import * as T from '../vendor/three.js';
 import { loadMap, groundAt } from './tnm.js';
 import { buildScene, sharedUniforms, ribbonGeo, ribbonMat, hex, PALETTE } from './scene.js';
+import { Houses } from './inside.js';
 
 const DEG = Math.PI / 180;
 export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -26,6 +27,7 @@ export class MapView {
     // heading: 화면 위쪽이 가리키는 방향(도). 0 = 월드 -Z
     this.cam = { x: 0, z: 0, y: 0, dist: 900, tilt: 52, heading: 0, shift: 0 };
     this.anim = null; this.map = null; this.built = null; this.player = null; this.level = null; this.route = null;
+    this.house = null; this.houses = null; this.houseZoom = 1; this.plain = false; // plain: 건물 안이어도 지도를 보여 준다
     this.dyn = new T.Group(); this.scene.add(this.dyn);
     this.labels = opt.labels ? new LabelLayer(opt.labels, this) : null;
     this.follow = false; this.navDist = opt.navDist || 120; this.northUp = false; this.dirty = true; this.lastRender = 0;
@@ -37,7 +39,7 @@ export class MapView {
     const m = map || (await loadMap(url));
     if (this.built) { this.scene.remove(this.built.root); this.built.dispose(); }
     m.up = UP[m.rot] ?? 0;
-    this.map = m; this.level = null; this.anim = null;
+    this.map = m; this.level = null; this.anim = null; this.house = null; this.U.uAxis.value.z = 0; this.houses = new Houses(m);
     this.setRoute(null); this.setTrail(null); this.setPlayer(null);
     this.built = buildScene(m, this.U, this.opt);
     this.scene.add(this.built.root);
@@ -74,14 +76,24 @@ export class MapView {
     });
     const cut = !m.indoor && level != null;
     this.U.uCut.value.set(cut ? (level < 0 ? -1.2 : Math.max(0, (level - 1) * 3.4) + 0.3) : 1e5, 0, 0);
-    if (this.built.roofIn) this.built.roofIn.visible = !cut;
-    if (this.built.ground) this.built.ground.material.uniforms.uSee.value = level != null && level < 0 && !m.indoor ? 0.24 : 1;
-    if (this.built.trees) this.built.trees.visible = !(level != null && level < 0);
-    if (this.built.hull) this.built.hull.visible = level == null || level < 2;
+    this.show();
     if (this.player) this.placePlayer();
     if (this.route) this.setRoute(this.route.src);
     this.touch(); this.onFloor?.(level);
   }
+  show() {
+    const b = this.built, lv = this.level, m = this.map, h = !!this.house, on = (k, v) => { if (b[k]) b[k].visible = v; };
+    on('roofIn', m.indoor || lv == null); on('roofOut', !h); on('trees', !h && !(lv < 0 && lv != null)); on('props', !h); on('wires', !h); on('hull', lv == null || lv < 2);
+    if (b.ground) b.ground.material.uniforms.uSee.value = lv != null && lv < 0 && !m.indoor ? 0.24 : 1;
+  }
+  // 건물 보기: 그 건물만 밝게 남기고, 둘레는 어둡게 깔아 둔다
+  setHouse(h) {
+    if (h === this.house) return; this.house = h; this.houseZoom = 1; const t = (h?.head || 0) * DEG; this.U.uAxis.value.set(Math.sin(t), Math.cos(t), h ? 1 : 0); if (h) this.U.uBox.value.set(h.x, h.z, h.long / 2 + 0.6, h.short / 2 + 0.6);
+    this.show(); if (this.route) this.setRoute(this.route.src); this.touch(); this.onHouse?.(h);
+  }
+  // 내가 없어도 건물 안을 들여다보기
+  enter(h, level = h.levels.includes(1) ? 1 : h.levels[0]) { this.follow = false; this.onFollow?.(false); this.setHouse(h); this.setFloor(level); this.fly(this.houseCam(h, null), 700); }
+  leave() { const h = this.house; if (!h) return; if (this.follow) { this.plain = true; this.setFollow(true); return; } this.setHouse(null); this.setFloor(null); if (!this.follow) this.fly({ x: h.x, z: h.z, y: this.gy(h.x, h.z), tilt: 54, dist: Math.max(this.cam.dist, 190), shift: 0 }, 600); }
   // 높이로 내가 있는 층 찾기. 건물 밖이면 null
   levelAt(x, y, z) {
     let best = null, bd = 9; const m = this.map;
@@ -93,13 +105,19 @@ export class MapView {
     return bd < 3.4 ? best : null;
   }
 
+  // 바닥 lo 에서 천장 hi 까지인 자리(탈출구)가 어느 층인지. 땅이 그 안에 들면 땅, 아니면 가장 낮은 층
+  levelIn(x, z, lo, hi) {
+    const m = this.map, g = m.indoor ? null : this.gy(x, z); if (g != null && g > lo - 1 && g < hi) return null; let best = null, y = 1e9;
+    for (const f of m.floors) { const r = roomAt(f, x, z); if (r && r.y > lo - 1 && r.y < hi && r.y < y) { y = r.y; best = f.level; } } return best ?? this.levelAt(x, lo + 1.5, z);
+  }
+
   // ── 카메라 ───────────────────────────────
   fit(smooth = true) {
     const m = this.map; if (!m) return; const a = this.camera.aspect, tilt = m.indoor ? 56 : 54;
     const h = m.up * DEG, w = Math.abs(m.w * Math.cos(h)) + Math.abs(m.d * Math.sin(h)), d = Math.abs(m.w * Math.sin(h)) + Math.abs(m.d * Math.cos(h));
     const dist = (Math.max(w / a, d * 0.86) / (2 * Math.tan((this.camera.fov * DEG) / 2))) * (this.exploded ? 1.25 : 1.0);
     const x = m.x0 + m.w / 2, z = m.z0 + m.d / 2, y = m.indoor ? (this.level != null ? this.map.floors.find((f) => f.level === this.level).y : (m.floors[0].y + m.floors.at(-1).y) / 2) : this.gy(x, z);
-    this.follow = false; this.fly({ x, z, y, dist, tilt, heading: m.up, shift: 0 }, smooth ? 700 : 0);
+    this.follow = false; if (this.house) { this.setHouse(null); this.setFloor(null); } this.fly({ x, z, y, dist, tilt, heading: m.up, shift: 0 }, smooth ? 700 : 0);
   }
   fly(to, ms = 600) {
     if (!ms) { Object.assign(this.cam, to); this.anim = null; this.touch(); return; }
@@ -108,22 +126,30 @@ export class MapView {
   }
   // 좌표를 화면 가운데로
   focus(x, z, dist = 160, level = undefined) {
-    if (level !== undefined && level !== this.level) this.setFloor(level);
+    this.setHouse(null); if (level !== undefined && level !== this.level) this.setFloor(level);
     this.follow = false; this.fly({ x, z, y: this.floorY(x, z, this.level), dist: Math.min(this.cam.dist, dist), shift: 0 }, 650);
   }
+  // 건물이 화면에 꽉 차게. 건물의 네 방향 가운데 보던 쪽에 가까운 쪽을 위로 둔다. 아주 큰 건물은 내 둘레만
+  houseCam(h = this.house, p = this.player) {
+    const a = this.camera.aspect, up = p && !this.northUp ? p.heading : this.map.up, off = (k) => Math.abs(angDiff(up, h.head + k * 90)), K = p ? [0, 1, 2, 3] : a > 1 === h.long > h.short ? [1, 3] : [0, 2], k = K.reduce((x, y) => (off(y) < off(x) ? y : x)), head = h.head + k * 90, t = head * DEG;
+    const W = k % 2 ? h.long : h.short, D = k % 2 ? h.short : h.long, cap = this.opt.span || 1e9, w = Math.min(W, cap) / this.houseZoom, d = Math.min(D, cap) / this.houseZoom, [top, low] = this.opt.pad || [0.07, 0.07], tilt = 70;
+    const q = p || h, dx = q.x - h.x, dz = q.z - h.z, hold = (v, m) => clamp(v, -Math.max(0, m), Math.max(0, m)), r = hold(dx * Math.cos(t) + dz * Math.sin(t), (W - w) / 2), u = hold(dx * Math.sin(t) - dz * Math.cos(t), (D - d) / 2);
+    const dist = (Math.max((w + 3) / a, ((d + 3) * Math.sin(tilt * DEG)) / (1 - top - low)) / (2 * Math.tan((this.camera.fov * DEG) / 2))) * 1.1;
+    return { x: h.x + Math.cos(t) * r + Math.sin(t) * u, z: h.z + Math.sin(t) * r - Math.cos(t) * u, y: p ? p.gy : this.houses.y(h, this.level), dist, tilt, heading: ((head % 360) + 360) % 360, shift: top - low };
+  }
   navCam() {
-    const p = this.player; const tall = clamp(this.camera.aspect, 0.6, 1.8);
+    if (this.house) return this.houseCam(); const p = this.player; const tall = clamp(this.camera.aspect, 0.6, 1.8);
     return { x: p.x, z: p.z, y: p.gy + this.lift(this.level), dist: this.navDist, tilt: clamp(33 + (this.navDist - 60) * 0.055, 33, 62), heading: this.northUp ? this.map.up : p.heading, shift: this.northUp ? 0 : 0.42 / Math.max(1, tall * 0.8) };
   }
-  setFollow(on, ms = 700) { this.follow = on && !!this.player; if (this.follow) this.fly(this.navCam(), ms); this.onFollow?.(this.follow); }
-  setNavDist(d) { this.navDist = clamp(d, 35, 700); if (this.follow) this.fly(this.navCam(), 300); }
+  setFollow(on, ms = 700) { this.follow = on && !!this.player; if (this.follow) { const p = this.player; this.setHouse((!this.plain && p.in?.h) || null); if (p.level !== this.level) this.setFloor(p.level); } if (this.follow) this.fly(this.navCam(), ms); this.onFollow?.(this.follow); }
+  setNavDist(d) { if (this.house && this.follow) this.houseZoom = clamp((this.houseZoom * this.navDist) / d, 0.5, 6); else this.navDist = clamp(d, 35, 700); if (this.follow) this.fly(this.navCam(), 300); }
 
   // ── 내 위치 ─────────────────────────────
   setPlayer(p, ms = 900) {
     if (!p) { this.player = null; this.playerObj.visible = false; this.U.uPlayer.value.w = 0; this.follow = false; this.touch(); return; }
     const w = { x: -p.x, z: p.z, y: p.y, heading: yawToHeading(p.yaw), t: p.t };
     const lev = this.levelAt(w.x, w.y, w.z), old = this.player;
-    this.player = w; if (lev !== this.level && (this.follow || !old)) this.setFloor(lev); w.level = lev;
+    w.level = lev; w.in = this.houses.of(w); if (w.in?.off) w.level = w.in.level; if (!w.in?.h) this.plain = false; this.player = w; if (this.follow || !old) { this.setHouse((!this.plain && w.in?.h) || null); if (w.level !== this.level) this.setFloor(w.level); }
     this.placePlayer(); this.playerObj.visible = true;
     if (old && Math.hypot(old.x - w.x, old.z - w.z) < 400) this.move = { from: old, t0: performance.now(), ms };
     if (this.follow) this.fly(this.navCam(), old ? ms : 0);
@@ -146,15 +172,15 @@ export class MapView {
     const R = this.route; const wd = clamp(this.cam.dist * 0.011, 0.9, 11); if (Math.abs(wd / (R.width || 1e-3) - 1) < 0.22) return; R.width = wd;
     R.objs.forEach((o) => { this.dyn.remove(o); o.geometry.dispose(); o.material.dispose(); }); R.objs = [];
     R.src.forEach((s, i) => {
-      if (s.pts.length < 2) return; const lines = this.map.indoor ? splitLevels(s.pts) : [s.pts];
+      if (s.pts.length < 2) return; const lines = splitLevels(s.pts);
       for (const ln of lines) {
-        const lev = ln[0][2]; const off = this.map.indoor && !this.exploded && lev != null && lev !== this.level;
-        const gy = this.map.indoor ? (x, z) => this.floorY(x, z, lev) + 0.25 : (x, z) => this.gy(x, z);
-        const g = ribbonGeo(ln.map((p) => [p[0], p[1]]), wd, gy, this.map.indoor ? 1.5 : this.map.cell * 0.4, 0.3, true);
+        const lev = ln[0][2], up = this.map.indoor || (lev != null && lev !== 1); const off = !this.exploded && (lev ?? 1) !== (this.level ?? 1) && (this.map.indoor || !!this.house || up);
+        const gy = up ? (x, z) => this.floorY(x, z, lev) + 0.25 : (x, z) => this.gy(x, z);
+        const g = ribbonGeo(ln.map((p) => [p[0], p[1]]), wd, gy, up ? 1.5 : this.map.cell * 0.4, 0.3, true);
         const base = { uC: { value: hex(s.kind === 'next' || i === 0 ? '#2f9bff' : '#5b83b5') }, uWd: { value: wd }, uFade: { value: off ? 0.3 : 1 } };
         const core = 'float e=abs(vU.y)/uWd*2.; float ar=step(fract((vU.x-uTime*uWd*1.4)/(uWd*2.6)+abs(vU.y)/uWd*.9),.16)*step(e,.62); c=mix(uC,vec3(1.),step(.74,e)*.92+ar*.85*(1.-step(.74,e))); a=(1.-smoothstep(.94,1.,e))*uFade;';
-        const o = new T.Mesh(g, ribbonMat(this.U, core, base)); o.renderOrder = 20; o.frustumCulled = false;
-        const thru = new T.Mesh(g.clone(), ribbonMat(this.U, core + 'a*=.34;', base, { depthTest: false, polygonOffset: false })); thru.renderOrder = 19; thru.frustumCulled = false;
+        const o = new T.Mesh(g, ribbonMat(this.U, core, base, {}, true)); o.renderOrder = 20; o.frustumCulled = false;
+        const thru = new T.Mesh(g.clone(), ribbonMat(this.U, core + 'a*=.34;', base, { depthTest: false, polygonOffset: false }, true)); thru.renderOrder = 19; thru.frustumCulled = false;
         this.dyn.add(thru, o); R.objs.push(thru, o);
       }
     });
@@ -206,7 +232,7 @@ export class MapView {
       const M = this.move, t = clamp((now - M.t0) / M.ms, 0, 1), k = ease(t), p = this.player, f = M.from, y0 = f.gy ?? p.gy;
       this.putPlayer(f.x + (p.x - f.x) * k, y0 + (p.gy - y0) * k + this.lift(p.level), f.z + (p.z - f.z) * k, f.heading + angDiff(f.heading, p.heading) * k); if (t >= 1) this.move = null; else more = true;
     }
-    if (this.playerObj.visible) { const s = clamp(Math.min(this.cam.dist * 0.032, 5 + this.cam.dist * 0.011), 1.6, 26); this.playerObj.scale.setScalar(s); }
+    if (this.playerObj.visible) { const s = clamp(Math.min(this.cam.dist * 0.032, 5 + this.cam.dist * 0.011) * (this.house ? 0.62 : 1), 1.3, 26); this.playerObj.scale.setScalar(s); }
     if (this.route) this.buildRoute();
     if (this.beacon) { const s = clamp(this.cam.dist * 0.008, 0.7, 6); this.beacon.scale.set(s, clamp(this.cam.dist / 160, 0.7, 4), s); }
     this.placeCamera(); this.renderer.render(this.scene, this.camera); if (this.labels) this.labels.update();
@@ -244,7 +270,7 @@ export class MapView {
   }
 }
 
-function splitLevels(pts) { const out = []; let cur = []; for (const p of pts) { if (cur.length && cur.at(-1)[2] !== p[2]) { if (cur.length > 1) out.push(cur); cur = []; } cur.push(p); } if (cur.length > 1) out.push(cur); return out; }
+function splitLevels(pts) { const out = []; let cur = []; for (const p of pts) { if (cur.length && (cur.at(-1)[2] ?? 1) !== (p[2] ?? 1)) { if (cur.length > 1) out.push(cur); cur = []; } cur.push(p); } if (cur.length > 1) out.push(cur); return out; }
 export function inRing(r, x, z) { let c = false; const X = x * 10, Z = z * 10; for (let i = 0, n = r.length / 2, j = n - 1; i < n; j = i++) { const zi = r[i * 2 + 1], zj = r[j * 2 + 1]; if (zi > Z !== zj > Z && X < ((r[j * 2] - r[i * 2]) * (Z - zi)) / (zj - zi) + r[i * 2]) c = !c; } return c; }
 export const inPoly = (rs, x, z) => inRing(rs[0], x, z) && !rs.slice(1).some((h) => inRing(h, x, z));
 export function roomAt(f, x, z) { return f.rooms.find((r) => inPoly(r.r, x, z)) || f.stairs.find((r) => inPoly(r.r, x, z)) || null; }
