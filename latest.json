@@ -1,4 +1,4 @@
 {
- "내용": "{\"version\":\"1.4.0\",\"notes\":[\"한 조로 들어가면 한 사람만 스크린샷 키를 눌러도 같이 들어간 친구 모두의 시작 위치가 잡힙니다. 친구 코드로 이어져 있어야 합니다.\",\"한 번 스크린샷을 찍은 시작 자리는 그때 보인 화면의 무늬를 기억합니다. 다음에 같은 자리에서 시작하면 화면만 보고 알아봅니다.\",\"알아본 자리가 다르면 스크린샷 키를 한 번 눌러 주세요. 바로잡고, 같은 그림에 다시 속지 않습니다.\"],\"minRuntime\":1,\"setup\":{\"url\":\"https://github.com/pjwwww-ai/tarcov-update/releases/download/v1.4.0/tarkov-navi-setup.exe\"},\"app\":{\"url\":\"https://github.com/pjwwww-ai/tarcov-update/releases/download/v1.4.0/app-1.4.0.asar.gz\",\"size\":13541841,\"sha256\":\"7e24ebc038e85bfc2e1bff84e1cc3f92cf3232124e52d45a207e80b5c4d42616\"}}",
- "서명": "ebqty4t6JrOjrHHF0/liWALSfO1W8Bo0vk0L0896X8UImdWwfjnJjIZST4zvwQuYFTj/FnvDndUT5MLWPa1+Aw=="
+ "내용": "{\"version\":\"1.5.0\",\"notes\":[\"이 프로그램 때문에 게임 프레임이 얼마나 떨어지는지 스스로 잽니다. 레이드 중 가만히 서 있을 때 재어 설정에 적습니다.\",\"5 넘게 떨어지면 레이드 중에는 지도를 덜 자주 그려 게임을 먼저 챙깁니다.\",\"업데이트를 받다가 끊기면 몇 분 뒤에 저절로 다시 받습니다.\"],\"minRuntime\":1,\"setup\":{\"url\":\"https://github.com/pjwwww-ai/tarcov-update/releases/download/v1.5.0/tarkov-navi-setup.exe\"},\"app\":{\"url\":\"https://github.com/pjwwww-ai/tarcov-update/releases/download/v1.5.0/app-1.5.0.asar.gz\",\"size\":13548004,\"sha256\":\"9c7319736a1437a359441530625954e2a52584afad49317a844b44bddc87edae\"}}",
+ "서명": "ltJ61GHrpE98jtjzBS/cujQcuX3vIKjUGV9IIXemBBSfbqwcWHH1fOIELSLWZXGWUj2q9gpMqO746RoBWJkdBA=="
 }
