@@ -8,7 +8,7 @@ test('스크린샷 이름에서 위치와 방향', () => {
 });
 test('레이드 한 판: 시작, 편, 사망, 이동', async () => {
   const { history } = M('logwatch'), { RaidTracker, record } = M('raids'); const d = tmp(), g = new FakeGame(d, path.join(d, 's')); g.open('Pve'); g.load('bigmap', true); g.raid('bigmap'); g.starting(); g.pass(12e3); g.start(); g.pass(3e5); g.over(); g.spectate(); g.pass(6e4); g.left(); g.profile(); g.pass(9e3); g.closeResult();
-  g.pass(6e4); g.load('shoreline'); g.raid('Shoreline'); g.starting(); g.pass(500); g.start(); g.pass(6e5); g.transitOut(); g.left(); g.pass(2e4); g.raid('Woods'); g.start(1); g.pass(2e5); g.over(); g.left(); g.profile(); g.closeResult(); g.quest('5936d90786f7742b1420ba5b', 10); g.quest('5936d90786f7742b1420ba5b', 12);
+  g.pass(6e4); g.load('shoreline'); g.raid('Shoreline'); g.starting(); g.pass(500); g.start(); g.pass(6e5); g.transitOut(); g.left(); g.pass(2e4); g.raid('Woods'); g.start(1); g.pass(2e5); g.over(); g.pass(500); g.left(); g.pass(14e3); g.profile(); g.pass(9e3); g.closeResult(); g.quest('5936d90786f7742b1420ba5b', 10); g.quest('5936d90786f7742b1420ba5b', 12);
   const L = [], q = [], R = new RaidTracker(); R.on('raid', (c) => L.push(c)); let w = 0; R.on('watch', () => w++); for await (const h of history(d)) for (const e of h.events) e.t === 'quest' ? q.push(e.status) : R.feed(e);
   const r = L.map(record); assert.deepEqual(r.map((x) => [x.map, x.side, x.result, x.mode, x.group]), [['customs', 'pmc', 'dead', 'pve', true], ['shoreline', 'scav', 'transit', 'pve', false], ['woods', 'pmc', null, 'pve', false]]); assert.equal(r[2].from, r[1].id); assert.ok(Math.abs(r[0].t1 - r[0].t0 - 3e5) < 500); assert.ok(w >= 2); assert.deepEqual(q, ['started', 'finished']);
 });
