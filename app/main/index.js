@@ -168,7 +168,7 @@ const calm = () => { try { for (const m of app.getAppMetrics()) os.setPriority(m
 
 app.on('second-instance', () => win?.open()); app.on('window-all-closed', () => {}); app.on('before-quit', () => { if (!quitting) quit(); });
 app.whenReady().then(async () => {
-  session.defaultSession.setSpellCheckerEnabled(false);   // 맞춤법 사전을 인터넷에서 받지 않게
+  session.defaultSession.setSpellCheckerLanguages([]); session.defaultSession.setSpellCheckerEnabled(false);   // 맞춤법 사전을 인터넷에서 받지 않게
   protocol.handle('navi', async (req) => { const u = new URL(req.url), f = u.hostname === 'app' ? await serve(u.pathname, u.searchParams) : null; return f ? new Response(f.body, { headers: { 'Content-Type': f.type, ...(f.csp ? { 'Content-Security-Policy': f.csp } : {}) } }) : new Response('', { status: 404 }); });
   front.load([path.join(process.resourcesPath || '', 'native'), ENV.NAVI_NATIVE || ''].filter(Boolean));
   ipcMain.handle('get', () => S); ipcMain.handle('act', (_, t, d) => act(t, d));
