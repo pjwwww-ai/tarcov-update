@@ -1,4 +1,4 @@
 {
- "내용": "{\"version\":\"1.3.0\",\"notes\":[\"퀘스트 탭에 받는 것, 할 일, 필요한 물건, 앞뒤 퀘스트, 위치 사진이 나옵니다. 내용은 타르코프 위키를 따릅니다.\",\"물건 이름으로도 퀘스트를 찾을 수 있습니다. 예를 들어 LEDX를 넣으면 내야 하는 퀘스트와 주는 퀘스트가 함께 나옵니다.\",\"지도에서 같은 자리에 겹치던 퀘스트 표시를 하나로 모았습니다.\"],\"minRuntime\":1,\"setup\":{\"url\":\"https://github.com/pjwwww-ai/tarcov-update/releases/download/v1.3.0/tarkov-navi-setup.exe\"},\"app\":{\"url\":\"https://github.com/pjwwww-ai/tarcov-update/releases/download/v1.3.0/app-1.3.0.asar.gz\",\"size\":13535562,\"sha256\":\"0ccfdcef4a295b8c9b7b085d5a600c81a4ced93b257aca3d11bf887b91135539\"}}",
- "서명": "u2CwZTgg3GKapUsf+SocHBygaYnyvsFrwKQo2l2IWnZ61G387kJaV97J+Id/yiQIs+9nEf1eOJRxygRwTClNBw=="
+ "내용": "{\"version\":\"1.4.0\",\"notes\":[\"한 조로 들어가면 한 사람만 스크린샷 키를 눌러도 같이 들어간 친구 모두의 시작 위치가 잡힙니다. 친구 코드로 이어져 있어야 합니다.\",\"한 번 스크린샷을 찍은 시작 자리는 그때 보인 화면의 무늬를 기억합니다. 다음에 같은 자리에서 시작하면 화면만 보고 알아봅니다.\",\"알아본 자리가 다르면 스크린샷 키를 한 번 눌러 주세요. 바로잡고, 같은 그림에 다시 속지 않습니다.\"],\"minRuntime\":1,\"setup\":{\"url\":\"https://github.com/pjwwww-ai/tarcov-update/releases/download/v1.4.0/tarkov-navi-setup.exe\"},\"app\":{\"url\":\"https://github.com/pjwwww-ai/tarcov-update/releases/download/v1.4.0/app-1.4.0.asar.gz\",\"size\":13541841,\"sha256\":\"7e24ebc038e85bfc2e1bff84e1cc3f92cf3232124e52d45a207e80b5c4d42616\"}}",
+ "서명": "ebqty4t6JrOjrHHF0/liWALSfO1W8Bo0vk0L0896X8UImdWwfjnJjIZST4zvwQuYFTj/FnvDndUT5MLWPa1+Aw=="
 }
