@@ -19,8 +19,8 @@ class ShotWatcher extends EventEmitter {
       const st = await fs.promises.stat(this.dir).catch(() => null); if (!st) { this.dir = null; this.w?.close(); this.w = null; return; } if (st.mtimeMs === this.mt && Date.now() - st.mtimeMs > 2500) return; this.mt = st.mtimeMs;
       const names = await fs.promises.readdir(this.dir), fresh = names.filter((n) => !this.seen.has(n)); names.length > 20000 ? null : (this.seen = new Set(names));
       const got = []; for (const n of fresh) { const p = parseShot(n); const s = await fs.promises.stat(path.join(this.dir, n)).catch(() => null); if (!s || s.mtimeMs < this.t0) continue; // 켜기 전에 찍은 것은 지나간다
-        if (p) got.push({ ...p, t: Math.min(Date.now(), s.birthtimeMs || s.mtimeMs), file: path.join(this.dir, n) }); else if (/\.(png|jpg)$/i.test(n)) this.emit('plain', n); }
-      got.sort((a, b) => a.t - b.t).forEach((g) => this.emit('shot', g));
+        const born = s.birthtimeMs || s.mtimeMs; if (p) got.push([born, { ...p, t: Math.min(Date.now(), born), file: path.join(this.dir, n) }]); else if (/\.(png|jpg)$/i.test(n)) this.emit('plain', n); }
+      got.sort((a, b) => a[0] - b[0]).forEach((g) => this.emit('shot', g[1])); // 거의 동시에 찍은 두 장도 찍은 차례대로
     } finally { this.busy = false; }
   }
 }
