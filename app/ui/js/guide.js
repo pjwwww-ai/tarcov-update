@@ -81,14 +81,16 @@ export const shotKey = (S) => (S.game?.shotKey?.length ? S.game.shotKey.map((k) 
 // 위치를 찍는 키가 PrtScn 하나뿐인데 윈도우 캡처 도구가 그 키를 먼저 가져갈 수 있는지
 export const snipped = (S) => { const k = S.game?.shotKey; return (!k?.length || k.every((x) => /^(SysReq|Print)$/.test(x))) && S.game?.snip !== false; };
 
-// 보스와 적: 같은 이름이 같은 곳에 여러 번 나뉘어 나오는 것은 하나로 묶고, 그곳의 가운데쯤 자리에 세운다
+// 보스와 적: 한곳에 나오는 이들을 한 표시로 묶고, 그곳의 가운데쯤 자리에 세운다. 같은 이름이 여러 번 나뉘어 나오는 것도 하나로
 const mid = (L) => L.reduce((b, p) => { const d = L.reduce((s, q) => s + Math.hypot(p.x - q.x, p.z - q.z), 0); return !b || d < b[1] ? [p, d] : b; }, null)?.[0];
+const CHIEF = new Set(['르샬라', '킬라', '타길라', '슈트르만', '글루하', '세니타', '카반', '콜론타이', '즈리야치', '파르티잔', '나이트', '웨지', '포보디르', '타길라의 그림자']), rank = (n) => (CHIEF.has(n) ? 0 : /^(UNTAR|산타)/.test(n) ? 2 : 1);
 export function foes(M) {
   const G = new Map(); for (const b of M.boss) for (const a of b.at) {
-    const p = mid(a.pts), k = `${b.name}/${a.name}`, n = Math.round((b.ch ?? 1) * (a.ch ?? 1) * 100), when = b.sw ? '스위치를 켰을 때' : b.sec >= 9000 ? '정해진 일이 있을 때' : b.sec >= 90 ? `시작하고 약 ${Math.round(b.sec / 60)}분 뒤` : ''; if (!p || !n) continue;
-    const g = G.get(k) || { name: b.name || '보스', p, top: 0, say: new Set(b.only ? [b.only === 'night' ? '밤에 들어간 판에서만' : '21레벨 이상이 들어가는 판에서만'] : []) }; G.set(k, g); if (b.sw || !(b.sec >= 9000)) g.top = Math.max(g.top, n); g.say.add(n < 100 ? `${when} 나올 확률 ${n}%`.trim() : `${when || '항상'} 나옴`);
+    const p = mid(a.pts), n = Math.round((b.ch ?? 1) * (a.ch ?? 1) * 100), when = b.sw ? '스위치를 켰을 때' : b.sec >= 9000 ? '정해진 일이 있을 때' : b.sec >= 90 ? `시작하고 약 ${Math.round(b.sec / 60)}분 뒤` : ''; if (!p || !n) continue;
+    const near = [...G.values()].find((g) => g.at === a.name || Math.hypot(g.p.x - p.x, g.p.z - p.z) < 6 && Math.abs(g.p.y - p.y) < 2), g = near || { at: a.name, p, who: new Map() }; if (!near) G.set(G.size, g); const name = b.name || '보스';
+    const w = g.who.get(name) || { name, top: 0, say: new Set(b.only ? [b.only === 'night' ? '밤에 들어간 판에서만' : '21레벨 이상이 들어가는 판에서만'] : []) }; g.who.set(name, w); if (b.sw || !(b.sec >= 9000)) w.top = Math.max(w.top, n); w.say.add(n < 100 ? `${when} 나올 확률 ${n}%`.trim() : `${when || '항상'} 나옴`);
   }
-  return [...G.values()].map((g) => ({ ...g, say: [...g.say] }));
+  return [...G.values()].map((g) => { const who = [...g.who.values()].map((w) => ({ ...w, say: [...w.say] })).sort((a, b) => rank(a.name) - rank(b.name) || b.top - a.top), tag = (w) => `${w.name}${w.top && w.top < 100 ? ` ${w.top}%` : ''}`; return { p: g.p, at: g.at, who, label: who.slice(0, 2).map(tag).join(' · ') + (who.length > 2 ? ` 외 ${who.length - 2}` : '') }; });
 }
 // 지도 위 표시들
 export function pins(S, D, key, g, { onPick, big } = {}) {
@@ -97,7 +99,7 @@ export function pins(S, D, key, g, { onPick, big } = {}) {
   if (M) {
     if (L.extract) for (const e of M.ex) { const mine = e.f === 'shared' || e.f === (scav ? 'scav' : 'pmc'); if (!mine && !S.settings.layers.allExits) continue; const w = gate(S, e); put(e, `${e.f === 'pmc' ? 'ex' : e.f === 'scav' ? 'scav' : 'co'}${g.end?.id === e.id ? ' on' : w.t > 2 ? ' off' : ''}`, ic('exit', 13, 2.4), e.name, { pr: g.end?.id === e.id ? 22 : w.t > 2 ? 8 : 12, force: g.end?.id === e.id, anyLevel: true, data: { kind: 'exit', e } }); }
     if (L.transit) for (const e of M.tr) put(e, 'tr', ic('swap', 13, 2.4), e.name, { pr: 11, anyLevel: true, data: { kind: 'transit', e } });
-    if (L.boss) for (const f of foes(M)) put(f.p, 'boss', ic('skull', 13, 2.2), `${f.name}${f.top && f.top < 100 ? ` ${f.top}%` : ''}`, { pr: 7, data: { kind: 'boss', f } });
+    if (L.boss) for (const f of foes(M)) put(f.p, 'boss', ic('skull', 13, 2.2), f.label, { pr: 9 - rank(f.who[0].name), dot: 1e9, slide: true, data: { kind: 'boss', f } });
     if (L.stash) for (const s of M.st || []) put(s, 'stash mini', ic('jar', 13, 2.2), '', { pr: 2, dot: 420, data: { kind: 'stash', s, text: '장독대' } });
     if (L.lock) for (const l of M.lock) put(l, 'lock mini', ic('lock', 12, 2.4), '', { pr: 3, max: m.indoor ? 1e9 : 520, data: { kind: 'lock', l, text: l.key } });
     if (L.switch) for (const s of M.sw) put(s, 'sw', ic('bolt', 13, 2.2), ko(s.name), { pr: 6, max: 900, data: { kind: 'switch' } });

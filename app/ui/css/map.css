@@ -11,6 +11,6 @@
 .pin.ex b { background: #35c26b; } .pin.scav b { background: #57a7ff; } .pin.co b { background: #b58cff; } .pin.tr b { background: #ff8b3d; } .pin.q b, .pin.own b { background: #ffc531; } .pin.boss b, .pin.haz b { background: #ff7a70; } .pin.sw b { background: #ffe08a; } .pin.stash b { background: #e0a468; }
 .pin.on { box-shadow: 0 0 0 2px #ffc531, 0 2px 8px rgba(0,0,0,.5); } .pin.ex.on, .pin.scav.on, .pin.co.on { box-shadow: 0 0 0 2px #35c26b, 0 2px 8px rgba(0,0,0,.5); } .pin.off { opacity: .55; }
 .pin.mini { padding: 0; background: none; box-shadow: none; } .pin.mini b { box-shadow: 0 0 0 1.5px rgba(18,23,27,.8); }
-.pin.far { z-index: -1; } .pin.far b { min-width: 9px; width: 9px; height: 9px; border-radius: 5px; } .pin.far svg { display: none; }
+.pin.far { z-index: -1; padding: 0; background: none; box-shadow: none; } .pin.far span { display: none; } .pin.far b { min-width: 9px; width: 9px; height: 9px; border-radius: 5px; } .pin.far svg { display: none; }
 .lb.hit:hover { z-index: 3; filter: brightness(1.15); }
 .lb.mate { display: flex; align-items: center; gap: 5px; padding: 2px 8px 2px 6px; border-radius: 11px; background: rgba(18,23,27,.86); font-weight: 700; font-size: 12.5px; text-shadow: none; margin-top: -9px; z-index: 2; } .lb.mate i { width: 8px; height: 8px; border-radius: 50%; } .lb.mate.over { opacity: .7; }

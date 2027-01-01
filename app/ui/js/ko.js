@@ -58,6 +58,13 @@ const L = {
   Junction: '갈림길', 'Train Depot': '기차 차고', 'Sunken village': '물에 잠긴 마을', 'Rodina Cinema': '로디나 영화관', Tram: '전차', 'Old Scav Checkpoint': '옛 스캐브 검문소', 'Collapsed Crane': '무너진 크레인', 'City Center': '도심', Hazard: '위험 지역',
 };
 export const ko = (t) => { const k = t.replace(/\s+/g, ' ').trim(); return L[k] || L[k.replace(/ #?\d+$/, '')] || k; };
+// 보스가 나오는 곳의 이름. 여기에 없으면 가까운 이름표로 말한다
+export const SPOT = {
+  customs: { Stronghold: '요새', 'West Bank Crossroads': '서쪽 강변 갈림길', 'Customs Warehouse': '세관 창고', Dorms: '기숙사', Wade: '강의 얕은 곳', 'New Gas Station': '새 주유소' }, woods: { 'Northwest Scav Bunker': '북서쪽 스캐브 벙커', Village: '마을', 'Woods Mountain': '산', RedHouse: '붉은 집', 'Scav House/Checkpoint Road': '스캐브 집과 검문소 길', 'Lumber Mill': '제재소', 'West of Lumber Mill': '제재소 서쪽', 'Rundown Village': '버려진 마을' },
+  lighthouse: { Island: '등대지기 섬', Bridge: '다리', 'Water Treatment Building 1': '정수장 1동', Containers: '컨테이너', DestroyedHouse: '무너진 집', Village: '마을', Chalet: '산장', Rocks: '바위 지대' }, shoreline: { 'Weather Station': '기상대', BusStation: '버스 정류장', 'West Wing': '요양원 서관', 'East Wing': '요양원 동관', 'Hydroelectric Power Station': '수력 발전소', Tunnel: '터널', Pier: '부두', Greenhouses: '온실' },
+  reserve: { 'K Buildings': 'K 창고', 'White Knight': '백 나이트', Barracks: '막사', 'Storage Bunker': '창고 벙커', 'Command Bunker': '지휘 벙커' }, interchange: { Center: '쇼핑몰 가운데', OLI: 'OLI', IDEA: 'IDEA', Goshan: '고샨', Tagilla: '고샨', 'IDEA Parking Garage': 'IDEA 쪽 지하 주차장', BearCamp: 'BEAR 야영지' },
+  'streets-of-tarkov': { Factory: '공장', 'Zmejskij Alley Block': '즈메이스키 골목', 'Pinewood Hotel': '파인우드 호텔', Concordia_1: '콩코르디아', 'Ministry of the Interior Academy': '내무부 학교', 'Car Dealership': '자동차 매장' }, 'the-lab': { 'First Floor': '1층', 'Second Floor': '2층', Basement: '지하', 'Parking Gate': '주차장 문', 'Hangar Gate': '격납고 문' },
+};
 // 직접 채운 이름표 (원래 지도에 없는 맵). 월드가 아니라 게임 좌표 x, z
 export const EXTRA_LABELS = {
   reserve: [['지휘 벙커', -105.8, 42.1, -1], ['지휘실', -115.3, 36.2, -1], ['물이 찬 통로', -101.7, 5.7, -1], ['백 비숍 지하실', -60.4, -30.8, -1], ['흑 비숍 지하실', -146.1, -21.8, -1], ['백 킹 지하실', -62.9, 20.4, -1], ['흑 폰 지하실', -161.4, 52.7, -1], ['백 폰 지하실', -96.5, 91, -1], ['널빤지 홀', -74, 112.4, -1], ['큰 기계 홀', -60.5, 142.2, -1], ['기계실', -86.5, 149.1, -1], ['나선 계단 (돔으로)', -56.7, 175.5, -1], ['돔 밑 통로', -42.4, 178.6, -1], ['남쪽 통로', -70.8, 159.3, -1], ['기계 홀 아래층', -59.6, 136.8, -2], ['배관실', -87.9, 152, -2], ['침대방', -103.2, 158.9, -2], ['D-2 승강장', -121.3, 171.2, -2], ['저장고', 57.6, -129.2, -1], ['백 나이트 밑 통로', 78.7, -43.7, -1], ['서쪽 문', 62, -173.9, 1], ['동쪽 문', 31.2, -165.5, 1]],

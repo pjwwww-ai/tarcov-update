@@ -1,7 +1,7 @@
 // 큰 창(과 휴대폰 화면)
 import { MapView } from './view.js';
 import { baseLabels } from './labels.js';
-import { MAPS, mapName, FLAT, ko } from './ko.js';
+import { MAPS, mapName, FLAT, ko, SPOT } from './ko.js';
 import { S, D, on, act, start, phone, now, duration, here } from './store.js';
 import { Guide, pins, say, steps, talk, shotKey, snipped, lost } from './guide.js';
 import { short, layered } from './inside.js';
@@ -131,7 +131,7 @@ function skip() { const i = guide.info; if (i) act(i.exit ? 'shut' : 'visit', { 
 function closePop() { ui.pop?.el.remove(); ui.pop = null; }
 function showPop({ p, w, text, ...x }) {
   closePop(); const e = x.e, acts = []; let t = text, sub = ''; if (x.kind === 'exit' || x.kind === 'transit') { sub = x.kind === 'transit' ? e.cond || '다른 맵으로 이동하는 곳' : { pmc: 'PMC 탈출구', scav: '스캐브 탈출구', shared: '함께 쓰는 탈출구' }[e.f] + ((w) => (w ? ` · ${w}` : e.sw?.length ? ` · 먼저 켤 것: ${e.sw.map(ko).join(', ')}` : ''))(gate(S, e).how); acts.push(h('button.btn.sm.pri', { onclick: () => { act('end', { id: e.id }); closePop(); } }, '여기로 안내')); }
-  else if (x.kind === 'goal') { t = x.t.name; sub = [...new Set(x.all.map((q) => q.text))]; acts.push(h('button.btn.sm', { onclick: () => { if (x.t.own) act('target', { remove: x.t.id }); else for (const q of x.all) act('visit', { id: q.id, on: !x.t.seen }); closePop(); } }, x.t.own ? '지우기' : x.t.seen ? '다시 안내' : '다녀왔음')); } else if (x.kind === 'lock') { t = text || '잠긴 문'; sub = [text ? `이 열쇠로 여는 ${x.l.kind === 'trunk' ? '트렁크' : '문'}` : '열쇠가 필요함', x.l.power && '전원도 켜야 함']; } else if (x.kind === 'stash') { t = '장독대'; sub = x.s.k === 'b' ? '땅에 묻힌 통 (3×4칸)' : '땅에 묻힌 나무 상자 (4×4칸)'; } else if (x.kind === 'boss') { t = x.f.name; sub = [nearby(w), ...x.f.say]; } else { sub = { switch: '스위치', hazard: '위험 지역', btr: 'BTR 정류장', gun: '거치 총' }[x.kind] || ''; }
+  else if (x.kind === 'goal') { t = x.t.name; sub = [...new Set(x.all.map((q) => q.text))]; acts.push(h('button.btn.sm', { onclick: () => { if (x.t.own) act('target', { remove: x.t.id }); else for (const q of x.all) act('visit', { id: q.id, on: !x.t.seen }); closePop(); } }, x.t.own ? '지우기' : x.t.seen ? '다시 안내' : '다녀왔음')); } else if (x.kind === 'lock') { t = text || '잠긴 문'; sub = [text ? `이 열쇠로 여는 ${x.l.kind === 'trunk' ? '트렁크' : '문'}` : '열쇠가 필요함', x.l.power && '전원도 켜야 함']; } else if (x.kind === 'stash') { t = '장독대'; sub = x.s.k === 'b' ? '땅에 묻힌 통 (3×4칸)' : '땅에 묻힌 나무 상자 (4×4칸)'; } else if (x.kind === 'boss') { const [a, ...more] = x.f.who, at = SPOT[loaded]?.[x.f.at] || nearby(w); if (more.length) { t = at || text; sub = x.f.who.map((q) => `${q.name}: ${q.say.join(', ')}`); } else { t = a.name; sub = [at, ...a.say]; } } else { sub = { switch: '스위치', hazard: '위험 지역', btr: 'BTR 정류장', gun: '거치 총' }[x.kind] || ''; }
   if (!['exit', 'transit', 'goal'].includes(x.kind)) acts.push(h('button.btn.sm.pri', { onclick: () => { act('target', { id: 'p' + Date.now(), name: t || '찍은 곳', map: loaded, x: p.x, y: p.y ?? 0, z: p.z }); closePop(); } }, '여기로 안내')); place({ w, el: h('div.card.pop', {}, h('b', {}, t || '이름 없음'), [sub].flat().filter(Boolean).map((s) => h('p', {}, s)), h('div.acts', {}, acts)) });
 }
 // 가장 가까운 곳의 이름. 다른 층의 이름은 멀리 있는 것으로 친다
