@@ -5,7 +5,7 @@
    3) 시야각이 좁으면 돌 때 화면 가장자리가 가운데보다 덜 밀린다. 그 비율 κ(자리표가 맞으면 1)를 돈 각도와 함께 최소제곱으로 잰다
    4) 아주 빨리 돌 때는 맞는 시야각으로 폈을 때 잇닿은 두 장이 가장 잘 겹친다
    지난 십 초 동안 시야각이 어떻게 달라져 왔다고 보아야 이 모든 것에 가장 잘 맞는지를 장마다 다시 찾는다(비터비). 달라진 때를 놓쳤다가 나중에 알게 되어도 그때부터 잘못 잰 각도를 되짚어 고칠 수 있다. 눈(eye.js)의 메서드로 섞여 들어간다 */
-const ZS = [-0.21, -0.14, -0.07, 0.07, 0.14, 0.21], D = Math.PI / 180, SPAN = 38, GROW = 0.04, KEEP = 100, NO = -20, tilt = (p) => Math.max(-20, Math.min(20, Math.round(p / 3)));
+const D = Math.PI / 180, SPAN = 38, GROW = 0.04, KEEP = 100, NO = -20, tilt = (p) => Math.max(-20, Math.min(20, Math.round(p / 3)));
 // 4개(돈 각도 셋과 κ)를 한꺼번에 푸는 최소제곱. 걷는 중이면 걷는 쪽과 수직인 만큼만 본다. sd: κ 의 어림 오차
 function kappa(L, S, W0, W1, c) {
   const T = S.dir != null ? S.T : null, p = [0, 0, 0, 0], w = S.w; let s = 0; for (let it = 0; it < 5; it++) {
@@ -39,9 +39,9 @@ const zoom = {
   spread(L, S, z = 0) {
     const Z = S && S.in > 0.8 ? null : fan(L, 0.77 / this.f), by = Z && Z.in > (S?.in || 0) ? Z : S; if (!by || by.in < 0.45) return null; const V = [], [a, b, c] = by.w; for (const [x, y, u, v] of L) { const q = x * x + y * y; if (q > 0.05) V.push(((u - (x * y * a - (1 + x * x) * b + y * c)) * x + (v - ((1 + y * y) * a - x * y * b - x * c)) * y) / q); } if (V.length < 8) return null; V.sort((p, q) => p - q); return [0.2, 0.5, 0.8].map((q) => z + Math.log(Math.max(0.3, 1 + V[Math.floor(q * (V.length - 1))])));
   },
-  // 확대되는 장은 그냥 겹쳐서는 맞지 않는다. 얼마나 확대됐다고 볼 때 가장 잘 겹치는지 찾는다. z: 비율의 로그
+  // 확대되는 장은 그냥 겹쳐서는 맞지 않는다. 얼마나 확대됐다고 볼 때 가장 잘 겹치는지 찾는다. z: 비율의 로그. 먼저 두 가지로 넓게 보고, 나은 쪽 둘레만 다시 본다
   swell(Q, F) {
-    const T = (this.VZ ||= {}), R = []; for (const z of ZS) { const B = this.wrap(F, this.ti, this.f * Math.exp(z), (T[this.zk + '/' + z] ||= [])), r = this.shift(Q, B, [0, 0], -SPAN, SPAN, -3, 3); R.push({ ...r, z }); } return R.reduce((a, b) => (b.c > a.c ? b : a));
+    const T = (this.VZ ||= {}), at = (z, g, r) => ({ ...this.shift(Q, this.wrap(F, this.ti, this.f * Math.exp(z), (T[this.zk + '/' + z] ||= [])), [0, 0], Math.max(-SPAN, g - r), Math.min(SPAN, g + r), -3, 3), z }), best = (L) => L.reduce((a, b) => (b.c > a.c ? b : a)), b = best([at(-0.14, 0, SPAN), at(0.14, 0, SPAN)]), x = Math.round((-b.yaw * D) / this.d); return best([b, at(b.z / 2, x, 5), at(b.z * 1.5, x, 5)]);
   },
   // 4) 잇닿은 두 장을 시야각마다 펴서 견준다
   whirl(Q, F, dyaw, ll) {
@@ -64,14 +64,14 @@ const zoom = {
       if (!Z[0]?.B) return null; let i = 0; while (g && i < 2 && Z[i + 1]?.B && g * (Z[i].B[1] - Z[i + 1].B[1]) > 0.025) i++; if (!B || (g && more(B, Z[i].B, g))) this.rn = { q: Z[i], L: B ? [...Z.slice(0, i).map((z) => z.B[1]), B[1]] : [], d: g, nul: B ? 0 : 1, off: B ? 0 : 1, soft: 0 }; return null; }
     if (!B) { R.nul++; if (++R.off < 2 || R.L.length < 2) { if (R.nul > 14) this.rn = null; return null; } } // 벌어지다가 놓치고 말았으면 본 데까지만으로 따진다
     else { const e = B[1] - R.q.B[1], d = R.d || g || (Math.abs(e) > 0.06 ? Math.sign(e) : 0); R.off = 0; if (d && more(B, R.q.B, d) && (g === d || R.soft < 2) && R.L.length < 7) { R.L.push(B[1]); R.soft = g ? 0 : R.soft + 1; R.d = d; return null; } }
-    this.rn = null; const { q, nul } = R, n = R.L.length; if (!n) return { q, dir: 0, s: 0, n, nul }; const m = R.L.reduce((x, y) => x + y) / n, dir = Math.sign(m), part = (B) => dir < 0 && B[2] < 0.012 && B[1] < -0.02, C = [q.B, B].filter(Boolean); if (B && dir * (m - B[1]) < 0.04) return null;
-    const calm = C.filter((B) => !part(B)).map((B) => B[1]); let b = calm.length ? calm.reduce((x, y) => x + y) / calm.length : 0; b = dir < 0 ? Math.max(-0.02, Math.min(0.08, b)) : Math.min(b, 0.5 * m); return { q, dir, s: (m - b) * n + C.filter(part).reduce((x, B) => x + B[1], 0), n, nul, gone: !B };
+    this.rn = null; const { q, nul } = R, n = R.L.length; if (!n) return { q, dir: 0, s: 0, n, nul, L: [] }; const m = R.L.reduce((x, y) => x + y) / n, dir = Math.sign(m), part = (B) => dir < 0 && B[2] < 0.012 && B[1] < -0.02, C = [q.B, B].filter(Boolean); if (B && dir * (m - B[1]) < 0.04) return null;
+    const calm = C.filter((B) => !part(B)).map((B) => B[1]); let b = calm.length ? calm.reduce((x, y) => x + y) / calm.length : 0; b = dir < 0 ? Math.max(-0.02, Math.min(0.08, b)) : Math.min(b, 0.5 * m); return { q, dir, s: (m - b) * n + C.filter(part).reduce((x, B) => x + B[1], 0), n, nul, gone: !B, L: R.L };
   },
   /* 막 그친 벌어짐이 시야각이 후보 j 에서 k 로 달라진 것일 그럴듯함 T(로그). 벽으로 뛰어가다 멈출 때에도 모두 벌어지므로 그것과 가려야 한다.
      벌어진 합이 그 둘 사이의 비율과 얼마나 맞는지(SUM: 다 보았을 때, PART: 보지 못한 장이 있을 때)와, 시야각이 달라졌다고 볼 때 그대로라고 볼 때보다 그림이 얼마나 더 잘 겹치는지를 더한다. 값들은 시험 영상에서 참과 거짓이 나온 비율이다 */
   change(E, F, Y) {
     const { kap, zk } = this, n = kap.length, turn = Y - E.q.Y, T = kap.map((_, j) => kap.map((_, k) => (j === k ? 0 : NO))), J = {}; if (E.n ? Math.abs(E.s) < 0.05 : E.gone) return null;
-    const none = { s: 0, yaw: 0, pitch: 0 }, same = (j, k) => (E.gone || Math.abs(turn) > 60 ? none : this.same(E.q, F, j, k, turn)), C = same(zk, zk), log = { dir: E.dir, s: E.s, n: E.n, nul: E.nul, turn, zk, C0: C.s, C: [] }, wall = E.dir > 0 && flag(E.q.B) > 0, less = 1.5 * Math.max(0, E.n + E.nul - 5) + (wall ? WALL : 0); for (let j = 0; j < n; j++) for (let k = 0; k < n; k++) { if (!j === !k) continue; const d = Math.log(kap[j] / kap[k]) / 2; if (E.dir * d < 0) continue; if (!E.dir && j !== zk) continue;
+    const none = { s: 0, yaw: 0, pitch: 0 }, same = (j, k) => (E.gone || Math.abs(turn) > 60 ? none : this.same(E.q, F, j, k, turn)), C = same(zk, zk), log = { dir: E.dir, s: E.s, n: E.n, L: E.L, nul: E.nul, turn, zk, C0: C.s, C: [] }, wall = E.dir > 0 && flag(E.q.B) > 0, less = 1.5 * Math.max(0, E.n + E.nul - 5) + (wall ? WALL : 0); for (let j = 0; j < n; j++) for (let k = 0; k < n; k++) { if (!j === !k) continue; const d = Math.log(kap[j] / kap[k]) / 2; if (E.dir * d < 0) continue; if (!E.dir && j !== zk) continue;
       const m = same(j, k); T[j][k] = (E.n ? line(E.nul ? PART : SUM, E.s / d) + MORE : -5) - less + Math.max(-4, Math.min(wall ? 0 : 6, 18 * (m.s - C.s - 0.12))) * Math.max(0, Math.min(1, (Math.max(m.s, C.s) - 0.3) / 0.3)); J[j * 3 + k] = m; log.C.push([j, k, m.s, m.yaw, m.pitch, T[j][k]]); }
     this.zev = log; return { T, J, q: E.q };
   },

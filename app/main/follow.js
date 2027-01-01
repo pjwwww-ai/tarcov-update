@@ -83,7 +83,7 @@ class Follow extends EventEmitter {
   filmEnd(c) { if (!c.ivf || c.filmed) return; c.filmed = true; try { if (c.fb.length) fs.appendFileSync(c.ivf, Buffer.concat(c.fb)); } catch {} c.fb = null; this.emit('filmed', c.ivf); }
   line(c, r, e, now) {
     if (r.W && (now - c.t0 < 60e3 || now - (c.wt || 0) > 10e3)) { c.wt = now; this.log(c, { 선: Buffer.from(Uint8Array.from(r.W, (v) => Math.min(255, Math.round(v / 8)))).toString('base64') }); } // 화면에 보인 선들이 뻗은 쪽의 표. 처음 1분과 그 뒤 10초마다
-    if (r.zev) { const z = r.zev, f = (x) => +x.toFixed(2); this.log(c, { 확대: [now - c.t0, r.zoom, z.zk, z.dir, f(z.s), z.n, z.nul, r1(z.turn), f(z.C0), ...z.C.map((q) => [q[0], q[1], f(q[2]), r1(q[5])])] }); } // 시야각이 달라졌나 따져 본 순간의 값들
+    if (r.zev || r.zoom !== c.zoom) { const z = r.zev, f = (x) => +x.toFixed(2); this.log(c, { 확대: [now - c.t0, r.zoom, ...(z ? [z.zk, z.dir, f(z.s), z.L.map(f), z.nul, r1(z.turn), f(z.C0), ...z.C.map((q) => [q[0], q[1], f(q[2]), r1(q[5])])] : [])] }); c.zoom = r.zoom; } // 시야각이 달라졌다고 본 때와, 따져 본 순간의 값들
     this.log(c, [now - c.t0, Math.round(r.dt * 1000), +(r.dyaw || 0).toFixed(2), r.sure ?? 1, r.lost ? 1 : r.idle ? 2 : 0, r.fix == null ? null : r1(r.fix), r.see || r.half ? r.dir : 'x', +(r.v || 0).toFixed(2), +(r.c || 0).toFixed(2), r.half ? -(r.n || 0) : r.n || 0, +(r.fq || 0).toFixed(2), Math.round(r.pitch || 0), r.W ? +(c.T.fit || 0).toFixed(2) : 0, ...(e ? [r1(e.x), r1(e.z), Math.round(e.yaw), r1(e.r), +e.p.toFixed(2)] : [])]);
   }
 }

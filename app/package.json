@@ -1,1 +1,1 @@
-{ "name": "tarkov-navi", "productName": "타르코프 내비", "version": "1.6.0", "private": true, "main": "main/index.js", "license": "CC-BY-NC-SA-4.0" }
+{ "name": "tarkov-navi", "productName": "타르코프 내비", "version": "1.7.0", "private": true, "main": "main/index.js", "license": "CC-BY-NC-SA-4.0" }
