@@ -1,4 +1,4 @@
 {
- "내용": "{\"version\":\"1.6.0\",\"notes\":[\"화면만 보고 따라가는 위치가 더 정확해졌습니다. 발밑 땅의 무늬로 걸은 빠르기를 재고, 보이는 벽을 지도와 견줘 방향을 바로잡습니다.\",\"아래나 위를 보며 빠르게 돌아도 방향을 놓치지 않습니다.\",\"공장과 연구실 같은 실내 맵에서도 방향을 바로잡습니다.\"],\"minRuntime\":1,\"setup\":{\"url\":\"https://github.com/pjwwww-ai/tarcov-update/releases/download/v1.6.0/tarkov-navi-setup.exe\"},\"app\":{\"url\":\"https://github.com/pjwwww-ai/tarcov-update/releases/download/v1.6.0/app-1.6.0.asar.gz\",\"size\":13561488,\"sha256\":\"7e4e3470097e202106c45b5b4905b18c23a9a4ef053bc11ada1958367424a4b5\"}}",
- "서명": "+PKAbEdNvPh+ck9sh8By7vqbu74FCXf6pX+hk2S692WRjOXQ05bzDIRt2WqpQKKsoLbUkAR32FCR8U8P7tsABg=="
+ "내용": "{\"version\":\"1.7.0\",\"notes\":[\"조준하면 화면이 확대되는 것을 알아채서, 조준한 채로 돌아도 내 방향과 위치가 틀어지지 않게 했습니다\",\"벽이나 문 앞까지 뛰어갈 때도 걸은 거리를 놓치지 않습니다\"],\"minRuntime\":1,\"setup\":{\"url\":\"https://github.com/pjwwww-ai/tarcov-update/releases/download/v1.7.0/tarkov-navi-setup.exe\"},\"app\":{\"url\":\"https://github.com/pjwwww-ai/tarcov-update/releases/download/v1.7.0/app-1.7.0.asar.gz\",\"size\":13566695,\"sha256\":\"501094334aef4d71c9fa39fb5a55ff7217e6b094274abc536e9e12dd74ba1b1b\"}}",
+ "서명": "KrlcKwpH1n0rVk9r0Bim/twWqQxafIgCd6CYpqj/nsHex4lZytkg7Rb648ohQjb8IkinEcyU1trUUQqleqQBCA=="
 }
