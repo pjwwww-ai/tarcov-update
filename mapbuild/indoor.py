@@ -337,7 +337,8 @@ def levels_labyrinth(cfg, mj, imgdir):
     for m, lev, ko in ((F, 1, "1층"), (top, 2, "2호실 위층")):
         g = trace(m, s, fx, .06, 1.5)
         rr = trace(m & red, s, fx, .06, 1.) if lev == 1 else MultiPolygon()
-        lv.append(dict(level=lev, ko=ko, dy=0, rooms=[(mk(g.difference(rr)), 0), (rr, 4)], stairs=MultiPolygon(), inner=MultiPolygon(), doors=[], glass=MultiPolygon(), objs=[],
+        st = mk(unary_union([box(*sorted_box(fx([x0, x1], [y0, y1]))) for x0, y0, x1, y1 in cfg["stairs"]]))        # 1층과 위층을 잇는 계단
+        lv.append(dict(level=lev, ko=ko, dy=0, rooms=[(mk(g.difference(rr).difference(st)), 0), (rr, 4)], stairs=st, steps=[(8 if lev == 1 else 9, st)], inner=MultiPolygon(), doors=[], glass=MultiPolygon(), objs=[],
                        pits=[box(*sorted_box(fx([x0, x1], [y0, y1]))) for x0, y0, x1, y1 in pit] if lev == 1 else []))
     return lv, 270
 
@@ -379,4 +380,16 @@ def levels_icebreaker(cfg, mj, imgdir):
         lv.append(dict(level=lev, ko=ko, dy=y, rooms=[(mk(g.difference(st).difference(deck)), 0), (mk(deck.difference(st)), 5)], stairs=st, inner=MultiPolygon(), doors=[], glass=MultiPolygon(), objs=[]))
     cfg["hull"] = hull
     lv.sort(key=lambda f: f["level"])
+    # 밝게 그린 사다리는 그 갑판에서 위로 가는 것이고, 위 갑판에는 같은 자리에 어둡게 그려져 있다
+    low = Polygon()
+    for f in lv:
+        up = f["stairs"]
+        mine = unary_union([r for r, _ in f["rooms"]] + [up])
+        land = unary_union([p.buffer(.9 if p.buffer(.3).intersection(mine).area > .5 else 1.6, join_style=2).intersection(mine.buffer(.1)) for p in mk(low).geoms] or [Polygon()])   # 사다리 꼭대기에서 바닥으로 내려서는 자리
+        both = low.intersection(up)
+        down = mk(low.difference(up))
+        f["rooms"] = [(mk((r.union(land) if i == 0 else r).difference(unary_union([up, low]))), k) for i, (r, k) in enumerate(f["rooms"])]
+        f["steps"] = [(7, mk(both)), (8, mk(up.difference(low))), (9, down)]
+        f["stairs"] = mk(up.union(low))
+        low = up
     return lv, 180
