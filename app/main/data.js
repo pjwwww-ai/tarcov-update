@@ -1,7 +1,7 @@
 'use strict';
 // 퀘스트, 탈출구 등의 자료. tarkov.dev(커뮤니티 공개 자료)에서 하루 한 번 받아 저장하고, 못 받으면 함께 넣어 둔 것을 쓴다.
 const fs = require('fs'); const path = require('path'); const zlib = require('zlib'); const { mapKey } = require('./maps'); const { writeSafe } = require('./settings'); const { dress } = require('./exits');
-const BASE = 'https://json.tarkov.dev', DAY = 864e5, SV = 4; // SV: 저장하는 모양이 바뀌면 올린다. 옛 모양이면 하루가 안 지났어도 새로 받는다
+const BASE = 'https://json.tarkov.dev', DAY = 864e5, SV = 5; // SV: 저장하는 모양이 바뀌면 올린다. 옛 모양이면 하루가 안 지났어도 새로 받는다
 const vals = (o) => (Array.isArray(o) ? o : o && typeof o === 'object' ? Object.values(o) : []);
 const r1 = (v) => Math.round(v * 10) / 10; const pt = (p) => (p && isFinite(p.x) && isFinite(p.z) ? { x: r1(p.x), y: r1(p.y || 0), z: r1(p.z) } : null);
 // 번역표에 있는 글은 한국어로 바꾼다
@@ -16,9 +16,10 @@ function normMaps(raw, ids) {
   for (const [key, m] of L) {
     if (ids) ids[m.id] = key; const loc = String(m.nameId || '').toLowerCase(); if (out[key]) { if (loc && m.raidDuration) out[key].durs[loc] = m.raidDuration; continue; } // 밤 팩토리, 어두운 연구소 등은 본래 맵과 자리가 같고 시간만 다르다
     const name = (v) => String(v || '').trim(); const zone = (h) => ({ name: name(h.name), ...pt(h.position), ring: vals(h.outline).map((p) => [r1(p.x), r1(p.z)]) });
+    const pull = (e) => { const q = vals(e.switches).map((s) => vals(m.switches).find((q) => q.id === (s?.id || s))).find((s) => s?.position && !s.activatedBy); return q && Math.hypot(q.position.x - e.position?.x, q.position.z - e.position?.z) > 10 ? pt(q.position) : undefined; }; // 떨어진 곳의 레버부터 올려야 열리는 탈출구
     out[key] = {
       dur: m.raidDuration || null, durs: loc && m.raidDuration ? { [loc]: m.raidDuration } : {}, name: name(m.name),
-      ex: vals(m.extracts).map((e) => ({ id: e.id || name(e.name), k: e.raw ? e.raw.slice(1) : undefined, name: name(e.name), f: FACTION[String(e.faction || 'shared').toLowerCase()] || 'shared', sw: vals(e.switches).map((s) => name(s.name || s)).filter((s) => s && !/^[0-9a-f]{12,}$/i.test(s)), fee: fee(e.transferItem), ...pt(e.position), ...(isFinite(e.bottom) && isFinite(e.top) && e.top > e.bottom ? { lo: r1(e.bottom), hi: r1(e.top) } : {}) })).filter((e) => e.x != null && !WRONG[key]?.includes(e.k)),
+      ex: vals(m.extracts).map((e) => ({ id: e.id || name(e.name), k: e.raw ? e.raw.slice(1) : undefined, name: name(e.name), f: FACTION[String(e.faction || 'shared').toLowerCase()] || 'shared', sw: vals(e.switches).map((s) => name(s.name || s)).filter((s) => s && !/^[0-9a-f]{12,}$/i.test(s)), fee: fee(e.transferItem), lever: pull(e), ...pt(e.position), ...(isFinite(e.bottom) && isFinite(e.top) && e.top > e.bottom ? { lo: r1(e.bottom), hi: r1(e.top) } : {}) })).filter((e) => e.x != null && !WRONG[key]?.includes(e.k)),
       tr: vals(m.transits).map((e) => ({ id: e.id, name: name(e.description || e.name), cond: name(e.conditions).replace(/^[A-Z0-9_]+$/, ''), to: ids?.[e.map?.id || e.map] || null, ...pt(e.position) })).filter((e) => e.x != null),
       sp: vals(m.spawns).map((s) => ({ side: vals(s.sides).join(), cat: vals(s.categories).join(), zone: name(s.zoneName), ...pt(s.position) })).filter((s) => s.x != null && /player/i.test(s.cat)),
       boss: vals(m.bosses).map((b) => ({ name: name(b.name || b.boss?.name), ch: b.spawnChance ?? null, at: vals(b.spawnLocations).map((l) => ({ name: name(l.name), ch: l.chance ?? null, pts: vals(l.positions || l.spawnPoints).map(pt).filter(Boolean) })) })),

@@ -351,15 +351,16 @@ export function buildScene(m, U, opt = {}) {
   }
 
   // ── 실내 층 ─────────────────────────────
-  const FL = [pal.floor, '#9a7f4e', '#8a8068', '#66798f', '#8e3b38', '#5f7085', '#6a7278', '#3b4349', '#3f7f7c', '#94803c', '#614b8a', '#85443f', '#96643b', '#41774a', '#4169a3'].map(hex); // 7 은 도면이 없는 자리, 8부터는 '선로의 끝' 안내판의 구역 색
+  const FL = [pal.floor, '#9a7f4e', '#8a8068', '#66798f', '#8e3b38', '#5f7085', '#6a7278', '#3b4349', '#3f7f7c', '#94803c', '#614b8a', '#85443f', '#96643b', '#41774a', '#4169a3', '#4c7468'].map(hex); // 7 은 도면이 없는 자리, 8부터 14는 '선로의 끝' 안내판의 구역 색, 15 는 물이 찬 통로
   const wallH = m.style === 'ship' ? 2.1 : m.indoor ? 2.6 : 2.4;
   const storey = (f, pick = () => true, peek = false, flat = true) => {
     const S = { P: [], N: [], C: [], I: [] }, W = { P: [], N: [], C: [], I: [] }, G = { P: [], N: [], C: [], I: [] }, X = { P: [], N: [], C: [], I: [] }, of = (k) => (f[k] || []).filter(pick);
     const cs = hex(pal.stair), cw = hex(pal.inwall), top = cw.clone().multiplyScalar(1.15), th = m.indoor ? 0.3 : 0.12;
     for (const o of of('solid')) flatPoly(S, o.r, f.y + 0.13, hex('#23282c'));
-    for (const r of of('rooms')) { if (r.t) continue; const c = FL[r.k] || FL[0]; if (r.k === 7) { flatPoly(X, r.r, r.y + 0.1, c); continue; } flatPoly(S, r.r, r.y + 0.1, c); if (m.indoor) wallsTo(S, r.r, r.y + 0.1 - th, r.y + 0.1, c.clone().multiplyScalar(0.6)); }
+    for (const r of of('rooms')) { if (r.t) continue; const c = FL[r.k] || FL[0]; if (r.k === 7) { flatPoly(X, r.r, r.y + 0.1, c); continue; } flatPoly(S, r.r, r.y + 0.1, c); if (m.indoor || f.deep) wallsTo(S, r.r, r.y + 0.1 - th, r.y + 0.1, c.clone().multiplyScalar(0.6)); }
     for (const o of of('walk')) flatPoly(S, o.r, o.y + 0.14, hex('#8f9698'));
     if (f.u) for (const t of m.tunnels || []) slopeTo(S, t, FL[6].clone().multiplyScalar(0.92), 0.1);
+    for (const q of f.slopes || []) slopeTo(S, q, FL[0].clone().multiplyScalar(0.86), 0.1); for (const q of f.flights || []) flightTo(S, q, cs); for (const q of [...(f.slopes || []), ...(f.flights || [])]) if (q[7]) railTo(W, q, cw, top); // 리저브 지하의 비탈과 계단
     if (flat) for (const r of of('stairs')) { if (r.t) continue; flatPoly(S, r.r, r.y + 0.16, cs); stairMarks(S, r.r, r.y, cs); }
     for (const w of of('walls')) { const hi = w.t ?? w.y + wallH; wallsTo(W, w.r, w.b ?? w.y, hi, cw); flatPoly(W, w.r, hi, top); }
     for (const [x, z] of f.cols || []) boxTo(W, x / 10, f.y, z / 10, 0.9, wallH, 0.9, hex('#a9adaa'));
@@ -367,10 +368,10 @@ export function buildScene(m, U, opt = {}) {
     for (const d of of('doors')) { const c = d.k ? hex('#d04a3c') : hex('#c08a5a'); flatPoly(S, d.r, d.y + 0.13, c); wallsTo(W, d.r, d.y + 2.1, d.y + wallH, c); flatPoly(W, d.r, d.y + wallH, c); }
     for (const o of of('objs')) { const c = hex('#6b7478'); wallsTo(W, o.r, o.y, o.y + o.h, c); flatPoly(W, o.r, o.y + o.h, c.clone().multiplyScalar(1.2)); }
     for (const o of of('pits')) flatPoly(S, o.r, o.y + 0.13, hex('#241c1e'));
-    for (const o of of('glass')) wallsTo(G, o.r, o.y, o.y + wallH, hex('#86c8dc')); for (const o of of('marks')) { const c = hex('#a7afb3'); wallsTo(S, o.r, o.y, o.y + o.h, c.clone().multiplyScalar(0.7)); flatPoly(S, o.r, o.y + o.h, c); } // 바닥에 깔린 선로
+    for (const o of of('glass')) wallsTo(G, o.r, o.y, o.t ?? o.y + wallH, hex('#86c8dc')); for (const o of of('marks')) { const c = hex('#a7afb3'); wallsTo(S, o.r, o.y, o.y + o.h, c.clone().multiplyScalar(0.7)); flatPoly(S, o.r, o.y + o.h, c); } // 바닥에 깔린 선로
     const g = new T.Group(); g.visible = false;
     const mats = [solid({ side: T.DoubleSide, peek }), solid({ side: T.DoubleSide, peek })];
-    const slab = new T.Mesh(keep(toGeo(S)), mats[0]); if (!m.indoor && !f.u && f.level <= 1) { mats[0].depthTest = mats[0].depthWrite = false; slab.renderOrder = -1; } // 땅이 살짝 솟은 자리에서도 바닥이 가려지지 않게 땅 바로 다음에 그린다
+    const slab = new T.Mesh(keep(toGeo(S)), mats[0]); if (!m.indoor && !f.u && !f.deep && f.level <= 1) { mats[0].depthTest = mats[0].depthWrite = false; slab.renderOrder = -1; } // 땅이 살짝 솟은 자리에서도 바닥이 가려지지 않게 땅 바로 다음에 그린다
     g.add(slab, new T.Mesh(keep(toGeo(W)), mats[1]));
     for (const [B, alpha] of [[G, 0.38], [X, 0.6]]) if (B.P.length) { const gm = solid({ side: T.DoubleSide, alpha, depthWrite: false }); g.add(new T.Mesh(keep(toGeo(B)), gm)); mats.push(gm); } // 유리, 도면이 없는 자리
     g.userData = { f, mats }; root.add(g); return g;
@@ -426,6 +427,11 @@ function slopeTo(o, [x0, y0, z0, x1, y1, z1, w], c, lift = 0, lo = null, curb = 
   quad(p(0, -h, Y(0)), p(1, -h, Y(1)), p(1, h, Y(1)), p(0, h, Y(0)), n, c);
   if (lo != null) for (const s of [-h, h]) quad(p(0, s, lo), p(1, s, lo), p(1, s, Y(1)), p(0, s, Y(0)), [-uz * Math.sign(s), 0, ux * Math.sign(s)], e);
   if (curb) for (const s of [-1, 1]) { const a = h * s, b = (h - 0.35) * s, v = [-uz * s, 0, ux * s]; quad(p(0, a, Y(0)), p(1, a, Y(1)), p(1, a, Y(1) + curb), p(0, a, Y(0) + curb), v, e); quad(p(0, b, Y(0)), p(1, b, Y(1)), p(1, b, Y(1) + curb), p(0, b, Y(0) + curb), v.map((q) => -q), e); quad(p(0, a, Y(0) + curb), p(1, a, Y(1) + curb), p(1, b, Y(1) + curb), p(0, b, Y(0) + curb), n, g); }
+}
+// 비탈이나 계단 양옆에 기울기를 따라 세우는 벽. q[7] 이 높이
+function railTo(o, [x0, y0, z0, x1, y1, z1, w, h], c, top) {
+  const L = Math.hypot(x1 - x0, z1 - z0) || 1, ux = (x1 - x0) / L, uz = (z1 - z0) / L, d = h > 2 ? 0.35 : 0.14, p = (t, s, y) => [x0 + ux * L * t - uz * s, y0 + (y1 - y0) * t + y, z0 + uz * L * t + ux * s];
+  for (const s of [-1, 1]) { const a = (w / 2) * s, b = (w / 2 + d) * s, m = p(0.5, (a + b) / 2, h / 2); for (const [q, k] of [[[p(0, a, 0), p(1, a, 0), p(1, a, h), p(0, a, h)], c], [[p(0, b, -0.2), p(1, b, -0.2), p(1, b, h), p(0, b, h)], c], [[p(0, a, h), p(1, a, h), p(1, b, h), p(0, b, h)], top], [[p(0, a, 0), p(0, b, 0), p(0, b, h), p(0, a, h)], c], [[p(1, a, 0), p(1, b, 0), p(1, b, h), p(1, a, h)], c]]) { tri(o, q[0], q[1], q[2], k, m); tri(o, q[0], q[2], q[3], k, m); } }
 }
 // 그 비탈 위면 높이를, 아니면 null
 export function slopeAt(L, x, z) { for (const [x0, y0, z0, x1, y1, z1, w] of L || []) { const dx = x1 - x0, dz = z1 - z0, q = dx * dx + dz * dz, t = ((x - x0) * dx + (z - z0) * dz) / q; if (t >= 0 && t <= 1 && Math.abs((x - x0) * dz - (z - z0) * dx) <= (w / 2) * Math.sqrt(q)) return y0 + (y1 - y0) * t; } return null; }

@@ -38,7 +38,7 @@ MAPS = {
         "ex_customs_pmc_rail_milbase": X(0, "", "Railroad to Reserve", s={"at": 10, "solo": True}),
         "ex_customs_pmc_gasstation": X(1, GREEN + ". 지하실에 있음", "Old Gas Station", old="Old Gas Station"),
         "ex_customs_pmc_auto": car("Dorms V-Ex", old="Dorms V-Ex"), "ex_customs_pmc_auto_UN": carUN("UN Dorms V-Ex", old="Dorms V-Ex"),
-        "ex_customs_pmc_zb1013": X(2, "크레인 하역장 창고 4에서 레버를 올리고, ZB-1013 key로 문을 열어야 함", "ZB-1013", old="EXFIL_ZB013"),
+        "ex_customs_pmc_zb1013": X(2, "크레인 하역장 창고 4에서 레버를 올리고, ZB-1013 key로 문을 열어야 함", "ZB-1013", old="EXFIL_ZB013", pull="ZB-1013 전원 레버"),
         "ex_customs_pmc_flare": flare("Railroad Passage", old="customs_sniper_exit"),
         "ex_customs_coop_boiler": coop("Boiler Room Basement", old="Custom_scav_pmc"),
         "ex_customs_secret_voron_boat": note("Note with code word Voron", "Smugglers' Boat", "Smuggler's Boat"),
@@ -68,8 +68,8 @@ MAPS = {
         "shoreline_secret_heartbeat": note("Note with code word Heartbeat", "Mountain Bunker")}),
     "reserve": ("rezervbase", {
         "EXFIL_Train": X(1, "", "Armored Train", old="EXFIL_Train", train=[16, 12, 7]), "Alpinist": rebel("Cliff Descent", old="Alpinist"), "EXFIL_ScavCooperation": coop("Scav Lands", old="EXFIL_ScavCooperation"),
-        "EXFIL_Bunker": X(2, "백 폰 막사 서쪽 작은 건물의 레버를 올리면 4분 동안 열림. 사이렌이 울림", "Bunker Hermetic Door", old="EXFIL_Bunker"), "EXFIL_vent": nobag("Sewer Manhole", old="EXFIL_vent"),
-        "EXFIL_Bunker_D2": X(2, "지하 벙커에서 전원 레버를 올린 뒤 문 옆 버튼을 눌러야 함", "D-2", old="EXFIL_Bunker_D2"), "reserve_secret_minefield": note("Minefield map (Reserve)", "Exit to Woods")}),
+        "EXFIL_Bunker": X(2, "백 폰 막사 서쪽 작은 건물의 레버를 올리면 4분 동안 열림. 사이렌이 울림", "Bunker Hermetic Door", old="EXFIL_Bunker", pull="벙커 밀폐문 레버"), "EXFIL_vent": nobag("Sewer Manhole", old="EXFIL_vent"),
+        "EXFIL_Bunker_D2": X(2, "지하 벙커에서 전원 레버를 올린 뒤 문 옆 버튼을 눌러야 함", "D-2", old="EXFIL_Bunker_D2", pull="D-2 전원 레버"), "reserve_secret_minefield": note("Minefield map (Reserve)", "Exit to Woods")}),
     "lighthouse": ("lighthouse", {
         "Nothern_Checkpoint": X(0, "", "Northern Checkpoint", "UN Checkpoint North", old="Nothern_Checkpoint", s=UN), "Coastal_South_Road": X(0, "", "Southern Road", old="Coastal_South_Road", s={"later": True}),
         "Shorl_free": X(0, "", "Path to Shoreline", old="Shorl_free"), "Shorl_free_vent": nobag("Passage to Shoreline"), "EXFIL_Train": X(1, "", "Armored Train", old="EXFIL_Train", train=[20, 15, 7]),
@@ -90,9 +90,9 @@ MAPS = {
         "Gate 3": X(old="Gate 3"), "Gate 0": X(old="Gate 0"), "Gate_o": X(0, "", "Courtyard Gate", old="Gate_o"), "Cellars": X(old="Cellars", need=["fkey"]), "Gate m": X(0, "", "Med Tent Gate", old="Gate m", need=["fkey"]),
         "factory_secret_ark": note("Note with code word Ark", "Smugglers' Passage")}),
     "the-lab": ("laboratory", {
-        "lab_Parking_Gate": X(2, "R22 옆 2층 Y21 방에서 문을 열어야 함. 안 되는 판도 있음", "Parking Gate", old="lab_Parking_Gate"), "lab_Hangar_Gate": X(2, "격납고 2층 B24 방에서 문을 열어야 함. 안 되는 판도 있음", "Hangar Gate", old="lab_Hangar_Gate"),
-        "lab_Elevator_Med": X(2, "지하 G6 방에서 전원을 켜야 함", "Medical Block Elevator", old="lab_Elevator_Med"), "lab_Elevator_Main": X(2, "지하 R4 방 맞은편에서 전원을 켜야 함", "Main Elevator", old="lab_Elevator_Main"),
-        "lab_Elevator_Cargo": X(2, "지하 G1 방에서 전원을 켜야 함. 한 번만 쓸 수 있음", "Cargo Elevator", old="lab_Elevator_Cargo"), "lab_Under_Storage_Collector": X(2, "지하 B1 방 왼쪽 스위치로 물을 빼야 함. 80초쯤 걸림", "Sewage Conduit", old="lab_Under_Storage_Collector"), "lab_Vent": nobag("Ventilation Shaft", old="lab_Vent")}),
+        "lab_Parking_Gate": X(2, "R22 옆 2층 Y21 방에서 문을 열어야 함. 안 되는 판도 있음", "Parking Gate", old="lab_Parking_Gate", pull="주차장 문 스위치"), "lab_Hangar_Gate": X(2, "격납고 2층 B24 방에서 문을 열어야 함. 안 되는 판도 있음", "Hangar Gate", old="lab_Hangar_Gate", pull="격납고 문 스위치"),
+        "lab_Elevator_Med": X(2, "지하 G6 방에서 전원을 켜야 함", "Medical Block Elevator", old="lab_Elevator_Med", pull="의무동 승강기 전원"), "lab_Elevator_Main": X(2, "지하 R4 방 맞은편에서 전원을 켜야 함", "Main Elevator", old="lab_Elevator_Main", pull="중앙 승강기 전원"),
+        "lab_Elevator_Cargo": X(2, "지하 G1 방에서 전원을 켜야 함. 한 번만 쓸 수 있음", "Cargo Elevator", old="lab_Elevator_Cargo", pull="화물 승강기 전원"), "lab_Under_Storage_Collector": X(2, "지하 B1 방 왼쪽 스위치로 물을 빼야 함. 80초쯤 걸림", "Sewage Conduit", old="lab_Under_Storage_Collector", pull="물 빼는 스위치"), "lab_Vent": nobag("Ventilation Shaft", old="lab_Vent")}),
     "the-labyrinth": ("labyrinth", {"labir_exit": X(0, "", "The Way Up", old="labir_exit", at=15), "labyrinth_secret_tagilla_key": note("Ariadne symbol key", "Ariadne's Path")}),
     "icebreaker": (None, {"Heli": flare("Helicopter")}),
     "end-of-the-line": (None, {"eol_water_exit": nobag("Flooded Basement", t=2, how="초록 유조차 옆 계단 위 관제실에서 왼쪽 배전반으로 물을 빼야 함"), "secret_note_povod": note("Povodyr's map", "Povodyr's Path")}),
@@ -124,7 +124,7 @@ def main(db):
             assert x["old"] is None or x["old"] in ex, (key, n, x["old"])
             frm = {q.strip() for q in ex.get(x["old"], {}).get("EntryPoints", "").split(",") if q.strip()} & set(sides); many = len(sides) > 1 and frm and frm < set(sides)
             r = {"k": n, "n": sorted({norm(q) for q in (n, *x["also"])}), "t": x["t"]}
-            for f in ("how", "need", "at", "later", "solo", "train", "car", "coop", "s"):
+            for f in ("how", "need", "at", "later", "solo", "train", "car", "coop", "pull", "s"):
                 if x.get(f): r[f] = x[f]
             if many: r["from"] = sorted(frm)
             L.append(r)

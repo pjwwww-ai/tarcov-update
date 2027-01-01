@@ -7,7 +7,7 @@ function find(map, e) {
   const strict = (c) => c.sort((a, b) => b.t - a.t || (b.need?.length || 0) - (a.need?.length || 0))[0]; // 이름이 같은 것이 둘이면 까다로운 쪽으로 본다
   return strict(L.filter((x) => x.n.some((a) => n.includes(a)))) || strict(L.filter((x) => x.n.some((a) => a.length > 6 && n.some((b) => b.length > 6 && (a.includes(b) || b.includes(a)))))) || null;
 }
-const FIELDS = ['how', 'need', 'at', 'later', 'solo', 'train', 'car', 'coop', 'from'];
+const FIELDS = ['how', 'need', 'at', 'later', 'solo', 'train', 'car', 'coop', 'from', 'pull'];
 // t: 0 열림, 1 닫힌 판이 있음, 2 할 일(표에 없는 곳도 저절로 고르지 않게 여기), 3 특별한 물건, 4 닫힘 / from: 이쪽에서 출발했을 때만 열림
 function tag(map, e, mode) {
   for (const f of [...FIELDS, 't', 'side']) delete e[f]; if (e.f === 'scav') { e.t = 0; return e; }

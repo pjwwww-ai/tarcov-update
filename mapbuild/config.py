@@ -103,7 +103,7 @@ MAPS = {
             (-123.7, 104.9, 9.5), (-75.2, -284.5, 7), (-187.1, -204.9, 6.5), (-137.7, -214.7, 6.5), (-163.2, -207.3, 6.5), (-63.7, -130.4, 6.5), (-124, -131.7, 6.5)],
         props=[("lighthouse", 444.7, 464.5, 4, 4.4, 2.8, 27)]),
     "reserve": dict(
-        svg="Reserve", ko="리저브 (예비 기지)", id="RezervBase", cell=8, light=1.4, nav=1.0, building=6, small=4, trees="forest", tree_gap=16, style="res", rock_lift=10, smooth=.006,
+        svg="Reserve", ko="리저브 (예비 기지)", id="RezervBase", cell=8, light=1.4, nav=.5, tunnel=1, building=6, small=4, trees="forest", tree_gap=16, style="res", rock_lift=10, smooth=.006,
         floors=[("Bunkers", -1, "지하 벙커", -9.0)], layer_level={"2nd Floor": 2, "3rd Floor": 3, "4th Floor": 4, "5th Floor": 5},
         bh=[(-137.1, -13.9, 12.5), (-164.2, 55.2, 16.5), (-103.4, 93.6, 16.5), (-48.8, 18.8, 14), (-67.4, -30.1, 11), (13.5, -12.2, 14.5), (82.3, -30.9, 14.5),
             (96.7, 30.4, 7.5, "ind"), (164.7, -148.6, 12, "ind"), (18.1, -78.3, 7.5, "ind"), (51.7, -87.5, 7.5, "ind"), (12.3, -99.4, 7.5, "ind"), (45.9, -108.7, 7.5, "ind"),

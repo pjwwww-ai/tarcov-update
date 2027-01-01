@@ -174,7 +174,7 @@ def rock_lift(cfg, mats, h, g, nx, nz, cell, x0, z0):
     return h + up * (.55 + .8 * n)
 
 
-def terrain_for(key, cfg, x0, z0, nx, nz, cell, mats, Terrain, footprint, mj=None, under=None):
+def terrain_for(key, cfg, x0, z0, nx, nz, cell, mats, Terrain, footprint, mj=None, under=None, below=None):
     P = load_points(key)
     if P is None:
         t = Terrain(x0, z0, nx, nz, cell)
@@ -191,6 +191,8 @@ def terrain_for(key, cfg, x0, z0, nx, nz, cell, mats, Terrain, footprint, mj=Non
             keep[k] = False
         if c is not None and y > c and ins[k]:
             keep[k] = False
+    if below is not None:                          # 방마다 높이를 아는 지하(리저브): 그 안에 있는 점은 뺀다
+        keep &= ~below(g[:, :3])
     if under is not None and not under.is_empty:   # 지하층 도면 아래에 있는 점은 지상 점보다 믿지 않는다
         w = np.where(shapely.contains_xy(under.buffer(1), g[:, 0], g[:, 1]), w * .08, w)
     lo, hi = cfg.get("ground_range", (-1e4, 1e4))

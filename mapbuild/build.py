@@ -265,6 +265,11 @@ def build(key, svgdir, mapsjson, outdir):
         gar = Garage(s, unary_union(bpoly))
         floors[2]["rooms"] = gar.shop
         bpoly += [gar.lobby, gar.porch]
+    tun = None
+    if cfg.get("tunnel"):                                      # 리저브: 지하 벙커와 선로
+        from tunnel import Tunnel
+        tun = Tunnel(svgdir)
+        cfg = dict(cfg, ground_pins=cfg.get("ground_pins", []) + tun.pins())
     shell_src = list(bpoly)
     for lev, f in floors.items():
         if lev >= 1 and cfg.get("shell_from_floors", True):
@@ -287,7 +292,7 @@ def build(key, svgdir, mapsjson, outdir):
     from heights import terrain_for
     cfg = dict(cfg, layer_level={**{f[0]: f[1] for f in cfg.get("floors", [])}, **cfg.get("layer_level", {})})
     under = unary_union([f["rooms"] for lev, f in floors.items() if lev < 0]) if any(lev < 0 for lev in floors) else None
-    ter, meta = terrain_for(key, cfg, x0, z0, nx, nz, cell, mats, Terrain, footprint, mj, under)
+    ter, meta = terrain_for(key, cfg, x0, z0, nx, nz, cell, mats, Terrain, footprint, mj, None if tun else under, tun and tun.holds)
     if gar:
         gar.flatten(ter, footprint)
         mats = {m: polygons(g.difference(gar.camp)) for m, g in mats.items()}
@@ -434,6 +439,9 @@ def build(key, svgdir, mapsjson, outdir):
         inside = raster([unary_union([p.buffer(0) for p in lim])], nw, nh, nf, scale=2) > 0
         nav[~inside & (nav != 0)] = 0
 
+    if tun:
+        nav = tun.nav(nav, x0, z0, nr)
+
     # ── 6. 나무
     trees = []
     occupied = STRtree([b[0] for b in buildings] or [Polygon()])
@@ -501,11 +509,13 @@ def build(key, svgdir, mapsjson, outdir):
     FL = [fl(lev, floors[lev]) for lev in sorted(floors)]
     if gar:
         FL = [gar.level1(rings10), gar.level2(FL[0], rings10), gar.level3(FL[1], rings10)]
+    if tun:
+        FL = tun.floors(rings10)
     rp, ri = boulders(small_rock, ter, cfg.get("rockmax", 6), rnd)
     rq = np.array([((x - x0) * 32, (y + 200) * 100, (z - z0) * 32) for x, y, z in rp] or np.zeros((0, 3))).round().clip(0, 65535).astype(np.uint16)
     J = dict(
         v=1, key=key, ko=cfg["ko"], id=cfg.get("id"), x0=x0, z0=z0, cell=cell, nx=nx, nz=nz, rot=geo.rot, indoor=bool(cfg.get("indoor")), city=bool(cfg.get("city")),
-        flat=meta["flat"], nav=dict(w=nw, h=nh, r=nr), light=dict(w=lw, h=lh),
+        flat=meta["flat"], nav=dict(w=nw, h=nh, r=nr, **({"levels": [None, -1, -2]} if tun else {})), light=dict(w=lw, h=lh),
         buildings=[bld(q, b) for b in buildings for q in polygons(b[0].simplify(.05)).geoms if q.area > .8],
         floors=FL,
         fences=[ring_line(ln) for ln in fences], rails=[ring_line(ln) for x in G if has(x, "railroad") for ln in x.line],
@@ -515,7 +525,7 @@ def build(key, svgdir, mapsjson, outdir):
         props=[[k, round(-gx, 1), round(gz, 1), round(float(ter.at(-gx, gz)) + dy0, 2)] + list(r) for k, gx, gz, dy0, *r in cfg.get("props", [])],
         danger=[rings10(p) for q in danger for p in q.geoms], border=[ring_line(ln) for ln in border], labels=T,
         roads=[ring_line(ln) + [round(x.width, 1)] for x in G if has(x, "road_tarmac") for ln in x.line],
-        extra=meta.get("extra", {}), **(gar.extra() if gar else {}))
+        extra=meta.get("extra", {}), **(gar.extra() if gar else {}), **({"deep": 1} if tun else {}))
     bufs = dict(pos=pos.tobytes(), mat=np.array(vm, np.uint8).tobytes(), idx=np.array(idx, np.uint32).tobytes(),
                 height=ter.h.astype("<f4").tobytes(), light=lightb, nav=nav.tobytes(), rpos=rq.tobytes(), ridx=np.array(ri, np.uint32).tobytes(),
                 trees=np.array([(round((x - x0) * 10), round((z - z0) * 10), round(sc * 100), k) for x, z, sc, k in trees] or np.zeros((0, 4)), np.uint16).tobytes())

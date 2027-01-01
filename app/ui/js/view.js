@@ -78,7 +78,8 @@ export class MapView {
         const dim = ex || !below ? 1 : 0.34; g.userData.mats.forEach((q) => (q.uniforms.uDim.value = dim));
         g.children[1].visible = ex || !below;
       } else {
-        g.visible = f.level === level; if (!this.gar) return; // 지하 주차장은 밖에서도 입구 너머로 보이게 천장까지 늘려 둔다. 2층에서는 뚫린 자리로 1층이 보인다
+        g.visible = f.level === level; if (m.deep) { const near = level != null && !g.visible && f.level < 1, over = near && f.level > level; g.visible ||= near; g.children.forEach((c) => (c.renderOrder = over ? -1 : 0)); g.userData.mats.forEach((q) => { q.uniforms.uDim.value = near ? 0.36 : 1; q.depthTest = !over; q.depthWrite = !over && !q.transparent; }); g.children[1].visible = !near; return; } // 리저브: 다른 지하층은 흐리게 깔아 둔다. 보고 있는 층보다 위에 있어도 가리지 않게 먼저 그린다
+        if (!this.gar) return; // 지하 주차장은 밖에서도 입구 너머로 보이게 천장까지 늘려 둔다. 2층에서는 뚫린 자리로 1층이 보인다
         const out = f.u && level == null, low = level > f.level && !f.u; g.visible ||= out || low; g.scale.y = out ? 1.9 : 1; g.position.y = out ? f.y * -0.9 : 0; g.userData.mats.forEach((q) => (q.uniforms.uDim.value = out ? 0.5 : low ? 0.4 : 1)); g.children[1].visible = !low;
       }
     });
@@ -103,7 +104,7 @@ export class MapView {
   show() {
     const b = this.built, lv = this.level, m = this.map, h = !!this.house, on = (k, v) => { if (b[k]) b[k].visible = v; };
     on('roofIn', m.indoor || lv == null); on('rim', lv == null); on('roofOut', !h); on('trees', !h && !(lv < 0 && lv != null)); on('props', !h); on('wires', !h); on('hull', lv == null || lv < 2);
-    if (b.ground) b.ground.material.uniforms.uSee.value = lv != null && lv < 0 && !m.indoor ? 0.24 : 1;
+    if (b.ground) { const see = lv != null && (lv < 0 || !!m.deep) && !m.indoor, q = b.ground.material; q.uniforms.uSee.value = see ? 0.24 : 1; if (m.deep) { q.depthWrite = !see; b.ground.renderOrder = see ? -2 : 0; on('rocks', !see); } } // 깊은 지하는 비치는 땅에 가리지 않게 땅을 먼저 그린다
   }
   // 건물 보기: 그 건물만 밝게 남기고, 둘레는 어둡게 깔아 둔다
   setHouse(h) {
@@ -120,7 +121,7 @@ export class MapView {
     let best = null, bd = 9; const m = this.map; if (m.apart && y != null) { const q = Object.entries(m.extra.ranges).find(([, [a, b]]) => y >= a && y < b); if (q) return +q[0]; } // 층 사이가 멀리 떨어진 맵은 높이만으로 안다
     for (const any of m.hall ? [false, true] : [m.indoor]) for (const f of best == null ? m.floors : []) { // 홀에서는 그 자리에 바닥이 있는 층부터 본다
       const r = roomAt(f, x, z) || (any ? { y: f.y } : null); if (!r) continue;
-      const d = y - r.y; const c = d >= -0.8 ? d : -d * 3; if (c < bd) { bd = c; best = f.level; }
+      const d = y - r.y, c = d >= -0.8 ? (r.h && d < r.h ? Math.min(d, 1.6) : d) : -d * 3; // r.h: 그 높이까지 트인 방(리저브의 나선 계단) if (c < bd) { bd = c; best = f.level; }
     }
     if (m.indoor) return best ?? m.floors.find((f) => f.level === 1)?.level ?? m.floors[0].level;
     if (bd < 3.4) return best; if (exact || !m.buildings.some((b) => b.in && y > b.b - 1.5 && y < b.b + b.h - 0.6 && inPoly(b.r, x, z))) return null;
@@ -208,7 +209,7 @@ export class MapView {
     const up = this.map.indoor || w.level != null, y = (x, z) => (up ? this.floorY(x, z, w.level) + 0.2 : this.gy(x, z)), wd = clamp(this.cam.dist * 0.006, 0.35, 5); const o = new T.Mesh(ribbonGeo([L], wd, y, Math.max(1.5, r / 5), 0.3), ribbonMat(this.U, 'c=vec3(.36,.68,1.); a=.75*(1.-smoothstep(.6,1.,abs(vU.y)/uWd*2.));', { uWd: { value: wd } }, { depthTest: false })); o.renderOrder = 17; o.frustumCulled = false; this.dyn.add(o); this.ring = o;
   }
   placePlayer() {
-    const p = this.player; p.gy = p.level != null ? this.floorY(p.x, p.z, p.level) - this.lift(p.level) : Math.max(this.gy(p.x, p.z), p.y - 1.7);
+    const p = this.player, tall = this.map.deep && p.level != null && roomAt(this.map.floors.find((f) => f.level === p.level), p.x, p.z)?.h; p.gy = tall ? p.y - 1.6 : p.level != null ? this.floorY(p.x, p.z, p.level) - this.lift(p.level) : Math.max(this.gy(p.x, p.z), p.y - 1.7);
     this.putPlayer(p.x, p.gy + this.lift(p.level), p.z, p.heading);
   }
   putPlayer(x, y, z, h) { this.shown = { x, y, z, heading: h, gy: y - this.lift(this.player?.level) }; const o = this.playerObj; o.position.set(x, y + 0.35, z); o.rotation.y = -h * DEG; this.U.uPlayer.value.set(x, y, z, 1); }
