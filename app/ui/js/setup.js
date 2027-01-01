@@ -13,7 +13,7 @@ let seen = null; const clean = (ui, v) => setTimeout(() => { if (seen === v) { s
 async function see(ui) { seen = { wait: true }; ui.again(); const r = await act('see').catch(() => null), v = (seen = r?.data ? r : { error: r?.error || '답이 없음' }); ui.again(); clean(ui, v); }
 const picture = ({ w, h: H, data: s }) => { const c = h('canvas.peek', { width: w, height: H }), x = c.getContext('2d'), I = x.createImageData(w, H), d = I.data; for (let i = 0; i < d.length; i += 4) { d[i] = s[i + 2]; d[i + 1] = s[i + 1]; d[i + 2] = s[i]; d[i + 3] = 255; } x.putImageData(I, 0, 0); return c; };
 function sightRow(ui, row, g) {
-  const w = g.win, v = seen; return [row(w ? h('span.ok', {}, `게임 화면을 찾았습니다: ${w.side ? `${w.side} 모니터, ` : ''}${w.w}×${w.h}`) : '게임 화면을 아직 보지 못했습니다', w ? '모니터를 고르지 않아도 게임 창이 있는 쪽을 스스로 따라갑니다. 보기를 누르면 내비가 지금 보는 화면을 한 장 보여 주고, 1분 뒤에 지웁니다.' : '게임을 켜고 게임 화면을 한 번 누르면 어느 모니터인지 스스로 찾습니다.', h('button.btn.sm', { disabled: !!v?.wait, onclick: () => see(ui) }, v?.wait ? '보는 중' : '보기')),
+  const w = g.win, v = seen; return [row(w ? h('span.ok', {}, `게임 화면을 찾았습니다: ${w.side ? `${w.side} 모니터, ` : ''}${w.w}×${w.h}`) : '게임 화면을 아직 보지 못했습니다', w ? '모니터를 고르지 않아도 게임 창이 있는 쪽을 스스로 따라갑니다. 보기를 누르면 내비가 지금 보는 화면을 한 장 보여 주고, 1분 뒤에 지웁니다.' : '게임을 켜면 어느 모니터에 있는지 스스로 찾습니다.', h('button.btn.sm', { disabled: !!v?.wait, onclick: () => see(ui) }, v?.wait ? '보는 중' : '보기')),
     v?.data ? h('div.peeked', {}, picture(v), h('small', {}, w ? '이 그림이 게임 화면이면 제대로 보고 있는 것입니다.' : '게임 창을 아직 찾지 못해 주 모니터를 보여 줍니다.')) : v?.error ? h('p.fine.no', {}, `화면을 받지 못했습니다. 윈도우가 알려 준 까닭: ${v.error}`) : null];
 }
 // 이 프로그램 때문에 떨어지는 게임 프레임: 가만히 서 있는 동안 스스로 잰 값

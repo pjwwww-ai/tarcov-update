@@ -126,7 +126,7 @@ function eyes(c, why) {
 const readScreen = async () => { const p = await sight.ask(), t = p && (await ocr({ w: p.w, h: p.h, data: p.data })); return t?.text ?? (t?.error ? (note('글자 읽기', t.error), null) : null); };
 
 // ── 게임이 앞에 있는지 ───────────────────────────────
-const isGame = (f) => !!f && /^escape\s?from\s?tarkov( \(live\))?$/i.test(f.title.trim()); let lastGame = null;
+const isGame = (f) => !!f && /^escape\s?from\s?tarkov( \(live\))?$/i.test(f.title.trim()), gameWin = () => front.find(['EscapeFromTarkov'], ['Escape from Tarkov', 'UnityWndClass']); let lastGame = null, looked = 0;
 const gameDisplay = () => { try { if (lastGame?.rect) { const p = screen.screenToDipPoint ? screen.screenToDipPoint({ x: lastGame.rect.x + lastGame.rect.w / 2, y: lastGame.rect.y + lastGame.rect.h / 2 }) : { x: lastGame.rect.x, y: lastGame.rect.y }; return screen.getDisplayNearestPoint({ x: Math.round(p.x), y: Math.round(p.y) }); } } catch {} return screen.getPrimaryDisplay(); };
 // 게임 창이 어느 모니터에 있는지. 처음 찾았을 때와 옮겨 갔을 때만 적어 둔다
 function found(r) {
@@ -134,7 +134,7 @@ function found(r) {
   if (JSON.stringify(w) !== JSON.stringify(S.game.win)) { note('게임 창을 찾음', `${r.w}×${r.h} 자리 ${r.x},${r.y}`, `모니터 ${A.length}대${side ? ` 가운데 ${side}` : ''}`, `배율 ${d.scaleFactor}`); set({ game: { ...S.game, win: w } }); }
 }
 function tick() {
-  const o = cfg.data.overlay, f = front.ready ? front.current() : null; if (isGame(f)) { lastGame = f; found(f.rect); } const g = f ? isGame(f) : null;
+  const o = cfg.data.overlay, f = front.ready ? front.current() : null; if (isGame(f)) { lastGame = f; found(f.rect); } else if (front.ready && looked++ % 10 === 0) { const w = gameWin(); if (w?.rect) { lastGame = w; found(w.rect); } else if (!w && S.game.win) { note('게임 창이 닫힘'); set({ game: { ...S.game, win: null } }); } } const g = f ? isGame(f) : null;
   const raid = S.raid && ['loading', 'countdown', 'in'].includes(S.raid.state); let show = S.overlay.edit || S.overlay.big || (o.on && (o.when === 'always' || o.when === 'game' || raid)); if (show && g === false && !S.overlay.edit && o.when !== 'always') show = false; if (S.overlay.test > Date.now()) show = true;
   if (g) gameAt = Date.now(); friends.wake(!!S.raid || Date.now() - gameAt < 6e5 || (win.main.isVisible() && !win.main.isMinimized())); // 게임을 하거나 이 창을 보고 있을 때만 이어 둔다
   holdKeys(!front.ready || !!g || !!BrowserWindow.getFocusedWindow());
@@ -188,7 +188,7 @@ async function act(type, d = {}) {
     case 'link': { const u = String(d.url || ''); if (/^https:\/\/(github\.com|tarkov\.dev|reemr\.se|(www\.)?re3mr\.com|escapefromtarkov\.fandom\.com|creativecommons\.org)\//.test(u)) shell.openExternal(u); return true; }
     case 'demo': position({ ...d, src: 'demo' }); return true;
     case 'see': { const r = await sight.show(); note('화면 확인', r.error || `${r.from.w}×${r.from.h}`); return r.error ? { error: r.error } : { w: r.w, h: r.h, data: r.data }; } // 내비가 보는 화면 한 장. 보여 주기만 하고 남기지 않는다
-    case 'info': return { data: DATA, front: front.ready, frontError: front.error || null, runtime: BOOT.runtime || 0, electron: process.versions.electron, gpu: app.getGPUFeatureStatus(), shotDirs: dirs(), eye: cost, usage: app.getAppMetrics().map((m) => `${m.type} ${m.cpu.percentCPUUsage.toFixed(1)}% ${Math.round(m.memory.workingSetSize / 1024)}MB`) };
+    case 'info': return { data: DATA, front: front.ready, frontError: front.error || null, game: gameWin()?.rect || null, runtime: BOOT.runtime || 0, electron: process.versions.electron, gpu: app.getGPUFeatureStatus(), shotDirs: dirs(), eye: cost, usage: app.getAppMetrics().map((m) => `${m.type} ${m.cpu.percentCPUUsage.toFixed(1)}% ${Math.round(m.memory.workingSetSize / 1024)}MB`) };
   } return null;
 }
 
