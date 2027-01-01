@@ -43,4 +43,6 @@ const count = (M) => { const L = M.filter(Boolean), n = new Set(L.map((m) => +St
 const slack = (n) => (/[가-힣]/.test(n) ? (n.length < 4 ? 0 : n.length < 7 ? 1 : 2) : n.length < 5 ? 0 : n.length < 8 ? 1 : n.length < 13 ? 2 : 4); // 틀려도 되는 글자 수
 const fold = (s) => String(s || '').toLowerCase().replace(/[^0-9a-z가-힣]/g, '').replace(/[0oq]/g, 'o').replace(/[1il|]/g, 'l').replace(/5/g, 's').replace(/8/g, 'b');
 const sideName = (map, L) => (L?.length === 1 && T[map]?.sides?.[L[0]]?.ko) || null;
-module.exports = { readExits, tag, dress, startSide, sideName, norm };
+// 미리 골라 둔 탈출구가 다 읽은 이번 판 목록에 없으면 그 탈출구. 게임이 목록에 보여 주지 않는 비밀 탈출구는 따지지 않는다
+const missed = (L, open, end) => (open?.sure && L.find((e) => e.id === end && !open.ids.includes(e.id) && !/secret/i.test(e.k || ''))) || null;
+module.exports = { missed, readExits, tag, dress, startSide, sideName, norm };

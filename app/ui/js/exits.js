@@ -12,7 +12,7 @@ export function gate(S, e) {
   if (S.plan?.shut?.includes(e.id)) return { t: 4, how: '닫혀 있어서 건너뜀' }; const r = S.raid, from = r?.from, why = []; let t = e.t ?? 1, wait = 0;
   const on = listed(r, e); if (on < 0) return r.open.sure ? { t: 4, how: '이번 판 목록에 없음' } : { t: 3, how: '목록에서 찾지 못함' }; // 게임이 보여 준 목록이 우리 표보다 정확하다
   if (isScav(S)) return e.coop ? { t: 2, how: 'PMC와 함께 나가야 함' } : { t: 0, how: '' };
-  if (t === 4 && on > 0) t = 1; if (t === 4) return { t, how: e.how || '이번 판에는 닫혀 있음' }; if (!on && e.solo && r?.group) return { t: 4, how: '혼자 들어간 판에만 열림' };
+  if (t === 4 && on > 0) t = e.coop || /co-?op|협동/i.test(`${e.k} ${e.name}`) ? 3 : 1; if (t === 4) return { t, how: e.how || '이번 판에는 닫혀 있음' }; if (!on && e.solo && r?.group) return { t: 4, how: '혼자 들어간 판에만 열림' };
   if (!on && e.from && from?.length && !e.from.some((s) => from.includes(s))) return { t: 4, how: '이번 판에는 닫혀 있을 곳' };
   const run = r?.t0 ? Math.max(0, Date.now() + (S.skew || 0) - r.t0) / 6e4 : null; // 시작하고 지난 분
   if (e.at) { if (run == null) why.push(`시작하고 ${e.at}분 뒤에 열림`); else if (run < e.at) { wait = (e.at - run) * 60; why.push(`앞으로 ${Math.ceil(e.at - run)}분 뒤에 열림`); } }

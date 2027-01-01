@@ -8,6 +8,11 @@ const W = 320, H = 180, f = H / 2 / Math.tan(27 * D), look = (yaw, dim = 1) => {
 const turn = (E, dim, step = (i) => (i < 20 ? 3 : i < 32 ? -11 : 1.5)) => { let yaw = 40, sum = 0, all = 0, bad = 0; E.feed(look(yaw, dim), W, 0); for (let i = 0; i < 44; i++) { yaw += step(i); all += step(i); const r = E.feed(look(yaw, dim), W, (i + 1) * 50); if (r) { sum += r.dyaw; if (r.lost) bad++; } } return { sum, all, bad }; };
 
 test('돈 각도: 천천히 돌 때와 휙 돌 때를 잰다', () => { const r = turn(new Eye({ fov: 54 }), 1); assert.equal(r.bad, 0); assert.ok(Math.abs(r.sum - r.all) < 2, `${r.sum} / ${r.all}`); });
+test('마우스로 확 돌려도, 다른 창에 몇 초 다녀와도 돌아간 각도를 잃지 않는다', () => {
+  const E = new Eye({ fov: 54 }); let yaw = 40, t = 0, sum = 0, fast = 0; const see = () => { const r = E.feed(look(yaw), W, t); if (r) sum += r.dyaw + (r.fix || 0); }; see(); for (let i = 0; i < 10; i++) { t += 50; yaw += 1; see(); }
+  for (const way of [130, -150, 90]) { const a = yaw, t0 = t; while (t < t0 + 700) { if (E.hurry) fast++; t += E.hurry ? 1000 / 60 : 50; const k = Math.max(0, Math.min(1, (t - t0 - 30) / 250)); yaw = a + (way * (1 - Math.cos(Math.PI * k))) / 2; see(); } } // 0.25초 만에 휙
+  assert.ok(fast > 20 && fast < 90, `${fast}`); assert.ok(Math.abs(sum - (yaw - 40)) < 6, `${sum} / ${yaw - 40}`); const was = sum; t += 4000; yaw += 38; see(); t += 50; see(); assert.ok(Math.abs(sum - was - 38) < 3, `${sum - was}`);
+});
 test('밤처럼 어두워도 돈 각도를 잰다', () => { const E = new Eye({ fov: 54 }), r = turn(E, 0.12); assert.ok(E.G > 2); assert.equal(r.bad, 0); assert.ok(Math.abs(r.sum - r.all) < 4, `${r.sum} / ${r.all}`); });
 test('멈춘 그림은 멈춘 것으로, 화면에 붙은 글자는 빼고 본다', () => {
   const E = new Eye(), Y = look(10); let r; for (let i = 0; i < 6; i++) r = E.feed(Y, W, i * 50) || r; assert.equal(r.idle, true); assert.ok(Math.abs(r.dyaw) < 0.05);

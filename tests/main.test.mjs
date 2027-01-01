@@ -131,3 +131,11 @@ test('바뀐 점: 지금 버전의 것이 들어 있고, 새로 깐 사람에게
   const app = new URL('../app/', import.meta.url), V = JSON.parse(fs.readFileSync(new URL('package.json', app))).version, N = JSON.parse(fs.readFileSync(new URL('news.json', app))); assert.equal(N.version, V); assert.ok(N.notes.length && N.notes.length < 9 && N.notes.every((n) => n.length > 5 && n.length < 200));
   const { settingsFile } = M('settings'), { cmp } = M('updater'), d = tmp(), f = path.join(d, 'settings.json'); assert.equal(settingsFile(tmp()).data.ran, ''); fs.writeFileSync(f, JSON.stringify({ v: 2, lan: { key: 'k' } })); let s = settingsFile(d); assert.ok(cmp(V, s.data.ran) > 0); s.data.ran = V; s.flush(); s = settingsFile(d); assert.equal(s.data.ran, V); assert.equal(cmp(V, s.data.ran), 0);
 });
+test('골라 둔 탈출구가 이번 판 목록에 없으면 알아채고, 협동 탈출구는 목록에 있어도 먼저 고르지 않는다', async () => {
+  const { missed } = M('exits'), { gate, pickExit } = await import('../app/ui/js/exits.js'), L = [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }, { id: 's', name: 'S', k: 'ex_secret_1' }], o = { ids: ['b'], sure: true };
+  assert.equal(missed(L, o, 'a').name, 'A'); for (const id of ['b', 's', 'auto', null, 'transit']) assert.equal(missed(L, o, id), null); assert.equal(missed(L, { ...o, sure: false }, 'a'), null); assert.equal(missed(L, null, 'a'), null);
+  const S = { raid: { side: 'pmc', open: { ids: ['co', 'far'], sure: true } }, plan: {}, settings: {} }, E = [{ id: 'co', t: 4, name: 'Scav Camp (Co-Op)', k: 'x_coop' }, { id: 'far', t: 1, name: 'Far' }]; assert.equal(gate(S, E[0]).t, 3); assert.equal(pickExit(S, E, (e) => (e.id === 'co' ? 10 : 900)).id, 'far');
+});
+test('작은 창의 확대 비율 막대: 단축키로 고르는 거리가 그대로 막대에 나오고, 오른쪽이 더 크게 보인다', async () => {
+  const { zoomAt, zoomBar, zoomText } = await import('../app/ui/js/util.js'); for (const m of [40, 60, 110, 200, 360, 440]) assert.ok(Math.abs(zoomAt(zoomBar(m)) - m) <= 5, String(m)); assert.ok(zoomAt(80) < zoomAt(20)); assert.equal(zoomText(110), '100% · 둘레 110 m');
+});

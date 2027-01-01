@@ -55,7 +55,7 @@ export class Guide {
     const total = segs.reduce((q, x) => q + (x.len || 0), 0), t = s.to, turn = s.pts ? nextTurn(s.pts, heading) : null, gar = this.v.gar; if (turn?.stairs && gar?.tops?.some((q) => inPoly(q.r, turn.at[0], turn.at[1]))) turn.ramp = true; const under = gar && ((x, z) => { const c = this.nav.at({ x, z }); return c === 5 || c === 42; }); const pts = s.pts || [[me.x, me.z], [t.x, t.z]];
     let k = 1, run = 0; while (k < pts.length - 1 && run < 14) { run += Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]); if (run >= 14) break; k++; }
     const dir = ((Math.atan2(pts[k][0] - me.x, -(pts[k][1] - me.z)) * 180) / Math.PI + 360) % 360, rel = heading == null ? null : angDiff(heading, dir); const m = this.v.map, dy = (t.y ?? 0) - (me.y ?? 0);
-    this.info = { name: t.exit ? t.exit.name : t.t.name, text: t.exit ? t.exit.gate?.how || '탈출구' : t.t.item ? `${t.t.item} 찾기` : t.t.text, exit: !!t.exit, warn: t.exit?.gate?.how || null, id: t.exit?.id || t.t.id, len: s.len, total, left: segs.length, stops: new Set(chain.map((s) => s.no || 'end')).size, rel, turn, dir, floor: t.level != null && (m.indoor || t.level !== 1) ? FLOOR(m, t.level) : null, dy: Math.abs(dy) > 3 ? Math.round(dy) : 0, legs: s.pts ? legs(s.pts, under) : [], live: !!pos, time: (total / SPEED) * 1000, nextTime: (s.len / SPEED) * 1000 };
+    this.info = { name: t.exit ? t.exit.name : t.t.name, text: t.exit ? t.exit.gate?.how || '탈출구' : t.t.item ? `${t.t.item} 찾기` : t.t.text, exit: !!t.exit, no: t.exit?.gate?.t === 4, warn: t.exit?.gate?.how || null, id: t.exit?.id || t.t.id, len: s.len, total, left: segs.length, stops: new Set(chain.map((s) => s.no || 'end')).size, rel, turn, dir, floor: t.level != null && (m.indoor || t.level !== 1) ? FLOOR(m, t.level) : null, dy: Math.abs(dy) > 3 ? Math.round(dy) : 0, legs: s.pts ? legs(s.pts, under) : [], live: !!pos, time: (total / SPEED) * 1000, nextTime: (s.len / SPEED) * 1000 };
     this.onInfo?.(this.info);
   }
 }
@@ -76,7 +76,9 @@ let spoken = ''; export function talk(S, i) { if (!S.settings.voice || !i?.live)
 let lostAt = -1e9; export function lost(S) { const t = performance.now(); if (!S.settings.voice || t - lostAt < 6e4) return; lostAt = t; voice('위치를 놓쳤습니다. 스크린샷 키를 한 번 눌러 주세요.'); }
 
 // 게임에서 위치를 찍는 키의 이름
-export const shotKey = (S) => (S.game?.shotKey?.length ? S.game.shotKey.map((k) => ({ SysReq: 'PrtScn', Print: 'PrtScn', Mouse3: '마우스 옆 버튼', Mouse4: '마우스 옆 버튼 2', Mouse2: '휠 버튼' })[k] || k).join(' 또는 ') : 'PrtScn');
+const KEY = { SysReq: 'PrtScn', Print: 'PrtScn', Mouse3: '마우스 옆 버튼', Mouse4: '마우스 옆 버튼 2', Mouse2: '휠 버튼', KeypadMultiply: '키패드 *', KeypadDivide: '키패드 /', KeypadPlus: '키패드 +', KeypadMinus: '키패드 -', KeypadPeriod: '키패드 .', KeypadEnter: '키패드 Enter', Asterisk: '*', BackQuote: '`', Backslash: '\\', Minus: '-', Equals: '=' };
+const keyName = (k) => k.split('+').map((x) => KEY[x] || x.replace(/^Keypad(\d)$/, '키패드 $1').replace(/^Alpha(\d)$/, '$1')).join('+');
+export const shotKey = (S) => (S.game?.shotKey?.length ? S.game.shotKey.map(keyName).join(' 또는 ') : 'PrtScn');
 
 // 위치를 찍는 키가 PrtScn 하나뿐인데 윈도우 캡처 도구가 그 키를 먼저 가져갈 수 있는지
 export const snipped = (S) => { const k = S.game?.shotKey; return (!k?.length || k.every((x) => /^(SysReq|Print)$/.test(x))) && S.game?.snip !== false; };

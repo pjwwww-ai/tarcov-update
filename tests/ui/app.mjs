@@ -1,6 +1,7 @@
 // 화면을 실제로 띄워 사진을 찍는다: node tests/ui/app.mjs <나갈폴더> <장면,...>
 import fs from 'node:fs'; import { createRequire } from 'node:module'; import { serve, state, bridge, quests } from './mock.mjs'; const { chromium } = createRequire('/tmp/npm/')('playwright-core');
 const [out, which] = process.argv.slice(2); const now = Date.now(); const inRaid = { raid: { id: 'x', map: 'customs', side: 'pmc', t0: now - 7.6e5, state: 'in', group: true }, pos: { x: 200, y: 2, z: 125, yaw: 200, t: now - 8000, map: 'customs' }, trail: [[230, 150, 2], [215, 140, 2], [200, 125, 2]] };
+const RAIL = '714a00d27d6ac36ca35a714c54b5517b32373914', listedAt = () => { const q = inside('interchange', -160, 22.8, -150, 180); return { ...q, raid: { ...q.raid, open: { ids: ['7bdf4ff52b59f4bb8d60cc0ec90a932596b0f6ac', '44bd9f5882e7a6044c3d6e15abb6560306575d96', '1e65f8bedbd9322074ae387892f0972883bdb794', 'd776dbf5f7e476e705b95bdc94c7d5710655da8c'], rows: 4, sure: true } } }; };
 const picks = (...p) => ({ quest: { status: { q1: { s: 'active', t: 1 }, q2: { s: 'active', t: 1 }, q3: { s: 'active', t: 1 } }, objs: {}, picks: p } });
 const side = (from, fromKo) => { const o = structuredClone(inRaid); o.raid.from = from; o.raid.fromKo = fromKo; return o; };
 const inside = (map, x, y, z, yaw, more = {}) => ({ map, raid: { id: 'x', map, side: 'pmc', t0: now - 7.6e5, state: 'in', ...more }, pos: { x, y, z, yaw, t: now - 8000, map }, trail: [] }), small = { width: 330, height: 330 };
@@ -25,6 +26,11 @@ const garage = (out) => async (p) => {
   for (let i = 0; i <= 24; i++) { await est(-214 + i * 2.6, -15, 90, 42 + i * 2.6); await p.waitForTimeout(110); } await p.waitForTimeout(1300); const b = await see(); if (!b.follow || b.level !== 1 || !b.house) throw new Error('지하 ' + JSON.stringify(b));
 };
 const SC = {
+  // 이번 판 목록에 없는 탈출구: 고른 채면 카드가 알려 주고, 목록에서 눌러도 자리만 보여 주고 안내는 그대로 둔다
+  exno: [state({ ...listedAt(), ...two, plan: { visited: [], shut: [], extra: [], end: RAIL } }), 'map', async (p) => { await p.waitForTimeout(400); const t = await p.textContent('.guide'); if (!/열린 곳으로/.test(t) || !/이번 판 목록에 없음/.test(t)) throw new Error(t); }],
+  exlook: [state({ ...listedAt(), ...two }), 'map', async (p) => { await p.waitForTimeout(400); const was = await p.textContent('.guide .n'); await p.evaluate(() => [...document.querySelectorAll('.li.ext')].find((e) => /Railway Exfil/.test(e.textContent)).click()); await p.waitForTimeout(500); const q = await p.evaluate(() => [document.querySelector('.guide .n').textContent, document.querySelector('.toast')?.textContent, window.acts.filter((a) => a[0] === 'end').length]); if (q[0] !== was || !/그래도 안내/.test(q[1] || '') || q[2]) throw new Error(JSON.stringify(q)); }],
+  prt: [state({ ...listedAt(), pos: null, trail: [], ...two, game: { ...state().game, shotKey: ['SysReq'], snip: true } }), 'map'],
+  pip: [state({ ...listedAt(), ...two }), 'map', async (p) => { await p.click('#pip'); await p.waitForTimeout(500); }],
   mallout: [state({ ...inside('interchange', -329.4, 22.4, -7.9, 84), ...two }), 'map', garage(true)], mallin: [state({ ...inside('interchange', -329.4, 22.4, -7.9, 84), ...two }), 'map', garage(false)],
   qlist: [state({ ...quest(ACT, ['The Extortionist']), ...two }), 'quest'], qall: [state({ ...quest(ACT, [], ['Debut']), ...two }), 'quest', async (p) => { await p.click('.seg button:has-text("모두")'); }], qopen: [state({ ...quest(ACT), ...two }), 'quest', openQ('The Extortionist'), tall], qraw: [state({ ...quest(ACT), ...two }), 'quest', openQ('Shaking Up the Teller', async (p) => { await p.click('.qs .link:has-text("보기")'); await p.waitForTimeout(700); }), tall],
   qshow: [state({ ...quest(ACT, ['The Extortionist', 'Shaking Up the Teller', 'Delivery From the Past']), ...two }), 'quest', async (p) => { await p.click('.q .li:has-text("약탈자")'); await p.waitForTimeout(900); await p.click('.ctl button[title="맵 전체 보기"]'); await p.waitForTimeout(1200); }, { width: 1400, height: 1080 }],
