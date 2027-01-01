@@ -2,12 +2,20 @@
 import { S, D, act } from './store.js';
 import { h, fill, icon, day, ago } from './util.js';
 import { mapName } from './ko.js';
-import { shotKey } from './guide.js';
+import { shotKey, snipped } from './guide.js';
 import { SOURCE } from './source.js';
 import qrcode from '../vendor/qrcode.js';
 // 작은 창을 켠 사람에게는 작은 창의 키, 아니면 이 창의 키
 const FN = (small) => ({ zoom: ['가까이·멀리', '누를 때마다 60 · 110 · 200 · 360 m'], big: small ? ['큰 지도', '한 번 더 누르면 닫힘'] : ['맵 전체 보기', '한 번 더 누르면 내 위치로'], next: ['다음 목표로', '지금 목표는 다녀온 것으로 함. 닫힌 탈출구면 다른 탈출구로'], overlay: ['게임 위 작은 창 켜기/끄기', small ? '' : '지금은 꺼져 있음'], ...(small ? { edit: ['작은 창 옮기기', '게임에서 마우스를 빼 와 창을 끌 수 있음'] } : {}) });
 const CORNER = { tl: '왼쪽 위', tr: '오른쪽 위', bl: '왼쪽 아래', br: '오른쪽 아래' }, SIZE = [[260, '작게'], [330, '보통'], [430, '크게']], clear = (v) => `${Math.round(v * 100)}%${v < 0.01 ? ' (불투명)' : ''}`;
+// 내비가 게임 화면을 제대로 보고 있는지 눈으로 확인하는 한 장. 1분 뒤에 지운다
+let seen = null; const clean = (ui, v) => setTimeout(() => { if (seen === v) { seen = null; if (ui.tab === 'setup') ui.again(); } }, 60e3);
+async function see(ui) { seen = { wait: true }; ui.again(); const r = await act('see').catch(() => null), v = (seen = r?.data ? r : { error: r?.error || '답이 없음' }); ui.again(); clean(ui, v); }
+const picture = ({ w, h: H, data: s }) => { const c = h('canvas.peek', { width: w, height: H }), x = c.getContext('2d'), I = x.createImageData(w, H), d = I.data; for (let i = 0; i < d.length; i += 4) { d[i] = s[i + 2]; d[i + 1] = s[i + 1]; d[i + 2] = s[i]; d[i + 3] = 255; } x.putImageData(I, 0, 0); return c; };
+function sightRow(ui, row, g) {
+  const w = g.win, v = seen; return [row(w ? h('span.ok', {}, `게임 화면을 찾았습니다: ${w.side ? `${w.side} 모니터, ` : ''}${w.w}×${w.h}`) : '게임 화면을 아직 보지 못했습니다', w ? '모니터를 고르지 않아도 게임 창이 있는 쪽을 스스로 따라갑니다. 보기를 누르면 내비가 지금 보는 화면을 한 장 보여 주고, 1분 뒤에 지웁니다.' : '게임을 켜고 게임 화면을 한 번 누르면 어느 모니터인지 스스로 찾습니다.', h('button.btn.sm', { disabled: !!v?.wait, onclick: () => see(ui) }, v?.wait ? '보는 중' : '보기')),
+    v?.data ? h('div.peeked', {}, picture(v), h('small', {}, w ? '이 그림이 게임 화면이면 제대로 보고 있는 것입니다.' : '게임 창을 아직 찾지 못해 주 모니터를 보여 줍니다.')) : v?.error ? h('p.fine.no', {}, `화면을 받지 못했습니다. 윈도우가 알려 준 까닭: ${v.error}`) : null];
+}
 // 이 프로그램 때문에 떨어지는 게임 프레임: 가만히 서 있는 동안 스스로 잰 값
 function cost(row) {
   const f = S.fps, n = (v) => Math.round(v); if (!f) return row('이 프로그램 때문에 떨어지는 게임 프레임: 아직 모름', '레이드가 시작하고 1분이 지난 뒤, 가만히 서 있을 때 저절로 잽니다. 잠깐씩 쉬었다 일했다 하며 게임이 1초에 몇 장 나오는지 견주어 보고, 5 넘게 떨어지면 스스로 지도를 덜 자주 그립니다.');
@@ -16,13 +24,13 @@ function cost(row) {
 export function setupTab(ui) {
   const s = S.settings, g = S.game || {}, o = s.overlay, put = (p) => act('settings', p), u = S.update || {}, tog = (v, f) => h(`button.tog${v ? '.on' : ''}`, { role: 'switch', 'aria-checked': String(!!v), onclick: () => f(!v) });
   const row = (t, sub, c) => h('div.set', {}, h('div.t', {}, t, sub ? h('small', {}, sub) : null), c); const seg = (v, items, f) => h('div.seg', {}, items.map(([k, n]) => h(`button${v === k ? '.on' : ''}`, { onclick: () => f(k) }, n)));
-  const only = !g.shotKey?.length || g.shotKey.every((k) => /^(SysReq|Print)$/.test(k)); const shot = shotKey(S), two = S.screens?.n > 1; const upd = u.step === 'check' ? '확인하는 중' : u.step === 'latest' ? `최신 버전입니다 (${ago(u.at)} 확인)` : u.step === 'found' ? `새 버전 ${u.version}이 있습니다` : u.step === 'down' ? `받는 중 ${Math.round((u.done / u.size) * 100) || 0}%` : u.step === 'ready' ? `${u.version} 준비됨. 다시 시작하면 바뀝니다.` : u.step === 'error' ? (u.version ? `새 버전 ${u.version}을 받지 못했습니다. 조금 뒤에 다시 받습니다. (${u.message})` : u.message || '업데이트 서버에 닿지 못했습니다') : '';
+  const only = snipped(S); const shot = shotKey(S), two = S.screens?.n > 1; const upd = u.step === 'check' ? '확인하는 중' : u.step === 'latest' ? `최신 버전입니다 (${ago(u.at)} 확인)` : u.step === 'found' ? `새 버전 ${u.version}이 있습니다` : u.step === 'down' ? `받는 중 ${Math.round((u.done / u.size) * 100) || 0}%` : u.step === 'ready' ? `${u.version} 준비됨. 다시 시작하면 바뀝니다.` : u.step === 'error' ? (u.version ? `새 버전 ${u.version}을 받지 못했습니다. 조금 뒤에 다시 받습니다. (${u.message})` : u.message || '업데이트 서버에 닿지 못했습니다') : '';
   fill(ui.el,
     h('section.s', {}, h('h3', {}, '타르코프와 연결'),
       row(g.logs ? h('span.ok', {}, '게임 기록을 읽고 있습니다') : h('span.no', {}, '게임 폴더를 찾지 못했습니다'), g.logs ? h('span.path', {}, g.logs) : '타르코프가 깔린 폴더를 골라 주세요. 레이드 시작과 끝, 맵을 여기서 읽습니다.', h('button.btn.sm', { onclick: () => act('folder', { what: 'logs' }) }, g.logs ? '바꾸기' : '고르기')),
       row(g.shots ? h('span.ok', {}, '스크린샷 폴더를 보고 있습니다') : '스크린샷 폴더가 아직 없습니다', g.shots ? h('span.path', {}, g.shots) : `게임에서 ${shot}을 처음 누르면 저절로 생기고, 그때부터 위치가 찍힙니다.`, h('button.btn.sm', { onclick: () => act('folder', { what: 'shots' }) }, '바꾸기')),
       row(only ? h('span.no', {}, `위치 찍는 키: ${shot}`) : `위치 찍는 키: ${shot}`, only ? 'PrtScn은 윈도우 캡처 도구가 먼저 가로챌 수 있습니다. 게임 설정 > 조작의 ‘스크린샷’ 둘째 칸에 마우스 옆 버튼처럼 누르기 쉬운 키를 하나 더 넣어 주세요.' : '게임 설정 > 조작의 ‘스크린샷’에서 바꿀 수 있습니다.'),
-      g.fs != null ? row(g.fs === 0 ? h('span.no', {}, '게임이 전체 화면입니다') : h('span.ok', {}, g.fs === 1 ? '게임이 테두리 없는 창입니다' : '게임이 창 모드입니다'), g.fs === 0 ? '게임 설정 > 그래픽에서 ‘테두리 없음’으로 바꿔 주세요. 전체 화면이면 화면의 탈출구 목록을 읽지 못할 수 있습니다.' : '화면의 탈출구 목록을 읽을 수 있습니다.') : null,
+      g.fs != null ? row(g.fs === 0 ? h('span.no', {}, '게임이 전체 화면입니다') : h('span.ok', {}, g.fs === 1 ? '게임이 테두리 없는 창입니다' : '게임이 창 모드입니다'), g.fs === 0 ? '게임 설정 > 그래픽에서 ‘테두리 없음’으로 바꿔 주세요. 전체 화면이면 화면의 탈출구 목록을 읽지 못할 수 있습니다.' : '화면의 탈출구 목록을 읽을 수 있습니다.') : null, ...sightRow(ui, row, g),
       row('화면을 보고 위치 따라가기', '레이드 중 게임이 앞에 있을 때만, 게임 화면을 아주 작은 흑백 그림(세로 180칸)으로 1초에 20번 봅니다. 그림이 돌고 땅이 지나간 정도로 스크린샷과 스크린샷 사이의 내 자리를 짐작해 화살표를 옮기고, 그림은 보자마자 버립니다. 메모리와 키보드는 읽지 않습니다. 게임이 버벅이면 꺼 보세요.', tog(s.follow.on, (v) => put({ follow: { on: v } }))), s.follow.on ? cost(row) : null, S.blind ? row('지금 게임 화면을 받지 못하고 있습니다', `윈도우가 알려 준 까닭: ${S.blind}. 게임을 테두리 없는 전체 화면으로 두고 프로그램을 다시 켜 보세요.`) : null,
       s.follow.on ? row('시작 화면 기억하기', h('span', {}, '레이드가 시작되고 스크린샷 키로 자리를 찍으면 그때 보인 화면을 36×16칸 무늬로 줄여 이 컴퓨터에 남깁니다. 다음에 같은 자리에서 시작하면 키를 누르지 않아도 위치를 잡습니다. 무늬로는 그림을 되살릴 수 없습니다.', S.looks ? h('span', {}, ` 지금 ${S.looks}장. `, h('button.link', { onclick: () => act('looks', { clear: true }) }, '지우기')) : null), tog(s.follow.first !== false, (v) => put({ follow: { first: v } }))) : null,
       s.follow.on ? row('다음 한 판을 작게 녹화해 두기', '화살표가 자꾸 어긋날 때 까닭을 찾는 데만 씁니다. 위의 작은 흑백 그림을 15분까지 이 컴퓨터에만 남기고, 한 판이 끝나면 저절로 꺼집니다.', tog(s.follow.film, (v) => put({ follow: { film: v } }))) : null,

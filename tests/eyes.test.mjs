@@ -11,6 +11,9 @@ test('글줄이 떠 있을 때만 탈출구 목록 자리를 넘기고, 다 읽�
   const { s, got } = start(t, { lines: true, still: true }); s.set({ on: true, game: GAME, list: { x: 0.55, y: 0, w: 0.45, h: 0.45 } }); await until(() => got.list.length); const o = got.list[0]; assert.deepEqual([o.w, o.h, o.sure, o.bands >= 4], [576, 324, true, true]); assert.equal(o.data.length, 576 * 324 * 4); assert.equal(o.data[3], 255); await wait(1500); assert.equal(got.list.length, 1, '읽는 동안 기다림'); s.tell({ next: true }); await wait(900); assert.equal(got.list.length, 2, '화면이 멈춰 있어도 다시 봄');
   s.set({ list: null, page: { x: 0.12, y: 0, w: 0.76, h: 0.5 } }); const p = await s.ask(); assert.deepEqual([p.w, p.h, p.data.length], [972, 360, 972 * 360 * 4]); s.set({ page: null }); s.close(); assert.equal(await s.ask(), null);
 });
+test('화면 확인: 게임이 앞에 없어도 한 장을 보여 주고 바로 그만둔다. 따라가던 중이면 이어서 본다', async (t) => {
+  const { s, got } = start(t, { turn: 20 }), a = await s.show(); assert.deepEqual([a.w, a.h, a.data.length, a.from.w], [640, 360, 640 * 360 * 4, 1280]); await wait(400); assert.equal(got.saw.length, 0); assert.equal(s.want.show, null); s.set({ on: true, game: GAME, watch: { fov: 54, mask: [], film: false } }); await until(() => got.saw.length > 4); const b = await s.show(), n = got.saw.length; assert.equal(b.w, 640); await until(() => got.saw.length > n + 4); assert.equal(got.fail.length, 0);
+});
 test('시작 화면: 화면이 멈춰 있어도 판이 시작되면 바로 한 장을 무늬로 넘기고, 같은 판에서 되풀이해 다시 열지 않는다', async (t) => {
   const { s, got } = start(t, { still: true }); s.set({ on: true, game: GAME, watch: { fov: 54, mask: [], film: false, first: null } }); await until(() => got.ready.length); await wait(1200); assert.equal(got.look.length, 0, '시작하지 않은 판은 보지 않는다'); const n = got.ready.length;
   s.set({ watch: { fov: 54, mask: [], film: false, first: '판1' } }); await until(() => got.look.length); assert.equal(got.look[0].length, 36 * 16 * 6); await wait(1600); assert.equal(got.ready.length, n + 1, '한 번만 다시 연다');

@@ -32,6 +32,7 @@ function parse(kind, r) {
     if ((m = /profileStatus: '.*?RaidMode: (\w+).*?Location: ([^,]+),.*?shortId: (\w*)/.exec(h))) return ev('raid', { online: m[1] === 'Online', location: m[2].trim(), id: m[3] });
     if ((m = /scene preset path:maps\/([\w-]+)\.bundle(?: rcid:([\w-]+)\.)?/.exec(h))) return ev('loading', { bundle: m[1].replace(/_preset$/, ''), location: m[2] || null });
     if (h.includes('|GameStarting')) return ev('starting'); if (h.includes('|GameStarted')) return ev('started');
+    if ((m = /\[Transit\] .*?RaidId:(\w*),? .*?Count:(\d+),? Locations:([^>]*)->\s*(\S*)/.exec(h))) return ev('local', { id: m[1], count: +m[2], location: (m[4] || m[3]).trim() }); // 이 컴퓨터에서 여는 판(연습 모드, PVE)은 서버에 들어갔다는 줄이 없고 이 줄이 남는다
     if ((m = /\[Transit\] .*?Count:(\d+)/.exec(h))) return ev('transitIn', { count: +m[1] });
     if (h.includes('CompleteSelectedProfile ') || h.includes('|SelectProfile ')) return ev('profile');
     if (h.includes('Init: pstrGameVersion')) return ev('menu', { version: (/Tarkov ([\d.]+)/.exec(h) || [])[1] });
@@ -48,6 +49,7 @@ function parse(kind, r) {
     if (/GroupMatchStartGame|GroupMatchRaidReady/i.test(h)) return ev('group');
     return null;
   }
+  if ((kind === 'backend' || kind === 'output') && h.includes('---> Request') && h.includes('/client/match/local/end')) return ev('over', { local: true });
   if (kind === 'backend') { if (h.includes('userMatchOver') && (m = /"location":"([^"]+)"/.exec(h))) return ev('over', { location: m[1], id: (/"shortId":"([^"]+)"/.exec(h) || [])[1] }); return null; }
   if (kind === 'output') {
     if (h.includes('userMatchOver') && (m = /"location":"([^"]+)"/.exec(h))) return ev('over', { location: m[1], id: (/"shortId":"([^"]+)"/.exec(h) || [])[1] });

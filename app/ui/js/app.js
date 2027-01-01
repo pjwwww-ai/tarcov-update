@@ -3,7 +3,7 @@ import { MapView } from './view.js';
 import { baseLabels } from './labels.js';
 import { MAPS, mapName, FLAT } from './ko.js';
 import { S, D, on, act, start, phone, now, duration, here } from './store.js';
-import { Guide, pins, say, steps, talk, shotKey, lost } from './guide.js';
+import { Guide, pins, say, steps, talk, shotKey, snipped, lost } from './guide.js';
 import { short, layered } from './inside.js';
 import { h, fill, icon, ic, dist, clock, ago, josa, $ } from './util.js';
 import { questTab } from './quests.js';
@@ -18,9 +18,9 @@ let view, guide, loading = 0, loaded = null;
 
 // ── 위쪽 막대 ───────────────────────────────────────
 function bar() {
-  const b = $('#bar'), r = S.raid, g = S.game || {}; let st, cls;
+  const b = $('#bar'), r = S.raid, g = S.game || {}, go1 = !r && S.soon && now() - S.soon.t < 12e5 ? S.soon : null; let st, cls;
   if (r) { const dur = duration(r), left = dur && r.t0 && r.side !== 'scav' ? dur * 6e4 - (now() - r.t0) : null; cls = 'in'; st = r.t0 ? [h('b', {}, r.state === 'ending' ? '레이드 끝' : '레이드 중'), h('span', {}, [mapName(r.map), r.side ? (r.side === 'pmc' ? 'PMC' : '스캐브') : null].filter(Boolean).join(' · ')), h('b', {}, left != null ? `${clock(left)} 남음` : clock(now() - r.t0))] : [h('b', {}, '레이드 들어가는 중'), h('span', {}, mapName(r.map))]; }
-  else if (phone && S.link === false) { cls = 'bad'; st = ['컴퓨터와 연결이 끊겼습니다']; } else if (!g.logs) { cls = 'bad'; st = ['타르코프를 찾지 못했습니다', phone ? null : h('button.link', { onclick: () => go('setup') }, '폴더 알려주기')]; }
+  else if (go1) { cls = 'in'; st = [h('b', {}, '레이드 들어가는 중'), h('span', {}, mapName(go1.map))]; } else if (phone && S.link === false) { cls = 'bad'; st = ['컴퓨터와 연결이 끊겼습니다']; } else if (!g.logs) { cls = 'bad'; st = ['타르코프를 찾지 못했습니다', phone ? null : h('button.link', { onclick: () => go('setup') }, '폴더 알려주기')]; }
   else { cls = 'ok'; st = ['타르코프 기록 연결됨', h('small', {}, g.front ? '게임이 앞에 있음' : '레이드를 기다리는 중')]; }
   const u = S.update || {}; const up = phone ? null : u.step === 'ready' ? h('button.btn.sm.pri.upd', { onclick: () => act('update', { cmd: 'restart' }) }, `${u.version} 준비됨 · 다시 시작`) : u.step === 'found' ? h('button.btn.sm.pri.upd', { onclick: () => act('update', { cmd: u.full ? 'full' : 'install' }) }, '지금 업데이트') : u.step === 'down' ? h('span.upd.tag', {}, `업데이트 받는 중 ${Math.round((u.done / u.size) * 100) || 0}%`) : null;
   fill(b, h('span.logo', {}, icon('arrow', 18), h('span', {}, '타르코프 내비')), h('button.mapbtn', { onclick: mapMenu, 'aria-haspopup': true }, ui.map ? mapName(ui.map) : '맵 고르기', icon('down', 16, 2.4)), h(`div.state.${cls}`, {}, h('i'), st), up);
@@ -44,7 +44,7 @@ const news = () => (phone || S.raid || !S.news?.open ? null : h('section.s.first
 
 // 처음 준비: 게임과 같이 쓰려면 한 번 해 둘 것들. 다 되면 스스로 줄어든다
 function first() {
-  if (phone || S.raid || !S.settings.start) return null; const g = S.game || {}, t = S.settings.told || {}, only = !g.shotKey?.length || g.shotKey.every((k) => /^(SysReq|Print)$/.test(k)); const bye = () => act('settings', { start: false }), two = S.screens?.n > 1;
+  if (phone || S.raid || !S.settings.start) return null; const g = S.game || {}, t = S.settings.told || {}, only = snipped(S); const bye = () => act('settings', { start: false }), two = S.screens?.n > 1;
   const L = [
     [!!g.logs, '게임 기록 찾기', '타르코프가 깔린 폴더를 골라 주세요.', ['고르기', () => act('folder', { what: 'logs' })]],
     [g.fs != null && g.fs !== 0, '게임 화면을 테두리 없음으로', g.fs === 0 ? '지금은 전체 화면이라 화면의 탈출구 목록을 읽지 못할 수 있습니다. 게임 설정의 그래픽에서 바꿔 주세요.' : '게임을 한 번 켜면 확인합니다.'],
@@ -111,7 +111,9 @@ function hud() {
   const H = $('#hud'), i = guide.info, q = (c) => $(c, H); q('.guide')?.remove(); q('.tip')?.remove();
   if (i && loaded) {
     const st = steps(i, view.map), rot = i.rel ?? 0, main = i.live ? say(i) || dist(i.len) : dist(i.len); H.append(h(`div.card.guide${i.exit ? '.exit' : ''}`, { role: 'status' }, h('div.a', {}, h('span', { html: ic(i.live ? 'up' : 'target', 42, 2.6), style: { transform: `rotate(${rot}deg)`, display: 'grid' } })), h('div.b', {}, h('div.m', {}, main), h('div.n', {}, i.name), h('div.o', {}, [i.floor, i.dy ? `${i.dy > 0 ? '위로' : '아래로'} ${Math.abs(i.dy)} m` : null, i.text].filter(Boolean).join(' · ')), st ? h('div.st', {}, st.map((t, k) => [k ? icon(i.legs[k].level === i.legs[k - 1].level ? 'go' : 'stairs', 13, 2.2) : null, h('span', {}, t)])) : null, i.exit && S.peek?.on && !S.raid?.open ? h('div.st', {}, 'O 두 번 누르면 이번 판에 열린 곳으로 다시 고릅니다') : null), h('div.f', {}, h('span', {}, `${dist(i.len)} · 약 ${Math.max(1, Math.round(i.nextTime / 6e4))}분`), i.left > 1 ? h('span', {}, `모두 ${i.left}곳 ${dist(i.total)}`) : null, h('button.btn.sm', { onclick: skip, title: i.exit ? '이 탈출구가 닫혀 있으면 다음으로 가까운 곳을 찾습니다' : '이 목표는 다녀온 것으로 하고 다음으로' }, i.exit ? '다른 탈출구' : '다음 목표'))));
-  } else if (loaded && S.raid?.t0 && S.raid.map === loaded && !S.pos) { const o = S.raid.open; H.append(h('div.card.tip', {}, h('b', {}, o ? `이번 판 탈출구: ${exitNames(S, D, loaded).join(', ')}` : S.settings.exits ? 'O 키를 두 번 누르면 이번 판 탈출구를 읽습니다' : '내 위치를 아직 모릅니다'), h('div', {}, `스크린샷 키(${shotKey(S)})를 한 번 누르면 ${o ? '가장 가까운 탈출구로 안내합니다' : '내 위치가 찍힙니다'}.${S.raid.group && S.raid.side !== 'scav' && S.friends?.list?.some((f) => f.same) ? ' 같은 조의 친구가 눌러도 됩니다.' : ''}`)));
+  } else if (loaded && S.raid?.t0 && S.raid.map === loaded && !S.pos) {
+    const o = S.raid.open, key = shotKey(S), deaf = !S.game?.shots && now() - S.raid.t0 > 45e3, L = o ? exitNames(S, D, loaded) : []; H.append(h('div.card.tip.ask', {}, h('b', {}, `게임에서 스크린샷 키(${key})를 한 번 눌러 주세요`), h('div', {}, o ? `이번 판 탈출구 ${L.length}곳(${L.join(', ')})을 읽었습니다. 키를 누르면 내 자리에서 가장 가까운 곳으로 안내를 시작합니다.` : `내 자리에서 바로 길 안내를 시작합니다.${S.settings.exits ? ' O 키를 두 번 누르면 이번 판에 열린 탈출구도 읽습니다.' : ''}`, S.raid.group && S.raid.side !== 'scav' && S.friends?.list?.some((f) => f.same) ? ' 같은 조의 친구가 눌러도 됩니다.' : ''),
+      deaf ? h('div.warn', {}, `눌러도 그대로인가요? ${snipped(S) ? '윈도우 캡처 도구가 PrtScn을 먼저 가져간 것입니다. ' : ''}게임 설정 > 조작의 ‘스크린샷’ 둘째 칸에 마우스 옆 버튼 같은 다른 키를 넣고 눌러 보세요.`) : null));
   } else if (loaded && !S.pos && (guide.list.some((t) => !t.done && !t.seen))) H.append(h('div.card.tip', {}, h('b', {}, '어디서 출발하나요?'), h('div', {}, phone ? '게임에서 스크린샷 키를 누르면 내 위치에서 길을 잇습니다.' : '지도를 눌러 출발할 곳을 정하거나, 레이드 안에서 스크린샷 키를 눌러 내 위치를 찍으세요.')));
   last();
   if (!q('.ctl')) H.append(h('div.card.ctl', {}, h('button.cmp', { title: '북쪽을 위로', onclick: () => { if (view.follow) { view.northUp = !view.northUp; view.setFollow(true); } else view.fly({ heading: view.map.up }); } }, h('span#nd', { html: '<svg viewBox="0 0 24 24" width="24" height="24"><path d="M12 2.500 16 12H8Z" fill="#ff6257"/><path d="M12 21.500 8 12h8Z" fill="#8c9aa4"/></svg>' })), h('div.two', {}, h('button', { title: '가까이', onclick: () => zoom(0.7) }, icon('plus', 20, 2.2)), h('button', { title: '멀리', onclick: () => zoom(1.43) }, icon('minus', 20, 2.2))), h('button', { title: '맵 전체 보기', onclick: () => { if (view.map.indoor) view.setFloor(null); view.fit(); floors(); } }, icon('layers', 20)), h('button#me', { title: '내 위치 따라가기', onclick: () => { view.plain = false; if (view.player) view.setFollow(!view.follow); else toast('아직 내 위치를 모릅니다. 레이드 안에서 스크린샷 키를 누르면 찍힙니다.'); } }, icon('arrow', 20)))); $('#me').classList.toggle('on', view.follow);
@@ -150,11 +152,12 @@ function draw(t) {
 for (const e of ['pointerdown', 'pointermove', 'wheel']) $('#stage').addEventListener(e, () => { busy = performance.now() + 1500; if (wait) { clearTimeout(wait); wait = 0; dirty(); } }, { passive: true, capture: true });
 const size = () => { view.resize($('#stage').clientWidth, $('#stage').clientHeight); dirty(); };
 
-function patch(p) {
+let began = 0; function patch(p) {
   if ('pace' in p) dirty();
   if (p.quest || p.plan || p.settings || p.D || p.raid !== undefined || p.pos !== undefined) replan(p.pos ? 0 : 30);
-  if (p.map && (S.raid || !loaded)) openMap(p.map); if ('pos' in p) { if (p.pos && p.pos.map !== loaded) openMap(p.pos.map); else if (p.pos) { const first = !view.player; view.setPlayer(p.pos, first ? 0 : 900); trail(); if (first || view.follow) view.setFollow(true); anim = performance.now() + 4000; hud(); if (!phone && !S.settings.overlay.on) setTimeout(() => talk(S, guide.info), 500); } else { view.setPlayer(null); view.setTrail(null); hud(); } }
-  if (p.friends || 'raid' in p) mates(true); if ('est' in p) { walk(); if (S.friends?.list?.length) mates(); } if ('raid' in p || p.game || p.update || p.link !== undefined || p.D) bar(); if (p.peek || ('raid' in p && !p.pos)) hud(); if (p.skip) skip(); if (p.key === 'zoom') { view.cycle(); mem.nav = view.navDist; save(); } if (p.key === 'all') view.follow ? view.fit() : view.setFollow(true); if (p.settings) quality();
+  if (p.soon?.map) openMap(p.soon.map); if (p.map && (S.raid || !loaded)) openMap(p.map); if (S.raid?.t0 && began !== S.raid.t0) { began = S.raid.t0; if (!phone && ui.tab !== 'map' && !ui.busy) go('map'); } // 레이드가 시작되면 지도 쪽으로 넘긴다
+  if ('pos' in p) { if (p.pos && p.pos.map !== loaded) openMap(p.pos.map); else if (p.pos) { const first = !view.player; view.setPlayer(p.pos, first ? 0 : 900); trail(); if (first || view.follow) view.setFollow(true); anim = performance.now() + 4000; hud(); if (!phone && !S.settings.overlay.on) setTimeout(() => talk(S, guide.info), 500); } else { view.setPlayer(null); view.setTrail(null); hud(); } }
+  if (p.friends || 'raid' in p) mates(true); if ('est' in p) { walk(); if (S.friends?.list?.length) mates(); } if ('raid' in p || 'soon' in p || p.game || p.update || p.link !== undefined || p.D) bar(); if (p.peek || ('raid' in p && !p.pos)) hud(); if (p.skip) skip(); if (p.key === 'zoom') { view.cycle(); mem.nav = view.navDist; save(); } if (p.key === 'all') view.follow ? view.fit() : view.setFollow(true); if (p.settings) quality();
   if (p.toast) { const r = (S.raids || []).find((x) => x.id === p.toast.raid); toast(p.toast.text, p.toast.kind, p.toast.ms, p.toast.kind === 'ask' && r && !phone ? [['살았음', () => act('raid', { id: r.id, result: 'survived' })], ['죽었음', () => act('raid', { id: r.id, result: 'dead' })]] : []); }
   if ((p.news || WATCH[ui.tab].some((k) => k in p)) && !(['setup', 'friend'].includes(ui.tab) && ui.busy)) tab(true);
 }
@@ -163,6 +166,6 @@ let qual; function quality() { const q = S.settings.quality; if (q === qual) ret
 (async () => {
   await start(); view = ui.view = new MapView($('#c'), { labels: $('#l'), fog: [2.2, 5], power: 'default' }); guide = ui.guide = new Guide(view, act); guide.here = here; guide.onInfo = (i) => { const s = S.est?.good ? sign(i) : ''; if (s && s === said) return; said = s; hud(); dirty(); };
   view.navDist = mem.nav || view.navDist; view.onDirty = dirty; view.onTap = tap; view.onFollow = () => $('#me')?.classList.toggle('on', view.follow); view.onFloor = () => { floors(); last(); }; view.onHouse = () => { floors(); last(); if (ui.tab === 'map') tab(true); }; view.controls(); new ResizeObserver(size).observe($('#stage'));
-  ui.tab = TABS.some((t) => t[0] === mem.tab) ? mem.tab : 'map'; quality(); on(patch); bar(); tabs(); tab(); if (phone) $('#side').classList.add('shut'); await openMap(S.raid?.map || S.pos?.map || S.map || mem.map || (S.raids || []).at(-1)?.map || 'customs'); let beat = 0; setInterval(() => { if (document.hidden) return; bar(); last(); mates(); if (ui.tab === 'friend' && !ui.busy && S.friends?.list?.length && beat % 5 === 0) tab(true); if (S.raid?.t0 && ++beat % 30 === 0) replan(); }, 1000); // 시간이 지나 열리고 닫히는 탈출구가 있다
+  ui.tab = TABS.some((t) => t[0] === mem.tab) ? mem.tab : 'map'; quality(); on(patch); bar(); tabs(); tab(); if (phone) $('#side').classList.add('shut'); await openMap(S.raid?.map || S.pos?.map || S.map || mem.map || (S.raids || []).at(-1)?.map || 'customs'); let beat = 0; setInterval(() => { if (document.hidden) return; bar(); last(); mates(); if (ui.tab === 'friend' && !ui.busy && S.friends?.list?.length && beat % 5 === 0) tab(true); if (S.raid?.t0 && ++beat % 30 === 0) replan(); if (S.raid?.t0 && !S.pos && beat % 15 === 0) hud(); }, 1000); // 시간이 지나 열리고 닫히는 탈출구가 있다
   addEventListener('keydown', (e) => { if (e.key === 'Escape') closePop(); if (/INPUT/.test(e.target.tagName)) return; if (e.key === '+' || e.key === '=') zoom(0.8); if (e.key === '-') zoom(1.25); }); document.addEventListener('visibilitychange', dirty); act('ready'); window.app = { ui, S, view, guide };
 })();

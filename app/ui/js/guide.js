@@ -78,6 +78,9 @@ let lostAt = -1e9; export function lost(S) { const t = performance.now(); if (!S
 // 게임에서 위치를 찍는 키의 이름
 export const shotKey = (S) => (S.game?.shotKey?.length ? S.game.shotKey.map((k) => ({ SysReq: 'PrtScn', Print: 'PrtScn', Mouse3: '마우스 옆 버튼', Mouse4: '마우스 옆 버튼 2', Mouse2: '휠 버튼' })[k] || k).join(' 또는 ') : 'PrtScn');
 
+// 위치를 찍는 키가 PrtScn 하나뿐인데 윈도우 캡처 도구가 그 키를 먼저 가져갈 수 있는지
+export const snipped = (S) => { const k = S.game?.shotKey; return (!k?.length || k.every((x) => /^(SysReq|Print)$/.test(x))) && S.game?.snip !== false; };
+
 // 지도 위 표시들
 export function pins(S, D, key, g, { onPick, big } = {}) {
   const M = D.maps[key], L = S.settings.layers, out = [], v = g.v, m = v.map; if (!m) return out; const scav = isScav(S);

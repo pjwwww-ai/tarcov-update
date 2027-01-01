@@ -4,9 +4,9 @@
 const { Dup, Shrink } = require((process.platform !== 'win32' && process.env.NAVI_DUP) || './dxgi'); const { Eye, lines } = require('./eye'), { sketch, LOW, LIST } = require('./views'); // 다른 컴퓨터에서 시험할 때만 가짜 화면을 쓴다
 const port = process.parentPort || { on: (e, f) => process.on(e, (data) => f({ data })), postMessage: (m) => process.send(m) }, say = (m) => port.postMessage(m);
 const STEP = 50, ROWS = 180, now = () => performance.now(), nap = (ms) => new Promise((r) => setTimeout(r, Math.max(0, ms))); let wake = null; const rest = (ms) => new Promise((r) => { const t = setTimeout(r, Math.max(0, ms)); wake = () => { clearTimeout(t); r(); }; }); // 드물게 보다가 다시 자주 보라고 하면 바로 일어난다
-// on: 게임이 맨 앞에 있음, game: 게임 창 자리(실제 점), watch: 따라가기 { fov, mask, film, first(막 시작한 판), step(보는 사이 ms) }, list: 탈출구 목록 자리, page: 결과 화면 자리(모두 게임 창에 대한 비율)
-const want = { on: false, game: null, watch: null, list: null, page: null }; let koffi = null, dup = null, up = false, area = null, W = null, C = {}, eye = null, going = false, moved = false, fails = 0, asks = [];
-let last = null, clock = 0, none = 0, born = 0, n = 0, t0 = 0, cpu = 0; const used = () => { const c = process.cpuUsage(); return c.user + c.system; }; const kind = () => JSON.stringify([want.watch.fov, want.watch.mask]), busy = () => want.on && !!(want.watch || want.list || want.page);
+// on: 게임이 맨 앞에 있음, game: 게임 창 자리(실제 점), watch: 따라가기 { fov, mask, film, first(막 시작한 판), step(보는 사이 ms) }, list: 탈출구 목록 자리, page: 결과 화면 자리(모두 게임 창에 대한 비율), show: 사람이 직접 확인하려고 한 장 보자고 한 번호(게임이 앞에 있지 않아도 본다)
+const want = { on: false, game: null, watch: null, list: null, page: null, show: null }; let koffi = null, dup = null, up = false, area = null, W = null, C = {}, eye = null, going = false, moved = false, fails = 0, asks = [];
+let last = null, clock = 0, none = 0, born = 0, n = 0, t0 = 0, cpu = 0; const used = () => { const c = process.cpuUsage(); return c.user + c.system; }; const kind = () => JSON.stringify([want.watch.fov, want.watch.mask]), busy = () => !!want.show || (want.on && !!(want.watch || want.list || want.page));
 
 port.on('message', ({ data: m }) => {
   if (m.want) { const g = JSON.stringify(want.game), s = pause(); Object.assign(want, m.want); if (g !== JSON.stringify(want.game)) moved = true; if (pause() < s) wake?.(); }
@@ -16,7 +16,7 @@ port.on('message', ({ data: m }) => {
 const pause = () => (want.watch ? want.watch.step || STEP : 4 * STEP);
 async function run() {
   going = true; tick(1); t0 = now(); cpu = used(); n = 0; for (let due = now(); busy(); ) {
-    try { if (moved) shut(); if (!up) open(); await look(); } catch (e) { shut(); if (++fails === 1 || fails % 10 === 0) say({ fail: String(e.message || e), n: fails }); await nap(Math.min(3000, 250 * fails)); due = now(); continue; }
+    try { if (want.show) await once(want.show); if (!busy()) break; if (moved) shut(); if (!up) open(); await look(); } catch (e) { shut(); if (++fails === 1 || fails % 10 === 0) say({ fail: String(e.message || e), n: fails }); await nap(Math.min(3000, 250 * fails)); due = now(); continue; }
     due = Math.max(due + pause(), now()); await rest(due - now()); due = Math.min(due, now());
   } shut(); tick(0); going = false;
 }
@@ -34,6 +34,10 @@ function crop(k) { const o = want[k], key = JSON.stringify(o); if (C[k]?.key ===
 // 그림을 빈틈없이 이어 붙인다. 파랑과 빨강이 바뀐 채지만 글자는 가장 밝은 색만 보고 읽으므로 그대로 둔다
 const pack = (r, w, h) => { const o = new Uint8Array(w * h * 4); for (let y = 0; y < h; y++) o.set(r.data.subarray(y * r.step, y * r.step + w * 4), y * w * 4); const u = new Uint32Array(o.buffer); for (let i = 0; i < u.length; i++) u[i] |= 0xff000000; return o; };
 
+// 지금 보이는 화면 한 장을 작게. 새로 열면 윈도우가 지금 화면을 바로 준다
+async function once(id) {
+  want.show = null; shut(); let s = null; try { open(); let t = null; for (let i = 0; i < 12 && t == null; i++) t = dup.next(60); if (t == null) return void say({ show: id, error: '새 그림이 오지 않음' }); s = dup.slot(area, Math.max(0, Math.floor(Math.log2(area.h / 260) + 1e-9))); dup.keep(s); dup.pull(s); const r = await fetch(s); say({ show: id, w: s.w, h: s.h, from: { ...area }, data: pack(r, s.w, s.h) }); } catch (e) { say({ show: id, error: String(e.message || e) }); } finally { if (s) try { dup.toss(s); } catch {} shut(); }
+}
 async function look() {
   const t = dup.next(want.watch ? 12 : 4), T = now(); if (t == null) none++; else fails = 0;
   if (t == null && T - born > 700 && (['list', 'page'].some((k) => want[k] && !C[k]?.got) || (want.watch?.first && first.id !== want.watch.first && none > 8))) { moved = true; return; } // 화면이 멈춰 있으면 새 장이 오지 않는다. 볼 자리가 새로 생겼거나 막 시작한 판이면 다시 열어 지금 화면을 받는다
