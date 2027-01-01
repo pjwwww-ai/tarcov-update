@@ -238,15 +238,23 @@ def terrain_for(key, cfg, x0, z0, nx, nz, cell, mats, Terrain, footprint, mj=Non
         gy = float(t.at(c.x, c.y))
         rg = lv.range(lev, c.x, c.y)
         y = None
+
+        def over(a, up):                           # 그 높이에서 위로 up m 안에 놓인 것의 수
+            return int(((s[:, 2] > a - .05) & (s[:, 2] < a + up)).sum())
         if lev == 1:
             ce = lv.ceiling(c.x, c.y)
-            m = (s[:, 2] > gy - cfg.get("floor_drop", 1.2)) & (s[:, 2] < min(gy + 2.6, (ce if ce is not None else 1e9) - .4))
+            un = lv.under(c.x, c.y)
+            m = (s[:, 2] > max(gy - cfg.get("floor_drop", 1.2), un if un is not None and un < gy - .3 else -1e9)) & (s[:, 2] < min(gy + 2.6, (ce if ce is not None else 1e9) - .4))
             y = low_cluster(s[m, 2])
+            if y is not None and ((over(y, .35) < 2 and y < gy - .6) or (over(y, 1.5) < 5 and y > gy + 1.6)):
+                y = None                           # 한두 개뿐이면 지하로 떨어진 것이거나 선반 위에 얹힌 것이다
             y = gy + .15 if y is None else y
         elif rg and (rg[0] > -900 or lev == -1):
             hi2 = min(rg[1], rg[0] + 3.2) if rg[0] > -900 else rg[1]
             m = (s[:, 2] > rg[0] - .2) & (s[:, 2] < hi2 - .2)
             y = low_cluster(s[m, 2], need=3 if lev == -1 else 2)
+            if y is not None and lev > 1 and over(y, 1.5) < 3 and y > rg[0] + .8:
+                y = None
             if y is None:
                 y = rg[0] + .1 if rg[0] > -900 else gy + dy
         else:
