@@ -1,4 +1,4 @@
 {
- "내용": "{\"version\":\"1.7.0\",\"notes\":[\"조준하면 화면이 확대되는 것을 알아채서, 조준한 채로 돌아도 내 방향과 위치가 틀어지지 않게 했습니다\",\"벽이나 문 앞까지 뛰어갈 때도 걸은 거리를 놓치지 않습니다\"],\"minRuntime\":1,\"setup\":{\"url\":\"https://github.com/pjwwww-ai/tarcov-update/releases/download/v1.7.0/tarkov-navi-setup.exe\"},\"app\":{\"url\":\"https://github.com/pjwwww-ai/tarcov-update/releases/download/v1.7.0/app-1.7.0.asar.gz\",\"size\":13566695,\"sha256\":\"501094334aef4d71c9fa39fb5a55ff7217e6b094274abc536e9e12dd74ba1b1b\"}}",
- "서명": "KrlcKwpH1n0rVk9r0Bim/twWqQxafIgCd6CYpqj/nsHex4lZytkg7Rb648ohQjb8IkinEcyU1trUUQqleqQBCA=="
+ "내용": "{\"version\":\"1.7.0\",\"notes\":[\"조준하면 화면이 확대되는 것을 알아채서, 조준한 채로 돌아도 내 방향과 위치가 틀어지지 않게 했습니다\",\"벽에 바짝 다가가거나 어두운 곳에서도 방향이 덜 틀어집니다\"],\"minRuntime\":1,\"setup\":{\"url\":\"https://github.com/pjwwww-ai/tarcov-update/releases/download/v1.7.0/tarkov-navi-setup.exe\"},\"app\":{\"url\":\"https://github.com/pjwwww-ai/tarcov-update/releases/download/v1.7.0/app-1.7.0.asar.gz\",\"size\":13566695,\"sha256\":\"501094334aef4d71c9fa39fb5a55ff7217e6b094274abc536e9e12dd74ba1b1b\"}}",
+ "서명": "mqDoJAOeOzfLfC3yjwdXTlIwDCJ5DrFB+xNq2e/S9ufYoFbnw2JjQj4jnvxj/ykyxipVUX1tK2SdglJFTFyZBw=="
 }
