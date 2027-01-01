@@ -1,11 +1,13 @@
 // 길찾기. 맵 파일의 걷기 격자 위에서 가장 싼 길을 찾는다 (A*).
-// 격자 값: 0 맵 밖, 1 도로, 2 포장, 3 풀밭, 4 숲, 5 실내, 6 흙길, 7 계단, 20 바위, 30 물, 40 벽, 41 울타리, 50 지뢰/저격
+// 격자 값: 0 맵 밖, 1 도로, 2 포장, 3 풀밭, 4 숲, 5 실내, 6 흙길, 7 계단(8 올라가기만, 9 내려가기만), 20 바위, 30 물, 40 벽, 41 울타리, 50 지뢰/저격
 const table = (o) => { const a = new Float32Array(64).fill(0); for (const k in o) a[k] = o[k]; return a; };
 export const COST = {
-  fast: table({ 0: 0, 1: 1, 2: 1.02, 3: 1.18, 4: 1.35, 5: 1.5, 6: 1.06, 7: 1.6, 20: 14, 30: 9, 40: 46, 41: 34, 50: 240 }),
+  fast: table({ 0: 0, 1: 1, 2: 1.02, 3: 1.18, 4: 1.35, 5: 1.5, 6: 1.06, 7: 1.6, 8: 1.6, 9: 1.6, 20: 14, 30: 9, 40: 46, 41: 34, 50: 240 }),
   // 트인 길보다 숲과 건물 쪽으로 붙어 가는 길
-  hide: table({ 0: 0, 1: 2.9, 2: 2.3, 3: 1.5, 4: 1, 5: 1.35, 6: 1.9, 7: 1.5, 20: 12, 30: 10, 40: 46, 41: 34, 50: 240 }),
+  hide: table({ 0: 0, 1: 2.9, 2: 2.3, 3: 1.5, 4: 1, 5: 1.35, 6: 1.9, 7: 1.5, 8: 1.5, 9: 1.5, 20: 12, 30: 10, 40: 46, 41: 34, 50: 240 }),
 };
+// 실내 맵은 문이 다 뚫려 있는 도면이라, 돌아가는 길이 있으면 벽을 넘지 않는다
+const HARD = Object.fromEntries(Object.entries(COST).map(([k, t]) => { const a = t.slice(); a[40] = 400; return [k, a]; }));
 
 class Heap { // 최소 힙 (열쇠는 Float32, 값은 번호)
   constructor(n) { this.k = new Float32Array(n); this.v = new Int32Array(n); this.n = 0; }
@@ -32,7 +34,7 @@ export class Nav {
 
   // a, b: {x, z, level} 월드 좌표 -> {pts:[[x,z,level]], len, cost} 또는 null
   find(a, b, mode = 'fast') {
-    const { w, h, g, G, from, mark, done, size } = this, C = COST[mode] || COST.fast, L = this.levels.length, s = this.snap(a), t = this.snap(b); const id = ++this.run, H = (this.heap ||= new Heap(1 << 16)); H.n = 0;
+    const { w, h, g, G, from, mark, done, size } = this, T = this.m.indoor ? HARD : COST, C = T[mode] || T.fast, L = this.levels.length, s = this.snap(a), t = this.snap(b); const id = ++this.run, H = (this.heap ||= new Heap(1 << 16)); H.n = 0;
     const tl = Math.floor(t / size), tq = t - tl * size, ti = tq % w, tj = (tq - ti) / w, cmin = mode === 'hide' ? 1 : 1, hop = 5 / this.r;
     const hh = (k) => { const l = Math.floor(k / size), q = k - l * size, i = q % w, j = (q - i) / w, dx = Math.abs(i - ti), dz = Math.abs(j - tj); return (Math.max(dx, dz) + 0.4142 * Math.min(dx, dz)) * cmin + Math.abs(l - tl) * hop; };
     G[s] = 0; mark[s] = id; from[s] = -1; H.push(hh(s), s); let hit = false, n = 0;
@@ -44,7 +46,7 @@ export class Nav {
         if (di && dj && (C[g[base + j * w + x]] > 30 || C[g[base + y * w + i]] > 30) && c < 30) continue; // 벽 모서리를 비스듬히 뚫지 않기
         const cost = g0 + ((c + (c0 || c)) / 2) * (di && dj ? 1.4142 : 1); if (mark[o] !== id || cost < G[o]) { mark[o] = id; G[o] = cost; from[o] = k; H.push(cost + hh(o), o); }
       }
-      if (L > 1 && g[k] === 7) for (const d of [-1, 1]) { const nl = l + d; if (nl < 0 || nl >= L) continue; const o = nl * size + q; const v = g[o]; if (v !== 7 && v !== 5) continue; if (done[o] === id) continue; const cost = g0 + hop * (v === 7 ? 1 : 1.6); if (mark[o] !== id || cost < G[o]) { mark[o] = id; G[o] = cost; from[o] = k; H.push(cost + hh(o), o); } }
+      if (L > 1 && g[k] >= 7 && g[k] <= 9) for (const d of [-1, 1]) { const nl = l + d; if (nl < 0 || nl >= L || g[k] === (d < 0 ? 8 : 9)) continue; const o = nl * size + q; const v = g[o]; if ((v < 7 || v > 9 || v === (d < 0 ? 9 : 8)) && v !== 5) continue; if (done[o] === id) continue; const cost = g0 + hop * (v >= 7 ? 1 : 1.6); if (mark[o] !== id || cost < G[o]) { mark[o] = id; G[o] = cost; from[o] = k; H.push(cost + hh(o), o); } }
     }
     if (!hit) return null;
     const ks = []; for (let k = t; k >= 0; k = from[k]) ks.push(k); ks.reverse();

@@ -26,7 +26,7 @@ const L = {
   'Trailer Park': '트레일러 공원', 'Junk Bridge': '고물 다리', 'Repair Shop': '정비소', 'Sniper Ridge': '저격 능선', 'Old Construction': '옛 공사장', Skeleton: '골조 건물', 'Warehouse 3': '창고 3', Depot: '차고지', 'Warehouse 7': '창고 7',
   'Military Checkpoint': '군 검문소', 'Bus Station': '버스 정류장', 'Warehouse 4': '창고 4', 'Powerline Tower': '송전탑', 'Warehouse 17': '창고 17',
   // 팩토리
-  'Office Building': '사무동', 'Main Office': '본 사무실', 'Breach Room': '부수는 문 방', 'Locked Office': '잠긴 사무실', 'North Stairs': '북쪽 계단', 'South Stairs': '남쪽 계단', 'Sky Bridge': '구름다리', Connector: '연결 통로', 'Locker Rooms': '탈의실',
+  'Office Building': '기숙사 (사무동)', 'Main Office': '본 사무실', 'Breach Room': '부수는 문 방', 'Locked Office': '잠긴 사무실', 'North Stairs': '북쪽 계단', 'South Stairs': '남쪽 계단', 'Sky Bridge': '구름다리', Connector: '연결 통로', 'Locker Rooms': '탈의실',
   Sinks: '세면장', Hole: '구멍', Platform: '승강장', Servers: '서버실', 'Med Tent': '의료 텐트', Silos: '저장탑', 'Heli Crash': '헬기 추락', Pit: '구덩이', 'Underground Stash': '지하 은닉처', 'Scav Bunker': '스캐브 벙커', 'Blue Containers': '파란 컨테이너',
   'Wood Room': '목재 방', 'Glass Hall': '유리 복도', Boilers: '보일러', 'Pumping Station': '펌프장', 'East Halls': '동쪽 복도', Forklifts: '지게차', Rafters: '천장 통로',
   // 인터체인지

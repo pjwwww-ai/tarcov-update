@@ -19,7 +19,7 @@ export class Houses {
   over(x, y, z) { let best = null, bd = 1e9; for (const f of this.m.floors) { const h = this.at(x, z, f.level); if (!h) continue; const r = f.rooms.find((q) => inPoly(q.r, x, z)) || f.stairs.find((q) => inPoly(q.r, x, z)), d = Math.abs(y - 1.6 - r.y); if (d < bd) { bd = d; best = { h, level: f.level }; } } return best; }
   // p: 월드 자리와 층. 큰 건물이면 { h, level }, 작은 건물이면 { h: null, name }, 밖이면 null
   of(p) {
-    const m = this.m; if (m.indoor) return null; const h = p.level != null ? this.at(p.x, p.z, p.level) : null; if (h) return { h, level: p.level };
+    const m = this.m, h = p.level != null ? this.at(p.x, p.z, p.level) : null; if (h) return { h, level: p.level }; if (m.indoor) return null;
     const b = m.buildings.find((q) => inPoly(q.r, p.x, p.z)), under = b && p.y < b.b + b.h - 0.6 && p.y > b.b - 1.5; if (under && p.level == null) { const o = this.over(p.x, p.y, p.z); if (o) return { ...o, off: true }; } // 도면에 없는 층
     return under || p.level != null ? { h: null, level: p.level, name: this.near(p.x, p.z, 14) } : null;
   }
@@ -43,8 +43,8 @@ export class Houses {
 }
 // 층을 짧게: 3층, 지하, 지하2
 export const short = (m, lv) => (lv == null ? '지상' : lv < 0 ? (m.floors.filter((f) => f.level < 0).length > 1 ? `지하${-lv}` : '지하') : `${lv}층`);
-// 층을 골라 가며 안내할 실내 맵인지. 팩토리는 작아서 하지 않는다
-export const layered = (m) => !!m?.indoor && m.floors.length > 1 && m.key !== 'factory';
+// 층을 골라 가며 안내할 실내 맵인지. 팩토리(홀 하나)는 지상과 지하로만 나눈다
+export const layered = (m) => !!m?.indoor && m.floors.length > 1 && !m.hall;
 // 층 막대: 지금 건물(또는 실내 맵)의 층과, 길이 다음으로 이어지는 층. 위층이 위로 온다
 export function strip(v, info, max = 5) {
   const m = v.map, h = v.house; if (!h && !layered(m)) return null; const cur = v.follow && v.player ? v.player.level : v.level, L = (h ? h.levels : m.floors.map((f) => f.level)).slice().sort((a, b) => b - a), go = v.player && info?.legs?.[0]?.level === (v.player.level ?? 1) ? info.legs[1]?.level : null;

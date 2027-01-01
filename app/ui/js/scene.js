@@ -148,7 +148,7 @@ export function buildScene(m, U, opt = {}) {
       const s = rnd(), kind = KIND[b.s] ?? (b.h >= 30 ? 0 : s < 0.42 ? 1 : s < 0.64 ? 2 : 0);
       const tank = kind === 6, flatTop = tank || kind === 7;
       const pitch = b.g ? Math.min(b.g[4] * (kind === 5 ? 0.62 : 0.22), kind === 5 ? 3.4 : 2.2) : 0, wh = Math.max(b.h * 0.55, b.h - pitch);
-      const y0 = b.b - 1.5, y1 = b.b + (b.g ? wh : b.h), ry = y1 - (flatTop || b.g ? 0 : b.h > 6 ? 0.8 : 0.25);
+      const y0 = b.b - (b.f ? 0 : 1.5), y1 = b.b + (b.g ? wh : b.h), ry = y1 - (flatTop || b.g ? 0 : b.h > 6 ? 0.8 : 0.25);
       for (const r of b.r) {
         const n = r.length / 2; let u = s * 40;
         let area = 0;
@@ -353,23 +353,32 @@ export function buildScene(m, U, opt = {}) {
   // ── 실내 층 ─────────────────────────────
   const FL = [pal.floor, '#9a7f4e', '#8a8068', '#66798f', '#8e3b38', '#5f7085'].map(hex);
   const wallH = m.style === 'ship' ? 2.1 : m.indoor ? 2.6 : 2.4;
-  for (const f of m.floors) {
-    const S = { P: [], N: [], C: [], I: [] }, W = { P: [], N: [], C: [], I: [] }, G = { P: [], N: [], C: [], I: [] };
+  const storey = (f, pick = () => true, peek = false, flat = true) => {
+    const S = { P: [], N: [], C: [], I: [] }, W = { P: [], N: [], C: [], I: [] }, G = { P: [], N: [], C: [], I: [] }, of = (k) => (f[k] || []).filter(pick);
     const cs = hex(pal.stair), cw = hex(pal.inwall), top = cw.clone().multiplyScalar(1.15), th = m.indoor ? 0.3 : 0.12;
-    for (const r of f.rooms) { const c = FL[r.k] || FL[0]; flatPoly(S, r.r, r.y + 0.1, c); if (m.indoor) wallsTo(S, r.r, r.y + 0.1 - th, r.y + 0.1, c.clone().multiplyScalar(0.6)); }
-    for (const r of f.stairs) { flatPoly(S, r.r, r.y + 0.16, cs); stairMarks(S, r.r, r.y, cs); }
-    for (const w of f.walls) { wallsTo(W, w.r, w.y, w.y + wallH, cw); flatPoly(W, w.r, w.y + wallH, top); }
-    for (const w of f.low || []) { wallsTo(W, w.r, w.y, w.y + 0.9, hex('#8f9aa6')); flatPoly(W, w.r, w.y + 0.9, hex('#a5b0bb')); }
-    for (const d of f.doors || []) { const c = d.k ? hex('#d04a3c') : hex('#c08a5a'); flatPoly(S, d.r, d.y + 0.13, c); wallsTo(W, d.r, d.y + 2.1, d.y + wallH, c); flatPoly(W, d.r, d.y + wallH, c); }
-    for (const o of f.objs || []) { const c = hex('#6b7478'); wallsTo(W, o.r, o.y, o.y + o.h, c); flatPoly(W, o.r, o.y + o.h, c.clone().multiplyScalar(1.2)); }
-    for (const o of f.pits || []) flatPoly(S, o.r, o.y + 0.13, hex('#241c1e'));
-    for (const o of f.glass || []) wallsTo(G, o.r, o.y, o.y + wallH, hex('#86c8dc'));
+    for (const r of of('rooms')) { const c = FL[r.k] || FL[0]; flatPoly(S, r.r, r.y + 0.1, c); if (m.indoor) wallsTo(S, r.r, r.y + 0.1 - th, r.y + 0.1, c.clone().multiplyScalar(0.6)); }
+    if (flat) for (const r of of('stairs')) { flatPoly(S, r.r, r.y + 0.16, cs); stairMarks(S, r.r, r.y, cs); }
+    for (const w of of('walls')) { wallsTo(W, w.r, w.y, w.y + wallH, cw); flatPoly(W, w.r, w.y + wallH, top); }
+    for (const w of of('low')) { wallsTo(W, w.r, w.y, w.y + 0.9, hex('#8f9aa6')); flatPoly(W, w.r, w.y + 0.9, hex('#a5b0bb')); }
+    for (const d of of('doors')) { const c = d.k ? hex('#d04a3c') : hex('#c08a5a'); flatPoly(S, d.r, d.y + 0.13, c); wallsTo(W, d.r, d.y + 2.1, d.y + wallH, c); flatPoly(W, d.r, d.y + wallH, c); }
+    for (const o of of('objs')) { const c = hex('#6b7478'); wallsTo(W, o.r, o.y, o.y + o.h, c); flatPoly(W, o.r, o.y + o.h, c.clone().multiplyScalar(1.2)); }
+    for (const o of of('pits')) flatPoly(S, o.r, o.y + 0.13, hex('#241c1e'));
+    for (const o of of('glass')) wallsTo(G, o.r, o.y, o.y + wallH, hex('#86c8dc'));
     const g = new T.Group(); g.visible = false;
-    const mats = [solid({ side: T.DoubleSide, floor: true }), solid({ side: T.DoubleSide, floor: true })];
+    const mats = [solid({ side: T.DoubleSide, peek }), solid({ side: T.DoubleSide, peek })];
     const slab = new T.Mesh(keep(toGeo(S)), mats[0]); if (!m.indoor && f.level <= 1) { mats[0].depthTest = mats[0].depthWrite = false; slab.renderOrder = -1; } // 땅이 살짝 솟은 자리에서도 바닥이 가려지지 않게 땅 바로 다음에 그린다
     g.add(slab, new T.Mesh(keep(toGeo(W)), mats[1]));
     if (G.P.length) { const gm = solid({ side: T.DoubleSide, alpha: 0.38, depthWrite: false }); g.add(new T.Mesh(keep(toGeo(G)), gm)); mats.push(gm); }
-    g.userData = { f, mats }; root.add(g); out.floors.set(f.level, g);
+    g.userData = { f, mats }; root.add(g); return g;
+  };
+  if (!m.hall) for (const f of m.floors) out.floors.set(f.level, storey(f));
+  else { // 넓은 홀: 층마다 바깥(다리, 난간)과 건물 안을 따로 둔다. 계단은 층과 층을 잇는 진짜 높이로 세운다
+    out.inner = new Map(); out.flights = new Map(); for (const f of m.floors) { out.floors.set(f.level, storey(f, (q) => !q.o, f.level > 1, false)); if (f.rooms.some((q) => q.o)) out.inner.set(f.level, storey(f, (q) => q.o)); }
+    const Q = new Map(), c = hex(pal.stair), dark = hex('#33383c'); const at = (k) => Q.get(k) || (Q.set(k, { P: [], N: [], C: [], I: [] }), Q.get(k));
+    for (const [a, b, ...q] of m.flights) flightTo(at(`${a < 0 ? 'down' : b > 2 ? 'high' : 'up'}${q.pop() ? 'In' : ''}`), q, c);
+    const shaft = at('shaft'), low = m.floors.find((f) => f.level < 0), one = m.floors.find((f) => f.level === 1); // 내려가는 계단 둘레의 벽과 바닥
+    for (const r of one.stairs) if (m.flights.some(([a, , x, , z, X, , Z]) => a < 0 && inRings(r.r, (x + X) * 5, (z + Z) * 5))) { wallsTo(shaft, [r.r[0]], low.y, one.y + 0.1, dark); flatPoly(shaft, [r.r[0]], low.y + 0.02, dark.clone().multiplyScalar(0.6)); }
+    for (const [k, o] of Q) { const g = new T.Mesh(keep(toGeo(o)), solid({ side: T.DoubleSide, peek: k !== 'down' && k !== 'shaft' })); g.visible = false; root.add(g); out.flights.set(k, g); }
   }
   if (m.extra?.hull) {
     const H = { P: [], N: [], C: [], I: [] }, lo = Math.min(...m.floors.map((f) => f.y)) - 1.5, hi = 17.2;
@@ -400,6 +409,14 @@ export function wallsTo(o, rings, y0, y1, c) {
     const s = (area > 0) === (r === rings[0]) ? 1 : -1;
     for (let i = 0; i < n; i++) { const j = (i + 1) % n, ax = r[i * 2] / 10, az = r[i * 2 + 1] / 10, bx = r[j * 2] / 10, bz = r[j * 2 + 1] / 10, L = Math.hypot(bx - ax, bz - az); if (L < 0.02) continue;
       const k = o.P.length / 3, nx = ((bz - az) / L) * s, nz = (-(bx - ax) / L) * s; o.P.push(ax, y0, az, bx, y0, bz, bx, y1, bz, ax, y1, az); for (let q = 0; q < 4; q++) { o.N.push(nx, 0, nz); const d = q < 2 ? 0.72 : 1; o.C.push(c.r * d, c.g * d, c.b * d); } o.I.push(k, k + 1, k + 2, k, k + 2, k + 3); } }
+}
+// 오르막 하나를 디딤판으로. 높이가 같으면 층계참이다
+function flightTo(o, [x0, y0, z0, x1, y1, z1, w], c) {
+  const L = Math.hypot(x1 - x0, z1 - z0) || 1, ux = (x1 - x0) / L, uz = (z1 - z0) / L, dy = y1 - y0, n = Math.abs(dy) < 0.05 ? 1 : Math.max(2, Math.round(Math.abs(dy) / 0.3)), rise = dy / n, h = w / 2, d = c.clone().multiplyScalar(0.5), e = c.clone().multiplyScalar(0.72);
+  const p = (t, s, y) => [x0 + ux * L * t - uz * h * s, y, z0 + uz * L * t + ux * h * s], quad = (a, b, q, r, v, k) => { const i = o.P.length / 3, e = [0, 1, 2].map((j) => b[j] - a[j]), f = [0, 1, 2].map((j) => q[j] - a[j]), out = (e[1] * f[2] - e[2] * f[1]) * v[0] + (e[2] * f[0] - e[0] * f[2]) * v[1] + (e[0] * f[1] - e[1] * f[0]) * v[2] > 0; for (const s of [a, b, q, r]) { o.P.push(...s); o.N.push(...v); o.C.push(k.r, k.g, k.b); } o.I.push(...(out ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]).map((j) => i + j)); };
+  for (let i = 0; i < n; i++) { const a = i / n, b = (i + 1) / n, y = y0 + rise * (i + 1) + 0.1, lo = y - Math.max(Math.abs(rise), 0.15) - 0.22;
+    quad(p(a, -1, y), p(b, -1, y), p(b, 1, y), p(a, 1, y), [0, 1, 0], i % 2 ? e : c); quad(p(a, -1, lo), p(a, -1, y), p(a, 1, y), p(a, 1, lo), [-ux, 0, -uz], d); quad(p(b, -1, lo), p(b, -1, y), p(b, 1, y), p(b, 1, lo), [ux, 0, uz], d);
+    for (const s of [-1, 1]) quad(p(a, s, lo), p(b, s, lo), p(b, s, y), p(a, s, y), [-uz * s, 0, ux * s], d); }
 }
 // 계단은 줄무늬로
 function stairMarks(o, rings, y, c) {

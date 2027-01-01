@@ -26,20 +26,71 @@ def mk(g):
 
 
 def levels_factory(cfg, mj, svgdir):
+    """넓은 홀 하나에 다리와 난간이 얽힌 공장. 지상은 한 덩어리로 보고, 사무동(cfg["office"])만 따로 들어가 본다"""
     s = SvgMap(os.path.join(svgdir, "Factory.svg"))
     geo = Georef(s.viewbox, mj.get("svgBounds") or mj["bounds"], mj["coordinateRotation"])
-    k = geo.scale()
-    out = []
+    at = {f[0]: f[1] for f in cfg["floors"]}
+    W = lambda g: mk(reproject(g, geo.world))
+    off = {lv: Polygon(p) for lv, p in cfg["office"].items()}
+    steps = {}                                         # 같은 계단이 이어 주는 층들
+    for x in s.shapes:
+        if "stairs" in x.cls and (x.id or "").startswith("stair-"):
+            steps.setdefault(x.id, (W(x.poly), set()))[1].add(at[x.layer])
+    for p, lv in steps.values():
+        lv |= {l for l in at.values() if min(lv) < l < max(lv)}
+    out, floor = [], {}
     for lid, lev, ko, dy in cfg["floors"]:
         L = [x for x in s.shapes if x.layer == lid]
-        W = lambda g: mk(reproject(g, geo.world))
         rooms = W(unary_union([x.poly for x in L if x.poly is not None and ("floor" in x.cls or "cement" in x.cls)] or [Polygon()]))
-        stairs = W(unary_union([x.poly for x in L if x.poly is not None and "stairs" in x.cls] or [Polygon()]))
+        up = unary_union([p for p, lv in steps.values() if lev in lv and max(lv) > lev] or [Polygon()])
+        down = unary_union([p for p, lv in steps.values() if lev in lv and min(lv) < lev] or [Polygon()])
+        floor[lev] = rooms
+        rooms = mk(rooms.union(up.difference(down)).difference(down.buffer(.01)))   # 올라가는 계단 밑에는 바닥이 있고, 내려가는 계단 자리는 뚫려 있다
         lines = [reproject(ln, geo.world) for x in L if ("wall" in x.cls) for ln in x.line if ln.length > 0]
         inner = unary_union([ln.buffer(.12, cap_style="square") for ln in lines] or [Polygon()])
-        objs = [W(x.poly) for x in L if x.poly is not None and "building" in x.cls and "wall" not in x.cls]
-        out.append(dict(level=lev, ko=ko, dy=dy, rooms=[(rooms, 0)], stairs=stairs, inner=mk(inner), doors=[], glass=MultiPolygon(), objs=[p for o in objs for p in o.geoms if p.area > .15]))
+        objs = [p for x in L if x.poly is not None and "building" in x.cls and "wall" not in x.cls for p in W(x.poly).geoms if p.area > .15]
+        pits = [p for x in L if x.poly is not None and "stairs" in x.cls and not (x.id or "").startswith("stair-") for p in W(x.poly).geoms]   # 뛰어내리는 구멍
+        shut = unary_union([off.get(lev, Polygon())] + [box(*b) for b in cfg["rooms2"].get(lev, [])])          # 벽이 있는 방. 나머지 위층은 난간만 있는 다리다
+        parts = [(rooms, 0)] if lev < 2 else [(mk(rooms.intersection(shut)), 0), (mk(rooms.difference(shut)), 5)]
+        out.append(dict(level=lev, ko=ko, dy=dy, rooms=parts, stairs=mk(up.union(down)), steps=[(7, mk(up.intersection(down))), (8, mk(up.difference(down))), (9, mk(down.difference(up)))],
+                        inner=mk(inner), doors=[], glass=MultiPolygon(), objs=objs, pits=pits, off=off.get(lev)))
+    cfg["flights"] = [q for p, lv in steps.values() for q in flights(p.geoms[0], sorted(lv), cfg["ybase"], floor, off)]
+    cfg["block"] = [(off[lv].buffer(cfg["wall"], join_style="mitre"), y, h) for lv, y, h in cfg["storeys"]]
     return out, geo.rot
+
+
+def flights(p, lv, ybase, floor, off):
+    """계단 하나를 오르막 띠들로: [아래층, 위층, 아래 끝 x·y·z, 위 끝 x·y·z, 너비, 사무동 안인지]. 가운데에 틈이 있으면 꺾어 오르는 계단이다"""
+    c = list(p.minimum_rotated_rectangle.exterior.coords)
+    if math.dist(c[0], c[1]) < math.dist(c[1], c[2]):
+        c = [c[1], c[2], c[3], c[0]]                   # c0-c1, c2-c3 이 긴 쪽이 되게
+    mid = lambda a, b, t=.5: (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+    E = [mid(c[0], c[3]), mid(c[1], c[2])]             # 짧은 쪽 두 끝
+    long, wide = math.dist(c[0], c[1]), math.dist(c[1], c[2])
+    u = ((E[1][0] - E[0][0]) / long, (E[1][1] - E[0][1]) / long)
+    o = int(any(g.contains(p.centroid) for g in off.values()))
+
+    def near(lev, e):                                  # 그 끝을 나서면 그 층 바닥인가
+        d = -1 if e == 0 else 1
+        pts = [shapely.Point(E[e][0] + u[0] * d * t - u[1] * w * wide, E[e][1] + u[1] * d * t + u[0] * w * wide) for t in (.5, .9) for w in (-.3, 0, .3)]
+        return sum(floor[lev].buffer(.02).contains(q) for q in pts) / len(pts)
+    out = []
+    for a, b in zip(lv, lv[1:]):
+        y0, y1 = ybase[a], ybase[b]
+        put = lambda A, ya, B, yb, w: out.append([a, b] + [round(v, 2) for v in (A[0], ya, A[1], B[0], yb, B[1], w)] + [o])
+        if p.interiors:
+            e = int(near(a, 1) + near(b, 1) > near(a, 0) + near(b, 0))   # 드나드는 끝
+            d, lane, rest = (1 if e == 0 else -1), wide / 2 - .06, 1.25
+            pt = lambda along, side: (E[e][0] + u[0] * d * along - u[1] * d * side, E[e][1] + u[1] * d * along + u[0] * d * side)
+            s, m = wide / 4 + .03, (y0 + y1) / 2
+            put(pt(rest * .9, s), y0, pt(long - rest, s), m, lane)
+            put(pt(long - rest, 0), m, pt(long, 0), m, wide)
+            put(pt(long - rest, -s), m, pt(rest * .9, -s), y1, lane)
+            put(pt(0, 0), y1, pt(rest * .9, 0), y1, wide)
+        else:
+            e = int(near(b, 1) + near(a, 0) >= near(b, 0) + near(a, 1))  # 위쪽 끝
+            put(E[1 - e], y0, E[e], y1, wide)
+    return out
 
 
 def levels_labs(cfg, mj, svgdir):
@@ -122,14 +173,21 @@ def build(key, cfg, mj, svgdir, imgdir, outdir):
     for f in lv:
         lo, hi = cfg["yrange"][f["level"]]
         base = cfg["ybase"][f["level"]]
-        rooms = []
+        rooms, y = [], round(base, 2)
         whole = unary_union([g for g, _ in f["rooms"]])
+        t, off = cfg.get("wall", .3), f.get("off")
+
+        def put(geoms, least, grow=0, whole_piece=False, **k):
+            """바닥 조각들을 적는다. 사무동에 드는 것은 o=1 로 따로 적는다"""
+            out = []
+            for g in geoms:
+                zone = off.buffer(grow, join_style="mitre") if off is not None else None
+                cut = [(g, 0)] if zone is None else [(g, int(zone.contains(g.centroid)))] if whole_piece else [(g.difference(zone), 0), (g.intersection(zone), 1)]
+                out += [dict(r=B.rings10(p), y=y, **k, **(dict(o=1) if o else {})) for q, o in cut for p in B.clean(mk(q), .03).geoms if p.area > least]
+            return out
         for g, c in f["rooms"]:
-            for p in B.clean(g, .03).geoms:
-                if p.area > .6:
-                    rooms.append(dict(r=B.rings10(p), y=round(base, 2), k=c))
+            rooms += put([g], .6, k=c)
         solid = unary_union([whole.buffer(.02), f["stairs"]])
-        t = cfg.get("wall", .3)
         outer = mk(solid.buffer(t, join_style="mitre").difference(solid.buffer(.01)))
         inner = f["inner"]
         doors = unary_union([d for d, _ in f["doors"]]) if f["doors"] else Polygon()
@@ -139,14 +197,10 @@ def build(key, cfg, mj, svgdir, imgdir, outdir):
             low = mk(outer.difference(unary_union([g for g, c in f["rooms"] if c != 5] + [f["stairs"]]).buffer(t + .06, join_style="mitre")))
             outer = mk(outer.difference(low))
         walls = mk(unary_union([outer.difference(inner.buffer(.05)), inner]).difference(doors).difference(f["glass"]).difference(cfg_open(f)))
-        rec = dict(level=f["level"], ko=f["ko"], y=round(base, 2), dy=f["dy"], rooms=rooms,
-                   walls=[dict(r=B.rings10(p), y=round(base, 2)) for p in B.clean(walls, .03).geoms if p.area > .06],
-                   low=[dict(r=B.rings10(p), y=round(base, 2)) for p in B.clean(low, .03).geoms if p.area > .1],
-                   stairs=[dict(r=B.rings10(p), y=round(base, 2)) for p in B.clean(f["stairs"], .03).geoms if p.area > .3],
-                   doors=[dict(r=B.rings10(p), y=round(base, 2), k=c) for d, c in f["doors"] for p in d.geoms if p.area > .1],
-                   glass=[dict(r=B.rings10(p), y=round(base, 2)) for p in f["glass"].geoms if p.area > .05],
-                   objs=[dict(r=B.rings10(p), y=round(base, 2), h=round(min(3.2, .9 + .32 * math.sqrt(p.area)), 1)) for p in f["objs"]],
-                   pits=[dict(r=B.rings10(p), y=round(base, 2)) for p in f.get("pits", [])])
+        tall = lambda p: next((h for x, z, h in cfg.get("tall", []) if f["level"] == 1 and p.contains(shapely.Point(x, z))), None)
+        rec = dict(level=f["level"], ko=f["ko"], y=y, dy=f["dy"], rooms=rooms, walls=put([walls], .06, t + .05), low=put([low], .1, t + .05), stairs=put(f["stairs"].geoms, .3, whole_piece=True),
+                   doors=[q for d, c in f["doors"] for q in put([d], .1, k=c)], glass=put([f["glass"]], .05),
+                   objs=[q for p in f["objs"] for q in put([p], 0, whole_piece=True, h=tall(p) or round(min(3.2, .9 + .32 * math.sqrt(p.area)), 1))], pits=put(f.get("pits", []), 0, whole_piece=True))
         floors.append(rec)
         nav = np.zeros((nh, nw), np.uint8)
         nav[B.raster([solid], nw, nh, nf, scale=2) > 0] = 5
@@ -156,8 +210,9 @@ def build(key, cfg, mj, svgdir, imgdir, outdir):
             nav[B.raster(f["objs"], nw, nh, nf, scale=2) > 0] = 20
         if f["doors"]:
             nav[B.raster([doors], nw, nh, nf, scale=2) > 0] = 5
-        if not f["stairs"].is_empty:
-            nav[B.raster([f["stairs"]], nw, nh, nf, scale=2) > 0] = 7
+        for code, g in f.get("steps", [(7, f["stairs"])]):     # 7 오르내림, 8 올라가기만, 9 내려가기만
+            if not g.is_empty:
+                nav[B.raster([g], nw, nh, nf, scale=2) > 0] = code
         navs.append(nav)
         hits = None if P is None else sum(1 for q in P if lo <= q[2] < hi and whole.buffer(.3).contains(shapely.geometry.Point(q[0], q[1])))
         tot = None if P is None else int(((P[:, 2] >= lo) & (P[:, 2] < hi)).sum())
@@ -172,6 +227,8 @@ def build(key, cfg, mj, svgdir, imgdir, outdir):
     J = dict(v=1, key=key, ko=cfg["ko"], id=cfg.get("id"), x0=x0, z0=z0, cell=cell, nx=nx, nz=nz, rot=rot, indoor=True, city=False, flat=True, style=cfg.get("style", "lab"),
              nav=dict(w=nw, h=nh, r=r, levels=[f["level"] for f in floors]), light=dict(w=4, h=4), buildings=[], floors=floors, fences=[], rails=[], wires=[], pylons=[],
              props=[], danger=[], border=[], labels=T, roads=[], extra=dict(ranges={str(k): v for k, v in cfg["yrange"].items()}, **cfg.get("extra", {})))
+    if cfg.get("block"):
+        J.update(hall=True, flights=cfg["flights"], buildings=[dict(r=r, b=y, h=h, s="res", f=1) for g, y, h in cfg["block"] for r in [B.rings10(g)]])
     if cfg.get("hull"):
         J["extra"]["hull"] = [B.rings10(Polygon(p.exterior)) for p in B.clean(cfg["hull"], .1).geoms]
     bufs = dict(pos=b"", mat=b"", idx=b"", height=np.full((nz + 1, nx + 1), cfg.get("ground", 0), "<f4").tobytes(), light=bio.getvalue(),

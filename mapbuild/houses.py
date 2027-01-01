@@ -16,11 +16,12 @@ from shapely.geometry import Point, Polygon
 from shapely.ops import unary_union
 from shapely.strtree import STRtree
 
-SKIP = {"factory", "the-lab", "the-labyrinth", "icebreaker"}   # 맵 전체가 실내라 층별로 보여 준다
+SKIP = {"the-lab", "the-labyrinth", "icebreaker"}              # 맵 전체가 실내라 층별로 보여 준다
 MIN, DETAIL = 400, 60                                          # 넓이(m²), 안쪽 구조로 볼 만한 꼭짓점 수
 # 이름표가 없거나 이름표로는 헷갈리는 건물: 맵 -> (월드 x, z, 이름). 이름표보다 먼저 쓴다
 NAMES = {
     "customs": [(-181, 170, "3층 기숙사"), (-231, 150, "2층 기숙사")],
+    "factory": [(-22, 41, "기숙사 (사무동)")],
     "ground-zero": [(-97, 72, "지하 주차장"), (12, 5, "TerraGroup")],
     "interchange": [(44, -55, "쇼핑몰")],
     "reserve": [(108, 53, "지하 벙커"), (-60, -120, "K 창고 지하 벙커")],
@@ -56,8 +57,11 @@ def groups(R):
 
 
 def houses(m):
-    R = [(f["level"], kind, i, poly(q["r"])) for f in m["floors"] for kind in ("rooms", "stairs") for i, q in enumerate(f[kind])]
-    up, down = groups([r for r in R if r[0] > 0]), groups([r for r in R if r[0] < 0])
+    R = [(f["level"], kind, i, poly(q["r"])) for f in m["floors"] for kind in ("rooms", "stairs") for i, q in enumerate(f[kind]) if q.get("o") or not m.get("hall")]
+    if m.get("hall"):                                          # 홀 안의 건물 하나: 맵을 만들 때 표시(o)해 둔 방과 계단
+        up, down = [dict(g=unary_union([r[3].buffer(.3, join_style="mitre") for r in R]), items=R)], []
+    else:
+        up, down = groups([r for r in R if r[0] > 0]), groups([r for r in R if r[0] < 0])
     for d in down:                                             # 지하는 위에 건물이 하나뿐일 때만 그 건물에 붙인다
         on = [u for u in up if u["g"].intersection(d["g"]).area > min(30, .2 * d["g"].area)]
         if len(on) == 1:
@@ -102,7 +106,7 @@ def main(src, dst):
         m = load(os.path.join(src, f))
         L, at = [], {}
         for h in houses(m):
-            if h["area"] < MIN or (len(h["levels"]) < 2 and h["detail"] < DETAIL):
+            if not m.get("hall") and (h["area"] < MIN or (len(h["levels"]) < 2 and h["detail"] < DETAIL)):
                 continue
             near = h["g"].buffer(8)
             mine = [[n, x, z] for x, z, n in NAMES.get(k, []) if near.covers(Point(x, z))]

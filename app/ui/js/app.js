@@ -98,9 +98,9 @@ let trailAt = 0; function walk() {
 const trail = () => { if (loaded && S.pos?.map === loaded && S.trail?.length > 1) view.setTrail(S.trail.map((p) => [-p[0], p[1]])); };
 export function fly(p, d = 170) { const w = guide.spot(p), l = w.level; view.focus(w.x, w.z, view.map.indoor ? 60 : d, view.map.indoor || l != null ? l : undefined); }
 function floors() {
-  $('.fl')?.remove(); const m = view.map; if (!m || !m.floors.length) return; const H = view.house, p = view.player, L = m.floors.filter((f) => !H || H.levels.includes(f.level)).sort((a, b) => b.level - a.level); const b = (lv, n) => h(`button${view.level === lv ? '.on' : ''}`, { onclick: () => floorTo(lv) }, n);
-  $('#hud').append(h(`div.card.fl${H ? '.hs' : ''}`, {}, H ? h('b', {}, view.houses.name(H, view.follow ? p : null)) : b(null, m.indoor ? '모든 층' : '바깥'), L.map((f) => b(f.level, H ? short(m, f.level) : f.ko)), H ? h('button', { onclick: () => view.leave() }, '지도로') : null)); }
-function floorTo(lv) { view.setFloor(lv); if (view.map.indoor && !view.follow) view.fit(); else if (view.house && !view.follow) view.fly({ y: view.houses.y(view.house, lv) }, 300); if (ui.tab === 'map' && layered(view.map)) tab(true); }
+  $('.fl')?.remove(); const m = view.map; if (!m || !m.floors.length) return; const H = view.house, p = view.player, hall = m.hall && !H, L = m.floors.filter((f) => (hall ? Math.abs(f.level) === 1 : !H || H.levels.includes(f.level))).sort((a, b) => b.level - a.level); const b = (lv, n) => h(`button${(hall ? view.level > 0 === lv > 0 : view.level === lv) ? '.on' : ''}`, { onclick: () => floorTo(lv) }, n);
+  $('#hud').append(h(`div.card.fl${H ? '.hs' : ''}`, {}, H ? h('b', {}, view.houses.name(H, view.follow ? p : null)) : hall ? null : b(null, m.indoor ? '모든 층' : '바깥'), L.map((f) => b(f.level, H ? short(m, f.level) : hall ? (f.level > 0 ? '지상층' : '지하층') : f.ko)), H ? h('button', { onclick: () => view.leave() }, '지도로') : null)); }
+function floorTo(lv) { view.setFloor(lv); if (view.house && !view.follow) view.fly({ y: view.houses.y(view.house, lv) }, 300); else if (view.map.indoor && !view.follow) view.fit(); if (ui.tab === 'map' && layered(view.map)) tab(true); }
 const where = () => { const p = view.player, q = p?.in; return !q ? null : q.h ? `${view.houses.name(q.h, p)} ${short(view.map, q.level)}` : `건물 안${q.name ? ` · ${q.name}` : ''}`; };
 
 let said = ''; const sign = (i) => (i ? [say(i), i.name, dist(i.len), Math.round((i.rel ?? 0) / 12), i.floor, i.left, i.live].join('|') : ''); // 따라가는 동안에는 말이 바뀔 때만 다시 그린다
@@ -132,8 +132,8 @@ function showPop({ p, w, text, ...x }) {
 function place(p) { ui.pop = p; $('#hud').append(p.el); movePop(); }
 function movePop() { const q = ui.pop; if (!q || !view.labels) return; const v = view.labels.v.set(q.w.x, (q.w.gy ?? Math.max(q.w.y ?? 0, view.map.indoor ? -99 : view.gy(q.w.x, q.w.z))) + (view.map.indoor ? view.lift(q.w.level) : 0) + 2, q.w.z).project(view.camera); const X = q.el.offsetWidth / 2 + 8, Y = q.el.offsetHeight + 24; q.el.style.left = `${Math.max(X, Math.min(view.w - X, (v.x * 0.5 + 0.5) * view.w))}px`; q.el.style.top = `${Math.max(Y, Math.min(view.h + 8, (0.5 - v.y * 0.5) * view.h))}px`; }
 function tap(px, py) {
-  if (ui.pop) return closePop(); const a = view.pick(px, py); if (!a) return; const lv = view.map.indoor ? (view.level ?? 1) : view.level, y = lv != null ? view.floorY(a.x, a.z, lv) - view.lift(lv) + 1 : a.y; const w = { ...a, level: lv, gy: a.y }, p = { map: loaded, x: Math.round(-a.x * 10) / 10, y: Math.round(y * 10) / 10, z: Math.round(a.z * 10) / 10 };
-  const hs = !view.house && (view.houses.at(a.x, a.z, lv ?? 1) || view.houses.over(a.x, 1e3, a.z)?.h);
+  if (ui.pop) return closePop(); const a = view.pick(px, py); if (!a) return; const lv = view.map.indoor ? (a.level ?? view.level ?? 1) : view.level, y = lv != null ? view.floorY(a.x, a.z, lv) - view.lift(lv) + 1 : a.y; const w = { ...a, level: lv, gy: a.y }, p = { map: loaded, x: Math.round(-a.x * 10) / 10, y: Math.round(y * 10) / 10, z: Math.round(a.z * 10) / 10 };
+  const hs = view.house ? null : view.map.indoor ? a.h : view.houses.at(a.x, a.z, lv ?? 1) || view.houses.over(a.x, 1e3, a.z)?.h;
   place({ w, el: h('div.card.pop', {}, h('b', {}, hs ? view.houses.name(hs, a) : '여기'), h('div.acts', {}, hs ? h('button.btn.sm', { onclick: () => { closePop(); view.enter(hs); } }, '안쪽 보기') : null, h('button.btn.sm.pri', { onclick: () => { act('target', { id: 'p' + Date.now(), name: '찍은 곳', ...p }); closePop(); } }, '여기로 안내'), S.pos?.map === loaded ? null : h('button.btn.sm', { onclick: () => { guide.from = { x: a.x, z: a.z, y, level: view.map.indoor ? lv : null }; closePop(); replan(); } }, '여기서 출발'))) });
 }
 

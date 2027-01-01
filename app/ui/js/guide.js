@@ -22,7 +22,7 @@ export class Guide {
 
   // 두 자리 사이의 길. 큰 건물의 위층이나 지하는 그 건물 계단까지 따로 찾아 잇는다
   way(a, b, mode) {
-    const H = this.v.houses, h = a.level != null && b.level != null && (a.level !== 1 || b.level !== 1) ? H.at(a.x, a.z, a.level) : null; if (h && h === H.at(b.x, b.z, b.level)) { const r = H.nav(h)?.find(a, b, mode); if (r) return r; } // 같은 건물 안
+    const H = this.v.houses, h = !this.v.map.indoor && a.level != null && b.level != null && (a.level !== 1 || b.level !== 1) ? H.at(a.x, a.z, a.level) : null; if (h && h === H.at(b.x, b.z, b.level)) { const r = H.nav(h)?.find(a, b, mode); if (r) return r; } // 같은 건물 안
     const A = H.down(a, b, mode), B = H.down(b, a, mode); if (!A && !B) return this.nav.find(a, b, mode);
     const m = this.nav.find(A ? A.end : a, B ? B.end : b, mode); if (!m) return null; const pts = [...(A ? A.pts : []), ...m.pts, ...(B ? B.pts.slice().reverse() : [])]; return { pts, len: length(pts) };
   }

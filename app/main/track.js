@@ -83,7 +83,7 @@ class Tracker {
   // 입자 하나를 h 쪽으로 d 만큼 옮긴다. 벽이면 미끄러지고, 드물게는 뚫고 지나간다(지도에 없는 문이나 틈일 수도 있다)
   hop(i, h, d, dt) {
     const { G } = this, mx = Math.sin(h) * d, mz = Math.cos(h) * d, L = this.lv[i], x = this.x[i], z = this.z[i], c = G.at(x + mx, z + mz, L);
-    if (FREE(c)) { this.x[i] = x + mx; this.z[i] = z + mz; if (c === 7 && G.levels.length > 1 && rnd() < dt * 0.35) { const l = L + (rnd() < 0.5 ? -1 : 1); if (l >= 0 && l < G.levels.length && FREE(G.at(this.x[i], this.z[i], l))) this.lv[i] = l; } return; }
+    if (FREE(c)) { this.x[i] = x + mx; this.z[i] = z + mz; if (c >= 7 && c <= 9 && G.levels.length > 1 && rnd() < dt * 0.35) { const l = L + (c === 8 ? 1 : c === 9 || rnd() < 0.5 ? -1 : 1); if (l >= 0 && l < G.levels.length && FREE(G.at(this.x[i], this.z[i], l))) this.lv[i] = l; } return; }
     if (SOFT[c]) { this.x[i] = x + mx * 0.8; this.z[i] = z + mz * 0.8; this.w[i] *= Math.pow(SOFT[c], dt * 10); return; }
     const was = G.at(x, z, L); if (!FREE(was) && !SOFT[was]) { this.x[i] = x + mx; this.z[i] = z + mz; this.w[i] *= Math.pow(0.8, dt * 10); return; } // 이미 벽 안이면 빠져나오게
     if (FREE(G.at(x + mx, z, L))) { this.x[i] = x + mx; this.w[i] *= Math.pow(0.985, dt * 10); } else if (FREE(G.at(x, z + mz, L))) { this.z[i] = z + mz; this.w[i] *= Math.pow(0.985, dt * 10); }
