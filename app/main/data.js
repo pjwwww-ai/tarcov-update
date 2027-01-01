@@ -1,7 +1,7 @@
 'use strict';
 // 퀘스트, 탈출구 등의 자료. tarkov.dev(커뮤니티 공개 자료)에서 하루 한 번 받아 저장하고, 못 받으면 함께 넣어 둔 것을 쓴다.
 const fs = require('fs'); const path = require('path'); const zlib = require('zlib'); const { mapKey } = require('./maps'); const { writeSafe } = require('./settings'); const { dress } = require('./exits');
-const BASE = 'https://json.tarkov.dev', DAY = 864e5, SV = 7; // SV: 저장하는 모양이 바뀌면 올린다. 옛 모양이면 하루가 안 지났어도 새로 받는다
+const BASE = 'https://json.tarkov.dev', DAY = 864e5, SV = 8; // SV: 저장하는 모양이 바뀌면 올린다. 옛 모양이면 하루가 안 지났어도 새로 받는다
 const vals = (o) => (Array.isArray(o) ? o : o && typeof o === 'object' ? Object.values(o) : []);
 const r1 = (v) => Math.round(v * 10) / 10; const pt = (p) => (p && isFinite(p.x) && isFinite(p.z) ? { x: r1(p.x), y: r1(p.y || 0), z: r1(p.z) } : null);
 // 번역표에 있는 글은 한국어로 바꾼다
@@ -9,7 +9,7 @@ function translate(o, dict) { if (typeof o === 'string') return dict[o] ?? o; if
 const CASH = { '5449016a4bdc2d6f028b456f': 'rub', '5696686a4bdc2da3298b456a': 'usd', '569668774bdc2da2298b4568': 'eur' }, fee = (t) => { const c = CASH[t?.item?.id || t?.item]; return c && t.count ? { n: t.count, c } : undefined; };
 const WRONG = { 'ground-zero': ['Exit_E10_coop', 'East Gate'] }; // 다른 맵의 탈출구가 잘못 들어 있는 것
 const STASH = { '5d6d2bb386f774785b07a77a': 'b', '5d6d2b5486f774785c2ba8ea': 'g' }; // 장독대: 땅에 묻힌 통(b)과 상자(g)
-const FOES = { Knight: '나이트', Partisan: '파르티잔', Kaban: '카반', Kollontay: '콜론타이', 'Santa Claus': '산타클로스', 'UNTAR Patrolman': 'UNTAR 순찰병', 'UNTAR QRF': 'UNTAR 기동대', 'UNTAR Security': 'UNTAR 경비병', 'UNTAR Sniper': 'UNTAR 저격수', 'Shadow of Tagilla': '타길라의 그림자', 'The Wedge': '웨지', 'Povodyr Follower': '포보디르 부하' }; // 한국어 게임에도 영어로 나오는 이름
+const FOES = { Knight: '나이트', Partisan: '파르티잔', Kaban: '카반', Kollontay: '콜론타이', 'Santa Claus': '산타클로스', 'UNTAR Patrolman': 'UNTAR 순찰병', 'UNTAR QRF': 'UNTAR 기동대', 'UNTAR Security': 'UNTAR 경비병', 'UNTAR Sniper': 'UNTAR 저격수', 'Shadow of Tagilla': '타길라의 그림자', 'The Wedge': '웨지', 'Povodyr Follower': '포보디르 부하', USEC: 'USEC 봇', BEAR: 'BEAR 봇' }; // 한국어 게임에도 영어로 나오는 이름
 const FACTION = { pmc: 'pmc', scav: 'scav', shared: 'shared', all: 'shared' };
 
 function normMaps(raw, ids) {
