@@ -138,7 +138,7 @@ export function buildScene(m, U, opt = {}) {
 
   // ── 건물 ────────────────────────────────
   if (m.buildings.length) {
-    const KIND = { tower: 3, res: 1, brick: 2, ind: 4, house: 5, tank: 6, pool: 6, frame: 7, shop: 8, mall: 9 };
+    const KIND = { tower: 3, res: 1, brick: 2, ind: 4, house: 5, tank: 6, pool: 6, frame: 7, shop: 8, mall: 9, deck: 10 };
     const P = [], N = [], A = [], B = [], I = [];
     const roofA = { P: [], N: [], C: [], I: [] }, roofB = { P: [], N: [], C: [], I: [] };
     let seed = 1;
@@ -146,10 +146,10 @@ export function buildScene(m, U, opt = {}) {
     for (const b of m.buildings) {
       const roofs = b.in ? roofB : roofA; // 안을 볼 수 있는 건물의 지붕은 따로 둔다
       const s = rnd(), kind = KIND[b.s] ?? (b.h >= 30 ? 0 : s < 0.42 ? 1 : s < 0.64 ? 2 : 0);
-      const tank = kind === 6, flatTop = tank || kind === 7;
+      const tank = kind === 6, flatTop = tank || kind === 7 || kind === 10;
       const pitch = b.g ? Math.min(b.g[4] * (kind === 5 ? 0.62 : 0.22), kind === 5 ? 3.4 : 2.2) : 0, wh = Math.max(b.h * 0.55, b.h - pitch);
       const y0 = b.b - (b.f ? 0 : 1.5), y1 = b.b + (b.g ? wh : b.h), ry = y1 - (flatTop || b.g ? 0 : b.h > 6 ? 0.8 : 0.25);
-      for (const r of b.r) {
+      for (const [ri, r] of b.r.entries()) {
         const n = r.length / 2; let u = s * 40;
         let area = 0;
         for (let i = 0; i < n; i++) { const j = (i + 1) % n; area += r[i * 2] * r[j * 2 + 1] - r[j * 2] * r[i * 2 + 1]; }
@@ -157,20 +157,19 @@ export function buildScene(m, U, opt = {}) {
         for (let i = 0; i < n; i++) {
           const j = (i + 1) % n, ax = r[i * 2] / 10, az = r[i * 2 + 1] / 10, bx = r[j * 2] / 10, bz = r[j * 2 + 1] / 10;
           const L = Math.hypot(bx - ax, bz - az); if (L < 0.05) continue;
-          const nx = ((bz - az) / L) * flip, nz = (-(bx - ax) / L) * flip, k = P.length / 3;
-          P.push(ax, y0, az, bx, y0, bz, bx, y1, bz, ax, y1, az);
-          for (let q = 0; q < 4; q++) N.push(nx, 0, nz);
-          A.push(u, y0 - b.b, u + L, y0 - b.b, u + L, y1 - b.b, u, y1 - b.b);
-          for (let q = 0; q < 4; q++) B.push(y1 - b.b, b.in ? s + 2 : s, kind, tank ? 1e3 : L);
-          if (flip > 0) I.push(k, k + 2, k + 1, k, k + 3, k + 2); else I.push(k, k + 1, k + 2, k, k + 2, k + 3);
+          const nx = ((bz - az) / L) * flip, nz = (-(bx - ax) / L) * flip, ux = (bx - ax) / L, uz = (bz - az) / L;
+          const put = (s0, s1, lo) => { if (s1 - s0 < 0.05 || y1 - lo < 0.05) return; const k = P.length / 3; P.push(ax + ux * s0, lo, az + uz * s0, ax + ux * s1, lo, az + uz * s1, ax + ux * s1, y1, az + uz * s1, ax + ux * s0, y1, az + uz * s0);
+            for (let q = 0; q < 4; q++) { N.push(nx, 0, nz); B.push(y1 - b.b, b.in ? s + 2 : s, kind, tank ? 1e3 : L); } A.push(u + s0, lo - b.b, u + s1, lo - b.b, u + s1, y1 - b.b, u + s0, y1 - b.b);
+            if (flip > 0) I.push(k, k + 2, k + 1, k, k + 3, k + 2); else I.push(k, k + 1, k + 2, k, k + 2, k + 3); };
+          let at = 0; for (const [, , g0, g1, gh] of (b.gap || []).filter((q) => q[0] === ri && q[1] === i)) { put(at, g0 / 10, y0); put(g0 / 10, g1 / 10, b.b + gh / 10); at = g1 / 10; } put(at, L, y0); // 트인 자리는 문틀 위만 남긴다
           u += L;
         }
       }
-      const tint = kind === 5 ? ['#5f4a42', '#4b5550', '#5d5a4e', '#57464c'][Math.floor(s * 4)] : kind === 4 ? ['#58626a', '#54605a', '#66625a', '#5d666e'][Math.floor(s * 4)] : tank ? (b.s === 'pool' ? '#2c5866' : '#8b9296') : kind === 9 ? '#59636a' : s < 0.5 ? pal.roof : pal.roof2;
+      const tint = kind === 5 ? ['#5f4a42', '#4b5550', '#5d5a4e', '#57464c'][Math.floor(s * 4)] : kind === 4 ? ['#58626a', '#54605a', '#66625a', '#5d666e'][Math.floor(s * 4)] : tank ? (b.s === 'pool' ? '#2c5866' : '#8b9296') : kind === 9 ? '#59636a' : kind === 10 ? '#8b9092' : s < 0.5 ? pal.roof : pal.roof2;
       const c = hex(tint).multiplyScalar(0.9 + 0.25 * rnd());
       if (b.g && pitch > 0.05) gableTo(roofs, b.g, y1, pitch, kind === 5 ? 0.45 : 0.2, c); else flatPoly(roofs, b.r, ry, c);
       // 옥상 설비
-      if (b.h > 8 && !m.indoor && !flatTop && !b.g) {
+      if (b.h > 8 && !m.indoor && !flatTop && !b.g && !(b.gap && b.h < 12)) {
         const R = b.r[0]; let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
         for (let i = 0; i < R.length; i += 2) { x0 = Math.min(x0, R[i]); x1 = Math.max(x1, R[i]); z0 = Math.min(z0, R[i + 1]); z1 = Math.max(z1, R[i + 1]); }
         const area = ((x1 - x0) * (z1 - z0)) / 100, cnt = Math.min(kind === 9 ? 26 : 5, Math.floor(area / 420));
@@ -185,10 +184,10 @@ export function buildScene(m, U, opt = {}) {
     g.setAttribute('aUv', new T.Float32BufferAttribute(A, 2)); g.setAttribute('aB', new T.Float32BufferAttribute(B, 4)); g.setIndex(I);
     const wall = keep(new T.ShaderMaterial({
       side: T.DoubleSide,
-      uniforms: { ...U, uW: { value: [pal.wall, pal.wall2, pal.wall3, '#6f7f88', '#7d878a', '#a08f74', '#a3a9ab', '#8a8c8a', '#b3aca0', '#99a2a8'].map(hex) }, uGlass: { value: hex(pal.glass) }, uLit: { value: hex(pal.lit) }, uLit2: { value: hex(pal.lit2) } },
+      uniforms: { ...U, uW: { value: [pal.wall, pal.wall2, pal.wall3, '#6f7f88', '#7d878a', '#a08f74', '#a3a9ab', '#8a8c8a', '#b3aca0', '#99a2a8', '#8f9496'].map(hex) }, uGlass: { value: hex(pal.glass) }, uLit: { value: hex(pal.lit) }, uLit2: { value: hex(pal.lit2) } },
       vertexShader: /* glsl */`attribute vec2 aUv; attribute vec4 aB; varying vec3 vW,vN; varying vec2 vU; flat varying vec4 vB;
         void main(){ vW=position; vN=normal; vU=aUv; vB=aB; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }`,
-      fragmentShader: /* glsl */`precision highp float; uniform vec3 uW[10],uGlass,uLit,uLit2,uSun; varying vec3 vW,vN; varying vec2 vU; flat varying vec4 vB; ${FOG}${NOISE}${PEEK}
+      fragmentShader: /* glsl */`precision highp float; uniform vec3 uW[11],uGlass,uLit,uLit2,uSun; varying vec3 vW,vN; varying vec2 vU; flat varying vec4 vB; ${FOG}${NOISE}${PEEK}
         void main(){
           if(vB.y>=2.&&vU.y>uCut.x||uAxis.z>.5&&vB.y<2.&&vU.y>.8) discard;
           peek(vW);
@@ -214,6 +213,7 @@ export function buildScene(m, U, opt = {}) {
             float win=(1.-smoothstep(.55-e,.55+e,u))*smoothstep(1.-e,1.+e,vU.y)*(1.-smoothstep(2.15-e,2.15+e,vU.y))*step(2.9,vB.w)*step(2.4,vB.x);
             float r=h21(vec2(ci,floor(vB.y*991.))); c*=lightc; c=mix(c,mix(uGlass*(1.+.7*s),uLit*.9,step(.78,r)),win*(1.-far*.6)*.95); done=true;
           }
+          else if(k==10){ float jn=smoothstep(.47,.495,abs(fract(vU.x/6.)-.5)); c*=1.-.14*jn*(1.-far); }   // 하역장 콘크리트
           else if(k==6){ float sm=smoothstep(.46,.49,abs(fract(vU.y/1.8)-.5)); c*=1.-.14*sm*(1.-far); }
           else if(k==7){                             // 뼈대만 있는 건물
             float fl=abs(fract(vU.y/3.3)-.5)*3.3, co=abs(fract(vU.x/4.6)-.5)*4.6; float slab=step(1.65-.22-px*.5,fl), col=step(2.3-.22-px*.5,co);
@@ -351,14 +351,18 @@ export function buildScene(m, U, opt = {}) {
   }
 
   // ── 실내 층 ─────────────────────────────
-  const FL = [pal.floor, '#9a7f4e', '#8a8068', '#66798f', '#8e3b38', '#5f7085'].map(hex);
+  const FL = [pal.floor, '#9a7f4e', '#8a8068', '#66798f', '#8e3b38', '#5f7085', '#6a7278'].map(hex);
   const wallH = m.style === 'ship' ? 2.1 : m.indoor ? 2.6 : 2.4;
   const storey = (f, pick = () => true, peek = false, flat = true) => {
     const S = { P: [], N: [], C: [], I: [] }, W = { P: [], N: [], C: [], I: [] }, G = { P: [], N: [], C: [], I: [] }, of = (k) => (f[k] || []).filter(pick);
     const cs = hex(pal.stair), cw = hex(pal.inwall), top = cw.clone().multiplyScalar(1.15), th = m.indoor ? 0.3 : 0.12;
-    for (const r of of('rooms')) { const c = FL[r.k] || FL[0]; flatPoly(S, r.r, r.y + 0.1, c); if (m.indoor) wallsTo(S, r.r, r.y + 0.1 - th, r.y + 0.1, c.clone().multiplyScalar(0.6)); }
-    if (flat) for (const r of of('stairs')) { flatPoly(S, r.r, r.y + 0.16, cs); stairMarks(S, r.r, r.y, cs); }
-    for (const w of of('walls')) { wallsTo(W, w.r, w.y, w.y + wallH, cw); flatPoly(W, w.r, w.y + wallH, top); }
+    for (const o of of('solid')) flatPoly(S, o.r, f.y + 0.13, hex('#23282c'));
+    for (const r of of('rooms')) { if (r.t) continue; const c = FL[r.k] || FL[0]; flatPoly(S, r.r, r.y + 0.1, c); if (m.indoor) wallsTo(S, r.r, r.y + 0.1 - th, r.y + 0.1, c.clone().multiplyScalar(0.6)); }
+    for (const o of of('walk')) flatPoly(S, o.r, o.y + 0.14, hex('#8f9698'));
+    if (f.u) for (const t of m.tunnels || []) slopeTo(S, t, FL[6].clone().multiplyScalar(0.92), 0.1);
+    if (flat) for (const r of of('stairs')) { if (r.t) continue; flatPoly(S, r.r, r.y + 0.16, cs); stairMarks(S, r.r, r.y, cs); }
+    for (const w of of('walls')) { const hi = w.t ?? w.y + wallH; wallsTo(W, w.r, w.b ?? w.y, hi, cw); flatPoly(W, w.r, hi, top); }
+    for (const [x, z] of f.cols || []) boxTo(W, x / 10, f.y, z / 10, 0.9, wallH, 0.9, hex('#a9adaa'));
     for (const w of of('low')) { wallsTo(W, w.r, w.y, w.y + 0.9, hex('#8f9aa6')); flatPoly(W, w.r, w.y + 0.9, hex('#a5b0bb')); }
     for (const d of of('doors')) { const c = d.k ? hex('#d04a3c') : hex('#c08a5a'); flatPoly(S, d.r, d.y + 0.13, c); wallsTo(W, d.r, d.y + 2.1, d.y + wallH, c); flatPoly(W, d.r, d.y + wallH, c); }
     for (const o of of('objs')) { const c = hex('#6b7478'); wallsTo(W, o.r, o.y, o.y + o.h, c); flatPoly(W, o.r, o.y + o.h, c.clone().multiplyScalar(1.2)); }
@@ -366,12 +370,17 @@ export function buildScene(m, U, opt = {}) {
     for (const o of of('glass')) wallsTo(G, o.r, o.y, o.y + wallH, hex('#86c8dc'));
     const g = new T.Group(); g.visible = false;
     const mats = [solid({ side: T.DoubleSide, peek }), solid({ side: T.DoubleSide, peek })];
-    const slab = new T.Mesh(keep(toGeo(S)), mats[0]); if (!m.indoor && f.level <= 1) { mats[0].depthTest = mats[0].depthWrite = false; slab.renderOrder = -1; } // 땅이 살짝 솟은 자리에서도 바닥이 가려지지 않게 땅 바로 다음에 그린다
+    const slab = new T.Mesh(keep(toGeo(S)), mats[0]); if (!m.indoor && !f.u && f.level <= 1) { mats[0].depthTest = mats[0].depthWrite = false; slab.renderOrder = -1; } // 땅이 살짝 솟은 자리에서도 바닥이 가려지지 않게 땅 바로 다음에 그린다
     g.add(slab, new T.Mesh(keep(toGeo(W)), mats[1]));
     if (G.P.length) { const gm = solid({ side: T.DoubleSide, alpha: 0.38, depthWrite: false }); g.add(new T.Mesh(keep(toGeo(G)), gm)); mats.push(gm); }
     g.userData = { f, mats }; root.add(g); return g;
   };
   if (!m.hall) for (const f of m.floors) out.floors.set(f.level, storey(f));
+  if (m.ramps) { // 마당에서 하역장으로 오르는 경사로와, 밖에서 볼 때의 하역장 난간
+    const R = { P: [], N: [], C: [], I: [] }, E = { P: [], N: [], C: [], I: [] }, c = hex('#8b9194'), d = hex('#9aa0a2'), deck = m.floors.find((f) => f.low);
+    for (const r of m.ramps) slopeTo(R, r, c, 0.05, r[1] - 0.6, 0.7); for (const w of deck?.low || []) { wallsTo(E, w.r, w.y - 0.1, w.y + 0.9, d); flatPoly(E, w.r, w.y + 0.9, d.clone().multiplyScalar(1.15)); }
+    root.add((out.ramps = new T.Mesh(keep(toGeo(R)), solid({ side: T.DoubleSide, peek: true }))), (out.rim = new T.Mesh(keep(toGeo(E)), solid({ side: T.DoubleSide, peek: true }))));
+  }
   else { // 넓은 홀: 층마다 바깥(다리, 난간)과 건물 안을 따로 둔다. 계단은 층과 층을 잇는 진짜 높이로 세운다
     out.inner = new Map(); out.flights = new Map(); for (const f of m.floors) { out.floors.set(f.level, storey(f, (q) => !q.o, f.level > 1, false)); if (f.rooms.some((q) => q.o)) out.inner.set(f.level, storey(f, (q) => q.o)); }
     const Q = new Map(), c = hex(pal.stair), dark = hex('#33383c'); const at = (k) => Q.get(k) || (Q.set(k, { P: [], N: [], C: [], I: [] }), Q.get(k));
@@ -410,6 +419,16 @@ export function wallsTo(o, rings, y0, y1, c) {
     for (let i = 0; i < n; i++) { const j = (i + 1) % n, ax = r[i * 2] / 10, az = r[i * 2 + 1] / 10, bx = r[j * 2] / 10, bz = r[j * 2 + 1] / 10, L = Math.hypot(bx - ax, bz - az); if (L < 0.02) continue;
       const k = o.P.length / 3, nx = ((bz - az) / L) * s, nz = (-(bx - ax) / L) * s; o.P.push(ax, y0, az, bx, y0, bz, bx, y1, bz, ax, y1, az); for (let q = 0; q < 4; q++) { o.N.push(nx, 0, nz); const d = q < 2 ? 0.72 : 1; o.C.push(c.r * d, c.g * d, c.b * d); } o.I.push(k, k + 1, k + 2, k, k + 2, k + 3); } }
 }
+// 매끈한 비탈. lo 까지 옆을 막고, curb 가 있으면 양옆에 난간을 둔다
+function slopeTo(o, [x0, y0, z0, x1, y1, z1, w], c, lift = 0, lo = null, curb = 0) {
+  const L = Math.hypot(x1 - x0, z1 - z0) || 1, ux = (x1 - x0) / L, uz = (z1 - z0) / L, n = [-ux * (y1 - y0) / L, 1, -uz * (y1 - y0) / L], p = (t, s, y) => [x0 + ux * L * t - uz * s, y, z0 + uz * L * t + ux * s], Y = (t) => y0 + (y1 - y0) * t + lift, e = c.clone().multiplyScalar(0.78), g = c.clone().multiplyScalar(1.16);
+  const quad = (a, b, q, r, v, k) => { const i = o.P.length / 3, e = [0, 1, 2].map((j) => b[j] - a[j]), f = [0, 1, 2].map((j) => q[j] - a[j]), out = (e[1] * f[2] - e[2] * f[1]) * v[0] + (e[2] * f[0] - e[0] * f[2]) * v[1] + (e[0] * f[1] - e[1] * f[0]) * v[2] > 0; for (const s of [a, b, q, r]) { o.P.push(...s); o.N.push(...v); o.C.push(k.r, k.g, k.b); } o.I.push(...(out ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]).map((j) => i + j)); }, h = w / 2;
+  quad(p(0, -h, Y(0)), p(1, -h, Y(1)), p(1, h, Y(1)), p(0, h, Y(0)), n, c);
+  if (lo != null) for (const s of [-h, h]) quad(p(0, s, lo), p(1, s, lo), p(1, s, Y(1)), p(0, s, Y(0)), [-uz * Math.sign(s), 0, ux * Math.sign(s)], e);
+  if (curb) for (const s of [-1, 1]) { const a = h * s, b = (h - 0.35) * s, v = [-uz * s, 0, ux * s]; quad(p(0, a, Y(0)), p(1, a, Y(1)), p(1, a, Y(1) + curb), p(0, a, Y(0) + curb), v, e); quad(p(0, b, Y(0)), p(1, b, Y(1)), p(1, b, Y(1) + curb), p(0, b, Y(0) + curb), v.map((q) => -q), e); quad(p(0, a, Y(0) + curb), p(1, a, Y(1) + curb), p(1, b, Y(1) + curb), p(0, b, Y(0) + curb), n, g); }
+}
+// 그 비탈 위면 높이를, 아니면 null
+export function slopeAt(L, x, z) { for (const [x0, y0, z0, x1, y1, z1, w] of L || []) { const dx = x1 - x0, dz = z1 - z0, q = dx * dx + dz * dz, t = ((x - x0) * dx + (z - z0) * dz) / q; if (t >= 0 && t <= 1 && Math.abs((x - x0) * dz - (z - z0) * dx) <= (w / 2) * Math.sqrt(q)) return y0 + (y1 - y0) * t; } return null; }
 // 오르막 하나를 디딤판으로. 높이가 같으면 층계참이다
 function flightTo(o, [x0, y0, z0, x1, y1, z1, w], c) {
   const L = Math.hypot(x1 - x0, z1 - z0) || 1, ux = (x1 - x0) / L, uz = (z1 - z0) / L, dy = y1 - y0, n = Math.abs(dy) < 0.05 ? 1 : Math.max(2, Math.round(Math.abs(dy) / 0.3)), rise = dy / n, h = w / 2, d = c.clone().multiplyScalar(0.5), e = c.clone().multiplyScalar(0.72);

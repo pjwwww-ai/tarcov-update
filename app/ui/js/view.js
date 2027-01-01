@@ -1,7 +1,7 @@
 // 3D 맵 화면. 카메라, 층 보기, 이름표, 내 위치, 경로를 다룬다.
 import * as T from '../vendor/three.js';
 import { loadMap, groundAt } from './tnm.js';
-import { buildScene, sharedUniforms, ribbonGeo, ribbonMat, hex, PALETTE } from './scene.js';
+import { buildScene, sharedUniforms, ribbonGeo, ribbonMat, slopeAt, hex, PALETTE } from './scene.js';
 import { Houses } from './inside.js';
 
 const DEG = Math.PI / 180;
@@ -39,7 +39,7 @@ export class MapView {
     const m = map || (await loadMap(url));
     if (this.built) { this.scene.remove(this.built.root); this.built.dispose(); }
     m.up = UP[m.rot] ?? 0;
-    this.map = m; this.level = null; this.anim = null; this.house = null; this.U.uAxis.value.z = 0; this.houses = new Houses(m);
+    this.map = m; this.gar = m.floors.find((f) => f.u) || null; this.level = null; this.anim = null; this.house = null; this.U.uAxis.value.z = 0; this.houses = new Houses(m);
     this.setRoute(null); this.setTrail(null); this.setPlayer(null); if (this.mates) this.setMates([]);
     this.built = buildScene(m, this.U, this.opt);
     this.scene.add(this.built.root);
@@ -49,7 +49,8 @@ export class MapView {
     return m;
   }
   unload() { if (this.built) { this.scene.remove(this.built.root); this.built.dispose(); this.built = this.map = null; } }
-  gy(x, z) { return this.map ? groundAt(this.map, x, z) : 0; }
+  // 땅 높이. 인터체인지는 하역장 경사로와, 땅보다 낮은 지하 통로까지 친다
+  gy(x, z) { const m = this.map; if (!m) return 0; if (this.gar) { const s = slopeAt(m.ramps, x, z) ?? slopeAt(m.tunnels, x, z); if (s != null) return s; const r = this.gar.rooms.find((r) => r.y < this.gar.y - 1 && !r.t && inPoly(r.r, x, z)); if (r) return r.y; } return groundAt(m, x, z); }
   // 그 자리의 바닥 높이 (층이 있으면 층 바닥)
   floorY(x, z, level) { const f = level != null && this.map.floors.find((q) => q.level === level); if (f) { const r = roomAt(f, x, z); return (r ? r.y : f.y ?? this.gy(x, z)) + this.lift(level); } return this.gy(x, z); }
 
@@ -76,11 +77,14 @@ export class MapView {
         g.position.y = this.lift(f.level);
         const dim = ex || !below ? 1 : 0.34; g.userData.mats.forEach((q) => (q.uniforms.uDim.value = dim));
         g.children[1].visible = ex || !below;
-      } else g.visible = f.level === level;
+      } else {
+        g.visible = f.level === level; if (!this.gar) return; // 지하 주차장은 밖에서도 입구 너머로 보이게 천장까지 늘려 둔다. 2층에서는 뚫린 자리로 1층이 보인다
+        const out = f.u && level == null, low = level > f.level && !f.u; g.visible ||= out || low; g.scale.y = out ? 1.9 : 1; g.position.y = out ? f.y * -0.9 : 0; g.userData.mats.forEach((q) => (q.uniforms.uDim.value = out ? 0.5 : low ? 0.4 : 1)); g.children[1].visible = !low;
+      }
     });
     const cut = !m.indoor && level != null;
-    this.U.uCut.value.set(cut ? (level < 0 ? -1.2 : Math.max(0, (level - 1) * 3.4) + 0.3) : 1e5, 0, 0);
-    this.show(); this.laid(level);
+    this.U.uCut.value.set(cut ? m.floors[at]?.cut ?? (level < 0 ? -1.2 : Math.max(0, (level - 1) * 3.4) + 0.3) : 1e5, 0, 0);
+    this.lit(); this.show(); this.laid(level);
   }
   laid(level) {
     if (this.player) this.placePlayer();
@@ -98,16 +102,18 @@ export class MapView {
   }
   show() {
     const b = this.built, lv = this.level, m = this.map, h = !!this.house, on = (k, v) => { if (b[k]) b[k].visible = v; };
-    on('roofIn', m.indoor || lv == null); on('roofOut', !h); on('trees', !h && !(lv < 0 && lv != null)); on('props', !h); on('wires', !h); on('hull', lv == null || lv < 2);
+    on('roofIn', m.indoor || lv == null); on('rim', lv == null); on('roofOut', !h); on('trees', !h && !(lv < 0 && lv != null)); on('props', !h); on('wires', !h); on('hull', lv == null || lv < 2);
     if (b.ground) b.ground.material.uniforms.uSee.value = lv != null && lv < 0 && !m.indoor ? 0.24 : 1;
   }
   // 건물 보기: 그 건물만 밝게 남기고, 둘레는 어둡게 깔아 둔다
   setHouse(h) {
-    if (h === this.house) return; this.house = h; this.houseZoom = 1; const t = (h?.head || 0) * DEG; this.U.uAxis.value.set(Math.sin(t), Math.cos(t), h ? 1 : 0); if (h) this.U.uBox.value.set(h.x, h.z, h.long / 2 + 0.6, h.short / 2 + 0.6);
+    if (h === this.house) return; this.house = h; this.houseZoom = 1; const t = (h?.head || 0) * DEG; this.U.uAxis.value.set(Math.sin(t), Math.cos(t), h ? 1 : 0); this.lit();
     if (this.map.hall) this.showHall(); else this.show(); if (this.route) this.setRoute(this.route.src); this.touch(); this.onHouse?.(h);
   }
+  // 밝게 남길 네모. 지하 주차장은 밖의 길까지 이어져 보이게 둘레 24 m 를 더 남긴다
+  lit() { const h = this.house, e = this.gar && this.level === this.gar.level ? 24 : 0.6; if (h) this.U.uBox.value.set(h.x, h.z, h.long / 2 + e, h.short / 2 + e); }
   // 내가 없어도 건물 안을 들여다보기
-  enter(h, level = h.levels.includes(1) ? 1 : h.levels[0]) { this.follow = false; this.onFollow?.(false); this.setHouse(h); this.setFloor(level); this.fly(this.houseCam(h, null), 700); }
+  enter(h, level = h.levels.find((l) => l > 0 && l !== this.gar?.level) ?? h.levels[0]) { this.follow = false; this.onFollow?.(false); this.setHouse(h); this.setFloor(level); this.fly(this.houseCam(h, null), 700); }
   leave() { const h = this.house; if (!h) return; if (this.follow) { this.plain = true; this.setFollow(true); return; } this.setHouse(null); this.setFloor(null); if (!this.follow) this.fly({ x: h.x, z: h.z, y: this.gy(h.x, h.z), tilt: 54, dist: Math.max(this.cam.dist, 190), shift: 0 }, 600); }
   // 높이로 내가 있는 층 찾기. 건물 밖이면 null
   levelAt(x, y, z) {
@@ -122,7 +128,7 @@ export class MapView {
 
   // 바닥 lo 에서 천장 hi 까지인 자리(탈출구)가 어느 층인지. 땅이 그 안에 들면 땅, 아니면 가장 낮은 층
   levelIn(x, z, lo, hi) {
-    const m = this.map, g = m.indoor ? null : this.gy(x, z); if (g != null && g > lo - 1 && g < hi) return null; let best = null, y = 1e9;
+    const m = this.map, g = m.indoor ? null : this.gy(x, z); if (g != null && g > lo - 1 && g < hi) return this.gar && roomAt(this.gar, x, z) ? this.gar.level : null; let best = null, y = 1e9;
     for (const f of m.floors) { const r = roomAt(f, x, z); if (r && r.y > lo - 1 && r.y < hi && r.y < y) { y = r.y; best = f.level; } } return best ?? this.levelAt(x, lo + 1.5, z);
   }
 
@@ -289,6 +295,7 @@ export class MapView {
       }
       return on(this.level != null ? F.find((f) => f.level === this.level).y : this.cam.y, { level: this.level });
     }
+    if (this.gar && this.level > 1) { const f = this.map.floors.find((q) => q.level === this.level), t = (f.y - o.y) / d.y, x = o.x + d.x * t, z = o.z + d.z * t; if (roomAt(f, x, z)) return { x, z, y: f.y }; } // 매장은 땅보다 한참 높아서 그 바닥에 맞춘다
     let t = 0, step = this.cam.dist / 60; for (let i = 0; i < 400; i++) { t += step; const x = o.x + d.x * t, y = o.y + d.y * t, z = o.z + d.z * t; if (y <= this.gy(x, z)) { let a = t - step, b = t; for (let k = 0; k < 14; k++) { const m = (a + b) / 2; o.y + d.y * m <= this.gy(o.x + d.x * m, o.z + d.z * m) ? (b = m) : (a = m); } return { x: o.x + d.x * b, z: o.z + d.z * b, y: this.gy(o.x + d.x * b, o.z + d.z * b) }; } if (t > this.cam.dist * 8) break; }
     return null;
   }
@@ -351,8 +358,8 @@ export class LabelLayer {
     for (const it of this.sorted) {
       let on = n < this.max && !(it.max && D > it.max) && !(it.min && D < it.min), x = 0, y = 0;
       if (on && it.home) on = it.home === 'roof' ? !V.house && lv > 0 : !!V.house; // 홀 안의 닫힌 건물: 밖에서는 지붕 위 이름만
-      if (on && it.level !== undefined && !it.anyLevel) on = m.indoor ? (it.levels || [it.level]).some((l) => V.sees(l)) : it.level == null || lv == null || it.level === lv || it.force;
-      if (on) { this.v.set(it.x, it.y + (m.indoor ? V.lift(it.level ?? lv) : 0) + (it.up || 0), it.z).project(V.camera); on = this.v.z < 1 && Math.abs(this.v.x) < 1.02 && Math.abs(this.v.y) < 1.02; x = (this.v.x * 0.5 + 0.5) * W; y = (0.5 - this.v.y * 0.5) * H; }
+      if (on && it.level !== undefined && !it.anyLevel) on = m.indoor ? (it.levels || [it.level]).some((l) => V.sees(l)) : it.level == null || (lv == null ? !it.hide : it.level === lv) || it.force;
+      if (on) { this.v.set(it.x, (it.fy != null && lv != null ? it.fy : it.y) + (m.indoor ? V.lift(it.level ?? lv) : 0) + (it.up || 0), it.z).project(V.camera); on = this.v.z < 1 && Math.abs(this.v.x) < 1.02 && Math.abs(this.v.y) < 1.02; x = (this.v.x * 0.5 + 0.5) * W; y = (0.5 - this.v.y * 0.5) * H; }
       let dot = on && it.dot > 0 && D > it.dot;
       if (on && !dot) {
         if (!it.bw) { it.el.style.display = ''; it.bw = it.el.offsetWidth || 40; it.bh = it.el.offsetHeight || 18; }

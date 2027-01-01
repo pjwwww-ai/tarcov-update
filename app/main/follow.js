@@ -11,14 +11,16 @@ class Follow extends EventEmitter {
   // 걷기 격자. 맵 파일에서 머리와 그 칸들만 꺼낸다
   async grid(map) {
     if (this.grids.has(map)) return this.grids.get(map); const b = await gunzip(await fs.promises.readFile(this.file(map))), n = b.readUInt32LE(4), m = JSON.parse(b.toString('utf8', 8, 8 + n)), [o, len] = m.buf.nav;
-    const G = new Grid(m, new Uint8Array(b.subarray(8 + n + o, 8 + n + o + len))); G.indoor = !!m.indoor; G.walls = m.indoor ? Walls.grid(G) : Walls.of(m); G.floors = (m.floors || []).map((f) => [f.level, f.y]).sort((p, q) => p[1] - q[1]); this.grids.clear(); this.grids.set(map, G); return G;
+    const G = new Grid(m, new Uint8Array(b.subarray(8 + n + o, 8 + n + o + len))); G.indoor = !!m.indoor; G.walls = m.indoor ? Walls.grid(G) : Walls.of(m); G.floors = (m.floors || []).map((f) => [f.level, f.y]).sort((p, q) => p[1] - q[1]); this.deck(G, m); this.grids.clear(); this.grids.set(map, G); return G;
   }
+  // 인터체인지: 땅과 이어진 지하 주차장 위에 매장이 있다. 매장을 걸을 때 지하의 벽에 막히지 않게, 몰 안을 트지도 막지도 않은 칸을 한 벌 더 둔다
+  deck(G, m) { const u = (m.floors || []).find((f) => f.u); if (!u) return; const g = new Uint8Array(G.size * 2); g.set(G.g.subarray(0, G.size)); for (let i = 0; i < G.size; i++) g[G.size + i] = G.g[i] === 5 ? 40 : G.g[i]; G.g = g; G.levels = [1, 2]; G.top = u.y + 4.9; }
   // 판이 시작됨. spots: 출발했을 만한 자리들(모르면 비워 둔다), fresh: 막 시작했음(처음 보이는 화면을 알아보거나 기억한다)
   async begin(id, map, spots = [], fresh = false) {
-    if (this.cur?.id === id && this.cur.map === map) return; this.stop(); const c = (this.cur = { id, map, t0: this.now(), T: null, H: [], sent: 0, fixed: 0, known: 0, text: '', log: null, spots, first: fresh && this.views ? id : null, turn: 0, len: 0, looks: [], kept: [], base: null, seg: { lo: 0, hi: 0, len: 0, ok: false }, past: spots.length ? [] : null, pal: null }); let G; try { G = await this.grid(map); } catch { if (this.cur === c) this.cur = null; return; } if (this.cur !== c) return;
+    if (this.cur?.id === id && this.cur.map === map) return; this.stop(); const c = (this.cur = { id, map, t0: this.now(), T: null, H: [], sent: 0, fixed: 0, known: 0, text: '', log: null, spots, first: fresh && this.views ? id : null, turn: 0, len: 0, looks: [], kept: [], base: null, seg: { lo: 0, hi: 0, len: 0, ok: false }, past: spots.length ? [] : null, pal: null }); let G; try { G = await this.grid(map); } catch { if (this.cur === c) this.cur = null; return; } if (this.cur !== c) return; if (G.top != null) spots = c.spots = spots.map((s) => ({ ...s, level: this.level(G, s.y) }));
     c.T = new Tracker(G, this.know, spots.length > 8 ? 2200 : 900); this.log(c, { 판: map, 시작: c.t0, 앎: c.T.know }); if (spots.length) c.T.begin(spots); for (const b of c.wait || []) this.look(b); c.wait = null; if (c.pend) this.fix(c.pend); this.emit('watch', true);
   }
-  level(G, y) { if (!G.indoor || y == null) return 1; let l = G.floors[0]?.[0] ?? 1; for (const [k, fy] of G.floors) if (y >= fy - 0.6) l = k; return l; }
+  level(G, y) { if (G.top != null) return y > G.top ? 2 : 1; if (!G.indoor || y == null) return 1; let l = G.floors[0]?.[0] ?? 1; for (const [k, fy] of G.floors) if (y >= fy - 0.6) l = k; return l; }
   // 정확한 위치(스크린샷). 찍고 나서 읽기까지 그새 움직인 만큼은 옮겨 준다. 판이 시작하기 한참 앞에 찍은 것이면 시작한 자리로 배우지 않는다
   fix(p) {
     const c = this.cur; if (!c) return null; if (!c.T) { c.pend = p; return null; } const T = c.T, now = this.now(), old = c.H.find((q) => q.t >= (p.t ?? now)), nw = c.H.at(-1); let dx = 0, dz = 0, dy = 0; if (old && nw && now - (p.t ?? now) < 5000) { dx = nw.x - old.x; dz = nw.z - old.z; dy = nw.turn - old.turn; if (Math.hypot(dx, dz) > 20) dx = dz = 0; }

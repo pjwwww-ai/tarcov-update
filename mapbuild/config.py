@@ -88,7 +88,8 @@ MAPS = {
         bh=[(192.8, 151, 6, "shop"), (99.1, 222.4, 5, "shop"), (19.3, 70.2, 4.5, "shop"), (-47, 274, 5, "shop"), (144.8, -59.3, 4, "shop")]),
     "interchange": dict(
         svg="Interchange", ko="인터체인지", id="Interchange", cell=10, light=1.1, nav=1.0, building=5, small=3.2, trees="forest", tree_gap=14, style="ind",
-        floors=[("First_Floor", 2, "2층 매장", 6.0), ("Second_Floor", 3, "3층 매장", 14.0)], shell_layers=["First_Floor", "Second_Floor"], shell_from_floors=False,
+        # 게임 안 층: 주차장이 땅과 이어져 있어 1 로 두고, 그 위가 1층 매장(2)과 2층 매장(3)이다
+        floors=[("First_Floor", 2, "1층 매장", 6.0), ("Second_Floor", 3, "2층 매장", 14.0)], shell_layers=["First_Floor", "Second_Floor"], shell_from_floors=False, garage=True,
         layer_level={"Ground_Level": 1},
         volumes=scaled(1400 / 1127.6852, [(676, 355, 886, 694, 21, "mall"), (650, 180, 1085, 865, 16, "mall")]),
         bh=[(-205.6, -351.9, 6), (420.4, 136.4, 5), (425.5, 154.8, 5)]),

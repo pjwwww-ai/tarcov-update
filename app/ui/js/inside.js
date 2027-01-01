@@ -28,12 +28,13 @@ export class Houses {
   // 여러 이름이 붙은 건물이면 가까운 쪽 이름
   name(h, p) { const L = h.names; if (!L.length) return '큰 건물'; if (h.whole) return L[0].n; return p ? L.reduce((a, b) => (Math.hypot(b.x - p.x, b.z - p.z) < Math.hypot(a.x - p.x, a.z - p.z) ? b : a)).n : L.slice(0, 2).map((q) => q.n).join(' · '); }
 
-  // 건물 하나의 층별 걷기 격자. 계단이 그려진 건물만
+  // 건물 하나의 층별 걷기 격자. 계단이 그려진 건물만. 지하 주차장이 있는 쇼핑몰은 그 층을 바깥 격자에서 둘레까지 옮겨 와, 어느 계단으로 내려가야 밖으로 빨리 나가는지까지 따진다
   nav(h) {
-    if (h.nav !== undefined) return h.nav; h.nav = null; const R = []; let st = 0, x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
-    h.levels.forEach((lv, l) => { const f = this.floor(lv), t = this.r[lv]; for (const [k, L, v] of [['r', f.rooms, 5], ['s', f.stairs, 7]]) L.forEach((q, i) => { if (t[k]?.[i] !== h.i) return; R.push([l, q.r, v]); if (v === 7) st++; const r = q.r[0]; for (let j = 0; j < r.length; j += 2) { x0 = Math.min(x0, r[j] / 10); x1 = Math.max(x1, r[j] / 10); z0 = Math.min(z0, r[j + 1] / 10); z1 = Math.max(z1, r[j + 1] / 10); } }); });
-    if (!st || h.levels.length < 2) return null; x0 -= 2; z0 -= 2; const r = 0.3, w = Math.ceil((x1 + 2 - x0) / r), d = Math.ceil((z1 + 2 - z0) / r), g = new Uint8Array(w * d * h.levels.length).fill(40);
-    for (const q of [5, 40, 7]) for (const [l, rs, v] of R) if (q === v) fillPoly(g, l * w * d, w, d, rs, x0, z0, r, v); else if (q === 40 && v === 5) edges(g, l * w * d, w, rs, x0, z0, r); h.box = [x0, z0, x1 + 2, z1 + 2]; return (h.nav = new Nav({ x0, z0, nav: { w, h: d, r, levels: h.levels }, navGrid: g }));
+    if (h.nav !== undefined) return h.nav; h.nav = null; const m = this.m, B = [[], [], [], []], gar = m.floors.find((f) => f.u && h.levels.includes(f.level)), e = gar ? 14 : 2, r = gar ? 0.4 : 0.3; let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+    h.levels.forEach((lv, l) => { const f = this.floor(lv), t = this.r[lv]; for (const [k, L] of [['r', f.rooms], ['s', f.stairs]]) L.forEach((q, i) => { if (t[k]?.[i] !== h.i) return; B[k === 's' ? 3 : 0].push([l, q.r, k === 's' ? q.c || 7 : 5]); const r = q.r[0]; for (let j = 0; j < r.length; j += 2) { x0 = Math.min(x0, r[j] / 10); x1 = Math.max(x1, r[j] / 10); z0 = Math.min(z0, r[j + 1] / 10); z1 = Math.max(z1, r[j + 1] / 10); } }); for (const q of f.ways || []) B[2].push([l, q.r, 5]); for (const q of f.tops || []) B[3].push([l, q.r, 8]); });
+    if (!B[3].length || h.levels.length < 2) return null; x0 -= e; z0 -= e; const w = Math.ceil((x1 + e - x0) / r), d = Math.ceil((z1 + e - z0) / r), g = new Uint8Array(w * d * h.levels.length).fill(40), fill = (L) => { for (const [l, rs, v] of L) fillPoly(g, l * w * d, w, d, rs, x0, z0, r, v); };
+    fill(B[0]); for (const [l, rs] of B[0]) edges(g, l * w * d, w, rs, x0, z0, r); fill(B[2]); if (gar) { const n = m.nav, o = h.levels.indexOf(gar.level) * w * d; for (let j = 0; j < d; j++) for (let i = 0; i < w; i++) { const a = Math.floor((x0 + (i + 0.5) * r - m.x0) / n.r), b = Math.floor((z0 + (j + 0.5) * r - m.z0) / n.r); g[o + j * w + i] = a < 0 || b < 0 || a >= n.w || b >= n.h ? 0 : m.navGrid[b * n.w + a]; } }
+    fill(B[3]); h.box = [x0, z0, x1 + e, z1 + e]; return (h.nav = new Nav({ x0, z0, nav: { w, h: d, r, levels: h.levels }, navGrid: g }));
   }
   // 1층이 아닌 곳에서 1층까지. to 쪽에 가까운 계단으로
   down(p, to, mode) {
@@ -41,8 +42,8 @@ export class Houses {
     const r = n.find(p, { x: c(to.x, b[0], b[2]), z: c(to.z, b[1], b[3]), level: 1 }, mode); if (!r) return null; let i = r.pts.length - 1; while (i > 0 && r.pts[i - 1][2] === 1) i--; const pts = r.pts.slice(0, i + 1), g = pts.at(-1); if (g[2] !== 1) return null; return { pts, len: length(pts), end: { x: g[0], z: g[1], level: null } };
   }
 }
-// 층을 짧게: 3층, 지하, 지하2
-export const short = (m, lv) => (lv == null ? '지상' : lv < 0 ? (m.floors.filter((f) => f.level < 0).length > 1 ? `지하${-lv}` : '지하') : `${lv}층`);
+// 층을 짧게: 3층, 지하, 지하2. 맵에 짧은 이름이 적혀 있으면 그대로(인터체인지는 1 이 지하, 2 가 1층 매장이다)
+export const short = (m, lv) => m.floors.find((f) => f.level === lv)?.s || (lv == null ? '지상' : lv < 0 ? (m.floors.filter((f) => f.level < 0).length > 1 ? `지하${-lv}` : '지하') : `${lv}층`);
 // 층을 골라 가며 안내할 실내 맵인지. 팩토리(홀 하나)는 지상과 지하로만 나눈다
 export const layered = (m) => !!m?.indoor && m.floors.length > 1 && !m.hall;
 // 층 막대: 지금 건물(또는 실내 맵)의 층과, 길이 다음으로 이어지는 층. 위층이 위로 온다
@@ -51,8 +52,14 @@ export function strip(v, info, max = 5) {
   const i = Math.max(0, L.indexOf(cur)), a = Math.max(0, Math.min(L.length - max, i - (max >> 1))); return L.slice(a, a + max).map((l) => ({ level: l, t: short(m, l), on: l === cur, go: l === go ? Math.sign(go - (v.player.level ?? 1)) : 0 }));
 }
 export function length(pts) { let s = 0; for (let i = 1; i < pts.length; i++) s += (pts[i][2] ?? 1) === (pts[i - 1][2] ?? 1) ? Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]) : 4; return s; }
-// 지나는 층과 층마다 걷는 거리
-export function legs(pts) { const L = []; pts.forEach((p, i) => { const lv = p[2] ?? 1; if (L.at(-1)?.level !== lv) L.push({ level: lv, len: 0 }); else L.at(-1).len += Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]); }); return L; }
+// 지나는 층과 층마다 걷는 거리. under(x, z): 땅과 이어진 지하 주차장 안인지. 주면 지하와 바깥(out)도 나눈다
+export function legs(pts, under) {
+  const L = []; pts.forEach((p, i) => {
+    const lv = p[2] ?? 1, q = pts[i - 1], split = under && lv === 1; if (L.at(-1)?.level !== lv) return void L.push({ level: lv, len: 0, ...(split ? { out: !under(p[0], p[1]) } : {}) }); const d = Math.hypot(p[0] - q[0], p[1] - q[1]); if (!split) { L.at(-1).len += d; return; }
+    const n = Math.max(1, Math.ceil(d / 2)); for (let k = 0; k < n; k++) { const t = (k + 0.5) / n, o = !under(q[0] + (p[0] - q[0]) * t, q[1] + (p[1] - q[1]) * t); if (o !== L.at(-1).out) L.push({ level: 1, len: 0, out: o }); L.at(-1).len += d / n; }
+  });
+  for (let i = L.length - 1; i > 0 && under; i--) { const a = L[i - 1], b = L[i]; if (a.level === b.level && (a.len < 6 || b.len < 6 || a.out === b.out)) { a.out = a.len < b.len ? b.out : a.out; a.len += b.len; L.splice(i, 1); } } return L; // 몇 걸음뿐인 토막은 옆에 붙인다
+}
 
 // 방 둘레는 벽. 문은 도면에서 뚫려 있는 곳이라 저절로 비고, 문이 안 그려진 방은 벽 하나를 넘는 값을 치르고 나온다
 function edges(g, base, w, rings, x0, z0, r) { for (const q of rings) for (let i = 0, n = q.length / 2, j = n - 1; i < n; j = i++) { const ax = q[j * 2] / 10, az = q[j * 2 + 1] / 10, dx = q[i * 2] / 10 - ax, dz = q[i * 2 + 1] / 10 - az, s = Math.max(1, Math.ceil((Math.hypot(dx, dz) / r) * 1.6)); for (let k = 0; k <= s; k++) g[base + Math.floor((az + (dz * k) / s - z0) / r) * w + Math.floor((ax + (dx * k) / s - x0) / r)] = 40; } }

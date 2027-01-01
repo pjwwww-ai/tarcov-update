@@ -1,6 +1,6 @@
 // 안내: 고른 퀘스트의 자리를 모아 도는 순서를 정하고, 길을 찾고, 다음에 할 일을 알려 준다.
 import { Nav, nextTurn } from './nav.js';
-import { toWorld, yawToHeading, angDiff } from './view.js';
+import { toWorld, yawToHeading, angDiff, inPoly } from './view.js';
 import { ic, dist } from './util.js';
 import { FLOOR } from './ko.js';
 import { gate, isScav, pickExit } from './exits.js';
@@ -49,10 +49,10 @@ export class Guide {
   }
   tell(segs, me, pos, heading, chain) {
     const s = segs[0]; if (!s || !me) { this.info = null; this.onInfo?.(null); return; }
-    const total = segs.reduce((q, x) => q + (x.len || 0), 0), t = s.to, turn = s.pts ? nextTurn(s.pts, heading) : null; const pts = s.pts || [[me.x, me.z], [t.x, t.z]];
+    const total = segs.reduce((q, x) => q + (x.len || 0), 0), t = s.to, turn = s.pts ? nextTurn(s.pts, heading) : null, gar = this.v.gar; if (turn?.stairs && gar?.tops?.some((q) => inPoly(q.r, turn.at[0], turn.at[1]))) turn.ramp = true; const under = gar && ((x, z) => { const c = this.nav.at({ x, z }); return c === 5 || c === 40; }); const pts = s.pts || [[me.x, me.z], [t.x, t.z]];
     let k = 1, run = 0; while (k < pts.length - 1 && run < 14) { run += Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]); if (run >= 14) break; k++; }
     const dir = ((Math.atan2(pts[k][0] - me.x, -(pts[k][1] - me.z)) * 180) / Math.PI + 360) % 360, rel = heading == null ? null : angDiff(heading, dir); const m = this.v.map, dy = (t.y ?? 0) - (me.y ?? 0);
-    this.info = { name: t.exit ? t.exit.name : t.t.name, text: t.exit ? t.exit.gate?.how || '탈출구' : t.t.item ? `${t.t.item} 찾기` : t.t.text, exit: !!t.exit, warn: t.exit?.gate?.how || null, id: t.exit?.id || t.t.id, len: s.len, total, left: segs.length, stops: new Set(chain.map((s) => s.no || 'end')).size, rel, turn, dir, floor: t.level != null && (m.indoor || t.level !== 1) ? FLOOR(m, t.level) : null, dy: Math.abs(dy) > 3 ? Math.round(dy) : 0, legs: s.pts ? legs(s.pts) : [], live: !!pos, time: (total / SPEED) * 1000, nextTime: (s.len / SPEED) * 1000 };
+    this.info = { name: t.exit ? t.exit.name : t.t.name, text: t.exit ? t.exit.gate?.how || '탈출구' : t.t.item ? `${t.t.item} 찾기` : t.t.text, exit: !!t.exit, warn: t.exit?.gate?.how || null, id: t.exit?.id || t.t.id, len: s.len, total, left: segs.length, stops: new Set(chain.map((s) => s.no || 'end')).size, rel, turn, dir, floor: t.level != null && (m.indoor || t.level !== 1) ? FLOOR(m, t.level) : null, dy: Math.abs(dy) > 3 ? Math.round(dy) : 0, legs: s.pts ? legs(s.pts, under) : [], live: !!pos, time: (total / SPEED) * 1000, nextTime: (s.len / SPEED) * 1000 };
     this.onInfo?.(this.info);
   }
 }
@@ -62,10 +62,10 @@ export const turnWord = (r) => { const a = Math.abs(r); return a < 22 ? '앞으�
 // 다음 움직임을 한 문장으로
 export function say(i) {
   if (!i) return ''; if (i.rel == null) return ''; const t = i.turn; if (Math.abs(i.rel) > 40) return `${WAY(i.rel)} 도세요`;
-  if (!t || t.arrive) return `곧장 ${dist(i.len)}`; if (t.stairs) return `${dist(t.dist)} 앞에서 계단으로 ${t.stairs > 0 ? '올라가세요' : '내려가세요'}`; return `${dist(t.dist)} 앞에서 ${t.turn > 0 ? '오른쪽' : '왼쪽'}`;
+  if (!t || t.arrive) return `곧장 ${dist(i.len)}`; if (t.stairs) return `${dist(t.dist)} 앞에서 ${t.ramp ? '경사로로' : '계단으로'} ${t.stairs > 0 ? '올라가세요' : '내려가세요'}`; return `${dist(t.dist)} 앞에서 ${t.turn > 0 ? '오른쪽' : '왼쪽'}`;
 }
 // 층이 바뀌는 길이면 층마다 얼마나 가는지: 3층 20 m, 1층 15 m, 바깥 300 m
-export const steps = (i, m) => (i?.legs?.length > 1 ? i.legs.map((l, k, a) => `${!m.indoor && l.level === 1 && k === a.length - 1 ? '바깥' : short(m, l.level)}${l.len < 4 ? '' : ` ${dist(l.len)}`}`) : null);
+export const steps = (i, m) => (i?.legs?.length > 1 ? i.legs.map((l, k, a) => `${!m.indoor && l.level === 1 && (l.out ?? k === a.length - 1) ? '바깥' : short(m, l.level)}${l.len < 4 ? '' : ` ${dist(l.len)}`}`) : null);
 const voiceLine = (i) => (i ? `${i.name}까지 ${Math.round(i.len / 10) * 10 || 10} 미터. ${say(i)}` : '');
 // 새 위치가 찍히면 다음 길을 말로. 작은 창을 켰으면 작은 창이, 아니면 큰 창이 말한다
 const voice = (t) => { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.lang = 'ko-KR'; u.rate = 1.1; speechSynthesis.speak(u); };

@@ -81,6 +81,6 @@ export function nextTurn(pts, heading) {
   if (!pts || pts.length < 2) return null; let d = 0; const dir = (a, b) => ((Math.atan2(b[0] - a[0], -(b[1] - a[1])) * 180) / Math.PI + 360) % 360, df = (a, b) => ((((b - a) % 360) + 540) % 360) - 180;
   const far = (from, m) => { let s = 0; for (let i = from + 1; i < pts.length; i++) { s += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); if (s >= m) return i; } return pts.length - 1; };
   const h0 = dir(pts[0], pts[far(0, 12)]), first = heading == null ? 0 : df(heading, h0); if (Math.abs(first) > 40) return { dist: 0, turn: first, heading: h0 };
-  for (let i = 1; i < pts.length - 1; i++) { d += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); const st = (pts[i + 1][2] ?? 1) - (pts[i][2] ?? 1); if (st) return { dist: d, stairs: st }; const a = dir(pts[i - 1], pts[i]), b = dir(pts[i], pts[far(i, 14)]), t = df(a, b); if (Math.abs(t) > 38 && d > 8) return { dist: d, turn: t }; }
+  for (let i = 1; i < pts.length - 1; i++) { d += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); const st = (pts[i + 1][2] ?? 1) - (pts[i][2] ?? 1); if (st) return { dist: d, stairs: st, at: pts[i] }; const a = dir(pts[i - 1], pts[i]), b = dir(pts[i], pts[far(i, 14)]), t = df(a, b); if (Math.abs(t) > 38 && d > 8) return { dist: d, turn: t }; }
   return { dist: d + Math.hypot(pts.at(-1)[0] - pts.at(-2)[0], pts.at(-1)[1] - pts.at(-2)[1]), arrive: true };
 }
