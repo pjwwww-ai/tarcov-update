@@ -30,6 +30,6 @@ test('숫자는 여섯 판, 시험 영상은 두 판까지 15분씩만 남긴다
   const L = fs.readdirSync(dir), g = L.filter((x) => x.endsWith('.gz')), v = L.filter((x) => x.endsWith('.ivf')); assert.equal(g.length, 6); assert.equal(v.length, 2); const T = zlib.gunzipSync(fs.readFileSync(path.join(dir, g.at(-1)))).toString().trim().split('\n').map((x) => JSON.parse(x)); assert.equal(T[0].판, 'customs'); assert.equal(T.length, 32); const b = fs.readFileSync(path.join(dir, v.at(-1))); assert.equal(b.toString('latin1', 0, 4), 'DKIF'); assert.equal(b.length, 32 + 32 * 512); fs.rmSync(dir, { recursive: true });
 });
 test('인터체인지: 매장을 걸을 때는 아래 지하 주차장의 벽에 막히지 않는다', async () => {
-  const F = new Follow({ file }), G = await F.grid('interchange'); assert.deepEqual(G.levels, [1, 2]); assert.deepEqual([22.9, 20.3, 28.7, 38.2, null].map((y) => F.level(G, y)), [1, 1, 2, 2, 1]);
-  const x = 20, z = -130; assert.equal(G.at(x, z, G.lay(1)), 5); assert.equal(G.at(x, z, G.lay(2)), 40); assert.equal(G.at(112, -160, G.lay(1)), G.at(112, -160, G.lay(2))); const C = await F.grid('customs'); assert.equal(C.top, undefined); assert.equal(F.level(C, 99), 1);
+  const F = new Follow({ file }), G = await F.grid('interchange'); assert.deepEqual(G.levels, [1, 2]); assert.deepEqual([22.9, 20.3, 28.7, 38.2, null].map((y) => F.level(G, { y })), [1, 1, 2, 2, 1]);
+  const x = 20, z = -130; assert.equal(G.at(x, z, G.lay(1)), 5); assert.equal(G.at(x, z, G.lay(2)), 40); assert.equal(G.at(112, -160, G.lay(1)), G.at(112, -160, G.lay(2))); const C = await F.grid('customs'); assert.equal(C.top, undefined); assert.equal(F.level(C, { y: 99 }), 1);
 });

@@ -22,6 +22,7 @@ export class Guide {
 
   // 두 자리 사이의 길. 큰 건물의 위층이나 지하는 그 건물 계단까지 따로 찾아 잇는다
   way(a, b, mode) {
+    if (this.nav.levels.length > 1) return this.nav.find(a, b, mode); // 층마다 걷기 격자가 있는 맵(실내 맵, 리저브)은 그대로 찾는다
     const H = this.v.houses, h = !this.v.map.indoor && a.level != null && b.level != null && (a.level !== 1 || b.level !== 1) ? H.at(a.x, a.z, a.level) : null; if (h && h === H.at(b.x, b.z, b.level)) { const r = H.nav(h)?.find(a, b, mode); if (r) return r; } // 같은 건물 안
     const A = H.down(a, b, mode), B = H.down(b, a, mode); if (!A && !B) return this.nav.find(a, b, mode);
     const m = this.nav.find(A ? A.end : a, B ? B.end : b, mode); if (!m) return null; const pts = [...(A ? A.pts : []), ...m.pts, ...(B ? B.pts.slice().reverse() : [])]; return { pts, len: length(pts) };
@@ -39,7 +40,7 @@ export class Guide {
     let stops = todo.map((t) => ({ t, ...(base ? near(t, base) : t.spots[0]) }));
     if (want && want !== 'auto') { const all = [...(D.maps[this.key]?.ex || []), ...(D.maps[this.key]?.tr || [])]; const e = all.find((x) => x.id === want); end = e ? { ...e, w: this.spot(e) } : null; }
     if (stops.length > 1) stops = this.nav.tour(me, stops, end?.w, S.settings.route.mode); let p = me; for (const s of stops) { if (s.t.spots.length > 1 && p) Object.assign(s, near(s.t, p)); p = s; }
-    if (want === 'auto' && (stops.length || me)) { const p0 = stops.at(-1) || me; end = pickExit(S, EX, (e) => gap(p0, e.w), P?.est != null ? this.end?.id : null); } if (end) end.gate = gate(S, end);
+    if (want === 'auto' && (stops.length || me)) { const p0 = stops.at(-1) || me, up = (e) => (e.lever && !isScav(S) && !S.plan?.visited?.includes(`lever:${e.id}`) ? this.spot(e.lever) : null); end = pickExit(S, EX, (e) => { const l = up(e); return l ? gap(p0, l) + gap(l, e.w) : gap(p0, e.w); }, P?.est != null ? this.end?.id : null); } if (end) end.gate = gate(S, end);
     const lever = end?.lever && end.gate.t < 4 && !isScav(S) && S.settings.route.end !== false && { id: `lever:${end.id}`, lever: true, name: end.pull || '레버', text: `올려야 ${end.name} 탈출구가 열림`, spots: [this.spot(end.lever)], seen: !!S.plan?.visited?.includes(`lever:${end.id}`) }; // 레버부터 올려야 하는 탈출구는 레버를 먼저 들른다
     if (lever) { this.list.push(lever); if (!lever.seen) { const s = { t: lever, ...lever.spots[0] }; if (pos && S.raid !== undefined && !(P.est > 6) && gap(pos, s) < 5 && Math.abs(s.y - pos.y) < 3) this.act('visit', { id: lever.id }); else stops.push(s); } }
     const chain = [...stops]; if (end && (stops.length || me)) chain.push({ ...end.w, exit: end }); if (S.settings.route.end === false && stops.length) chain.pop();
@@ -67,7 +68,7 @@ export function say(i) {
   if (!t || t.arrive) return `곧장 ${dist(i.len)}`; if (t.stairs) return `${dist(t.dist)} 앞에서 ${t.ramp ? '경사로로' : '계단으로'} ${t.stairs > 0 ? '올라가세요' : '내려가세요'}`; return `${dist(t.dist)} 앞에서 ${t.turn > 0 ? '오른쪽' : '왼쪽'}`;
 }
 // 층이 바뀌는 길이면 층마다 얼마나 가는지: 3층 20 m, 1층 15 m, 바깥 300 m
-export const steps = (i, m) => (i?.legs?.length > 1 ? i.legs.map((l, k, a) => `${!m.indoor && l.level === 1 && (l.out ?? k === a.length - 1) ? '바깥' : short(m, l.level)}${l.len < 4 ? '' : ` ${dist(l.len)}`}`) : null);
+export const steps = (i, m) => (i?.legs?.length > 1 ? i.legs.map((l, k, a) => `${!m.indoor && l.level === 1 && (l.out ?? (m.deep || k === a.length - 1)) ? '바깥' : short(m, l.level)}${l.len < 4 ? '' : ` ${dist(l.len)}`}`) : null);
 const voiceLine = (i) => (i ? `${i.name}까지 ${Math.round(i.len / 10) * 10 || 10} 미터. ${say(i)}` : '');
 // 새 위치가 찍히면 다음 길을 말로. 작은 창을 켰으면 작은 창이, 아니면 큰 창이 말한다
 const voice = (t) => { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.lang = 'ko-KR'; u.rate = 1.1; speechSynthesis.speak(u); };
@@ -80,7 +81,7 @@ export const shotKey = (S) => (S.game?.shotKey?.length ? S.game.shotKey.map((k) 
 // 지도 위 표시들
 export function pins(S, D, key, g, { onPick, big } = {}) {
   const M = D.maps[key], L = S.settings.layers, out = [], v = g.v, m = v.map; if (!m) return out; const scav = isScav(S);
-  const put = (p, cls, icon, text, o = {}) => { const w = g.spot(p); const y = m.indoor ? v.map.floors.find((f) => f.level === w.level)?.y ?? w.y : Math.max(w.y, v.gy(w.x, w.z)); out.push({ x: w.x, z: w.z, y: y + (m.indoor ? 1.4 : 2.2), level: w.level ?? undefined, cls: `pin ${cls}`, html: `<b>${icon}</b>${text ? `<span></span>` : ''}`, label: text, pin: true, ...o, click: onPick && ((e) => { e.stopPropagation(); onPick({ p, w, cls, text, ...o.data }); }) }); };
+  const put = (p, cls, icon, text, o = {}) => { const w = g.spot(p); const y = m.indoor ? v.map.floors.find((f) => f.level === w.level)?.y ?? w.y : Math.max(w.y, v.gy(w.x, w.z)), low = m.deep && w.level != null; out.push({ x: w.x, z: w.z, y: y + (m.indoor ? 1.4 : 2.2), fy: low ? v.floorY(w.x, w.z, w.level) + 1.6 : undefined, hide: low && w.level < 1, top: m.deep && !low && !o.anyLevel, level: w.level ?? undefined, cls: `pin ${cls}`, html: `<b>${icon}</b>${text ? `<span></span>` : ''}`, label: text, pin: true, ...o, click: onPick && ((e) => { e.stopPropagation(); onPick({ p, w, cls, text, ...o.data }); }) }); };
   if (M) {
     if (L.extract) for (const e of M.ex) { const mine = e.f === 'shared' || e.f === (scav ? 'scav' : 'pmc'); if (!mine && !S.settings.layers.allExits) continue; const w = gate(S, e); put(e, `${e.f === 'pmc' ? 'ex' : e.f === 'scav' ? 'scav' : 'co'}${g.end?.id === e.id ? ' on' : w.t > 2 ? ' off' : ''}`, ic('exit', 13, 2.4), e.name, { pr: g.end?.id === e.id ? 22 : w.t > 2 ? 8 : 12, force: g.end?.id === e.id, anyLevel: true, data: { kind: 'exit', e } }); }
     if (L.transit) for (const e of M.tr) put(e, 'tr', ic('swap', 13, 2.4), e.name, { pr: 11, anyLevel: true, data: { kind: 'transit', e } });

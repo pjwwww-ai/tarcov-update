@@ -10,8 +10,8 @@ export function baseLabels(m) {
   const push = (t, x, z, level, big, levels, far, top, hide) => {
     const road = ROAD.test(t), k = t + (level ?? ''); // 같은 이름이 가까이 두 번 나오면 하나만
     if ((seen.get(k) || []).some(([a, b]) => Math.hypot(a - x, b - z) < 60)) return; seen.set(k, [...(seen.get(k) || []), [x, z]]);
-    const b = !m.indoor && !road && m.buildings.find((q) => inside(q.r[0], x, z)); const f = (m.indoor || gar) && m.floors.find((q) => q.level === level), home = !m.hall ? undefined : top ? 'roof' : roomAt(f, x, z)?.o ? 'in' : undefined; const y = top ? roof : m.indoor ? f?.y ?? 0 : b ? b.b + b.h : ground(m, x, z);
-    out.push({ text: t, x, z, y: y + (m.indoor ? 1.5 : b ? 1.5 : 3), level: m.indoor || gar ? level : undefined, fy: !m.indoor && f ? f.y + 1.5 : undefined, hide, levels: levels?.length ? levels : undefined, home, cls: road ? 'road' : big ? 'big' : 'place', pr: big ? 9 : road ? 6 : b ? 5 : 4, max: m.indoor || big || far ? 1e9 : Math.max(m.w, m.d) * (m.labels.length > 40 ? 0.75 : 1.6) });
+    const b = !m.indoor && !road && m.buildings.find((q) => inside(q.r[0], x, z)); const f = (m.indoor || gar || m.deep) && m.floors.find((q) => q.level === level), home = !m.hall ? undefined : top ? 'roof' : roomAt(f, x, z)?.o ? 'in' : undefined; const y = top ? roof : m.indoor ? f?.y ?? 0 : b ? b.b + b.h : ground(m, x, z);
+    out.push({ text: t, x, z, y: y + (m.indoor ? 1.5 : b ? 1.5 : 3), level: m.indoor || gar || (m.deep && f) ? level : undefined, fy: !m.indoor && f ? (m.deep ? roomAt(f, x, z)?.y ?? f.y : f.y) + 1.5 : undefined, hide: hide || (!!m.deep && !!f), top: !!m.deep && !f, levels: levels?.length ? levels : undefined, home, cls: road ? 'road' : big ? 'big' : 'place', pr: big ? 9 : road ? 6 : b ? 5 : 4, max: m.indoor || big || far ? 1e9 : Math.max(m.w, m.d) * (m.labels.length > 40 ? 0.75 : 1.6) });
   };
   for (const l of m.labels) {
     let lv, lvs; if (m.indoor) { // 높이 범위가 걸치는 층 모두에 보인다

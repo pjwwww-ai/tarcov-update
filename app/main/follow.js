@@ -6,25 +6,34 @@ const { Tracker, Grid, Walls, wrap } = require('./track'), { like } = require('.
 const EYE = 1.6, KEEP = 6, FILM = 15 * 60e3, PAST = 6000, CREW = 20; // 선 키의 눈높이(m), 숫자를 남겨 둘 판 수, 시험 영상 길이, 되밟을 수 있는 토막 수(10분), 한 조가 시작하는 자리들의 넓이(m)
 const r1 = (v) => Math.round(v * 10) / 10;
 
+// 리저브: 게임 자리와 높이로 지하의 몇 층인지. 그 높이의 바닥이 그 자리에 없으면 땅 위(1). 벽이나 문틀에 걸쳤어도 지하만큼 낮으면 가까운 방을 본다
+function under(m) {
+  const ring = (r, X, Z) => { let c = false; for (let i = 0, n = r.length / 2, j = n - 1; i < n; j = i++) { const a = r[i * 2 + 1], b = r[j * 2 + 1]; if (a > Z !== b > Z && X < ((r[j * 2] - r[i * 2]) * (Z - a)) / (b - a) + r[i * 2]) c = !c; } return c; };
+  const F = m.floors.filter((f) => f.level < 1), roof = Math.max(...F.flatMap((f) => f.rooms.filter((r) => !r.t && r.y < 0).map((r) => r.y))) + 1.7;
+  const at = (x, y, z) => { let best = null, bd = 3.4; for (const f of F) for (const r of f.rooms) { const d = y - r.y, c = d < -0.8 ? -d * 3 : r.h && d < r.h ? Math.min(d, 1.6) : d; if (c < bd && ring(r.r[0], -x * 10, z * 10) && !r.r.slice(1).some((h) => ring(h, -x * 10, z * 10))) { bd = c; best = f.level; } } return best; };
+  return ({ x, y, z }) => { if (y == null) return 1; let l = at(x, y, z); for (const d of l == null && y < roof ? [0.7, 1.4, 2.8, 4] : []) for (let a = 0; a < 8 && l == null; a++) l = at(x + Math.cos((a * Math.PI) / 4) * d, y, z + Math.sin((a * Math.PI) / 4) * d); return l ?? 1; };
+}
+
 class Follow extends EventEmitter {
   constructor({ file, dir = null, know = {}, views = null, now = Date.now }) { super(); Object.assign(this, { file, dir, know, views, now, cur: null, grids: new Map() }); }
   // 걷기 격자. 맵 파일에서 머리와 그 칸들만 꺼낸다
   async grid(map) {
     if (this.grids.has(map)) return this.grids.get(map); const b = await gunzip(await fs.promises.readFile(this.file(map))), n = b.readUInt32LE(4), m = JSON.parse(b.toString('utf8', 8, 8 + n)), [o, len] = m.buf.nav;
-    const G = new Grid(m, new Uint8Array(b.subarray(8 + n + o, 8 + n + o + len))); G.indoor = !!m.indoor; G.walls = m.indoor ? Walls.grid(G) : Walls.of(m); G.floors = (m.floors || []).map((f) => [f.level, m.apart ? m.extra.ranges[f.level][0] + 0.6 : f.y]).sort((p, q) => p[1] - q[1]); this.deck(G, m); this.grids.clear(); this.grids.set(map, G); return G;
+    const G = new Grid(m, new Uint8Array(b.subarray(8 + n + o, 8 + n + o + len))); G.indoor = !!m.indoor; G.walls = m.indoor ? Walls.grid(G) : m.deep ? Walls.deep(m, G.levels) : Walls.of(m); if (m.deep) { G.under = under(m); for (const b of m.buildings) if (b.in) G.fill(b.r, (c, edge) => (c < 20 ? c : edge ? 43 : 5)); G.mouth = G.mouths(); } // 지하로 내려가는 건물은 안쪽 길을 모르므로 벽만 남기고 트인 것으로 본다
+    G.floors = (m.floors || []).map((f) => [f.level, m.apart ? m.extra.ranges[f.level][0] + 0.6 : f.y]).sort((p, q) => p[1] - q[1]); this.deck(G, m); this.grids.clear(); this.grids.set(map, G); return G;
   }
   // 인터체인지: 땅과 이어진 지하 주차장 위에 매장이 있다. 매장을 걸을 때 지하의 벽에 막히지 않게, 몰 안을 트지도 막지도 않은 칸을 한 벌 더 둔다
   deck(G, m) { const u = (m.floors || []).find((f) => f.u); if (!u) return; const g = new Uint8Array(G.size * 2); g.set(G.g.subarray(0, G.size)); for (let i = 0; i < G.size; i++) g[G.size + i] = G.g[i] === 5 ? 40 : G.g[i]; G.g = g; G.levels = [1, 2]; G.top = u.y + 4.9; }
   // 판이 시작됨. spots: 출발했을 만한 자리들(모르면 비워 둔다), fresh: 막 시작했음(처음 보이는 화면을 알아보거나 기억한다)
   async begin(id, map, spots = [], fresh = false) {
-    if (this.cur?.id === id && this.cur.map === map) return; this.stop(); const c = (this.cur = { id, map, t0: this.now(), T: null, H: [], sent: 0, fixed: 0, known: 0, text: '', log: null, spots, first: fresh && this.views ? id : null, turn: 0, len: 0, looks: [], kept: [], base: null, seg: { lo: 0, hi: 0, len: 0, ok: false }, past: spots.length ? [] : null, pal: null }); let G; try { G = await this.grid(map); } catch { if (this.cur === c) this.cur = null; return; } if (this.cur !== c) return; if (G.top != null) spots = c.spots = spots.map((s) => ({ ...s, level: this.level(G, s.y) }));
+    if (this.cur?.id === id && this.cur.map === map) return; this.stop(); const c = (this.cur = { id, map, t0: this.now(), T: null, H: [], sent: 0, fixed: 0, known: 0, text: '', log: null, spots, first: fresh && this.views ? id : null, turn: 0, len: 0, looks: [], kept: [], base: null, seg: { lo: 0, hi: 0, len: 0, ok: false }, past: spots.length ? [] : null, pal: null }); let G; try { G = await this.grid(map); } catch { if (this.cur === c) this.cur = null; return; } if (this.cur !== c) return; if (G.top != null || G.under) spots = c.spots = spots.map((s) => ({ ...s, level: this.level(G, s) }));
     c.T = new Tracker(G, this.know, spots.length > 8 ? 2200 : 900); this.log(c, { 판: map, 시작: c.t0, 앎: c.T.know }); if (spots.length) c.T.begin(spots); for (const b of c.wait || []) this.look(b); c.wait = null; if (c.pend) this.fix(c.pend); this.emit('watch', true);
   }
-  level(G, y) { if (G.top != null) return y > G.top ? 2 : 1; if (!G.indoor || y == null) return 1; let l = G.floors[0]?.[0] ?? 1; for (const [k, fy] of G.floors) if (y >= fy - 0.6) l = k; return l; }
+  level(G, p) { const y = p.y; if (G.under) return G.under(p); if (G.top != null) return y > G.top ? 2 : 1; if (!G.indoor || y == null) return 1; let l = G.floors[0]?.[0] ?? 1; for (const [k, fy] of G.floors) if (y >= fy - 0.6) l = k; return l; }
   // 정확한 위치(스크린샷). 찍고 나서 읽기까지 그새 움직인 만큼은 옮겨 준다. 판이 시작하기 한참 앞에 찍은 것이면 시작한 자리로 배우지 않는다
   fix(p) {
     const c = this.cur; if (!c) return null; if (!c.T) { c.pend = p; return null; } const T = c.T, now = this.now(), old = c.H.find((q) => q.t >= (p.t ?? now)), nw = c.H.at(-1); let dx = 0, dz = 0, dy = 0; if (old && nw && now - (p.t ?? now) < 5000) { dx = nw.x - old.x; dz = nw.z - old.z; dy = nw.turn - old.turn; if (Math.hypot(dx, dz) > 20) dx = dz = 0; }
-    const yaw = p.yaw == null ? null : p.yaw + dy, far = T.sinceFix, home = c.fixed || (p.t ?? now) < c.t0 - 5000 ? null : this.home(c, { ...p, yaw }), r = T.fix({ x: p.x + dx, z: p.z + dz, yaw, level: this.level(T.G, p.y) }), off = r.was && (c.fixed || c.known) ? Math.hypot(r.was.x - p.x - dx, r.was.z - p.z - dz) : null; c.fixed = p.t ?? now; c.y = p.y ?? null; c.H.length = 0; c.miss = off; const bad = off == null ? null : c.start ? off > Math.max(40, far * 0.15) && c.start : off <= 40 && c.bad; if (bad) { this.views.wrong(bad.e, bad.o, now); this.log(c, { 잘못알아봄: 1 }); } c.start = c.bad = c.past = c.next = null; if (home) { c.base = home; this.keep(c); this.emit('home', { x: home.x, y: home.y, z: home.z, yaw: home.yaw, q: 2 }); }
+    const yaw = p.yaw == null ? null : p.yaw + dy, far = T.sinceFix, home = c.fixed || (p.t ?? now) < c.t0 - 5000 ? null : this.home(c, { ...p, yaw }), r = T.fix({ x: p.x + dx, z: p.z + dz, yaw, level: this.level(T.G, p) }), off = r.was && (c.fixed || c.known) ? Math.hypot(r.was.x - p.x - dx, r.was.z - p.z - dz) : null; c.fixed = p.t ?? now; c.y = p.y ?? null; c.H.length = 0; c.miss = off; const bad = off == null ? null : c.start ? off > Math.max(40, far * 0.15) && c.start : off <= 40 && c.bad; if (bad) { this.views.wrong(bad.e, bad.o, now); this.log(c, { 잘못알아봄: 1 }); } c.start = c.bad = c.past = c.next = null; if (home) { c.base = home; this.keep(c); this.emit('home', { x: home.x, y: home.y, z: home.z, yaw: home.yaw, q: 2 }); }
     this.log(c, { 정확: [r1(p.x), r1(p.z), r1(p.y ?? 0), p.yaw == null ? null : r1(p.yaw)], t: (p.t ?? now) - c.t0, 짐작: r.was && [r1(r.was.x), r1(r.was.z), r1(r.was.yaw), r1(r.was.r), +r.was.p.toFixed(2)], 어긋남: off == null ? null : r1(off), 간거리: r1(far) }); if (r.good) { this.know = { ...T.know }; this.emit('know', this.know); } this.emit('anchor'); this.emit('fixed', { off, far }); this.tell(c, true); return off;
   }
   // 한 토막만큼 옮기고, 벽이 뻗은 쪽이 보이면 보는 쪽을 바로잡는다
@@ -36,8 +45,9 @@ class Follow extends EventEmitter {
   }
   tell(c, force) {
     const T = c.T, e = (c.e = T.get()); if (!e) return; const now = this.now(), r = Math.round((c.fixed ? 2 : 4) + 1.7 * e.r); c.sent = now;
+    const lv = e.level ?? 1; if (c.lv == null || force || lv === c.lv) { c.lv = lv; c.ln = 0; } else if (++c.ln > 3) { c.lv = lv; c.ln = 0; } // 층은 1초 가까이 이어서 다를 때만 바꾼다. 계단 어귀에서 화면이 오락가락하지 않게
     const good = c.fixed || c.known ? e.p > 0.5 && r < 80 : e.p > 0.75 && r < 45 && T.sinceFix > 80;
-    this.emit('est', { map: c.map, x: r1(e.x), z: r1(e.z), yaw: Math.round(e.yaw), r, p: +e.p.toFixed(2), level: e.level ?? 1, y: c.y, d: Math.round(T.sinceFix), t: now, from: c.fixed || c.known, seen: !c.fixed && !!c.known, pal: c.fixed ? undefined : c.pal?.name, good }, force);
+    this.emit('est', { map: c.map, x: r1(e.x), z: r1(e.z), yaw: Math.round(e.yaw), r, p: +e.p.toFixed(2), level: c.lv, y: c.y, d: Math.round(T.sinceFix), t: now, from: c.fixed || c.known, seen: !c.fixed && !!c.known, pal: c.fixed ? undefined : c.pal?.name, good }, force);
   }
   // 화면이 확 바뀌면 토막을 나눈다(시작하기 앞의 화면, 소지품 창). 고개를 돌리거나 걷는 대로 그림이 따라 움직인 토막만 풍경으로 치고 기억한다
   cut(c) { c.seg = { lo: c.turn, hi: c.turn, len: c.len, ok: false }; }
@@ -60,7 +70,7 @@ class Follow extends EventEmitter {
   }
   // 처음 찍힌 정확한 위치에서 거슬러 올라가 시작한 자리를 안다. 거기까지 살아남은 짐작들이 거의 다 한 자리(8 m 안)에서 나왔거나, 아직 거의 움직이지 않았을 때만
   home(c, p) {
-    if (!c.first || p.yaw == null) return null; const T = c.T, yaw = p.yaw - c.turn, level = this.level(T.G, p.y); if (c.len < 3) return { x: p.x, z: p.z, y: p.y, yaw, level, seg: c.seg }; if (!T.on || c.known) return null;
+    if (!c.first || p.yaw == null) return null; const T = c.T, yaw = p.yaw - c.turn, level = this.level(T.G, p); if (c.len < 3) return { x: p.x, z: p.z, y: p.y, yaw, level, seg: c.seg }; if (!T.on || c.known) return null;
     const s = Math.max(4, T.sinceFix * 0.06), W = new Map(); let all = 0; for (let i = 0; i < T.n; i++) { const d2 = (T.x[i] - p.x) ** 2 + (T.z[i] - p.z) ** 2, dy = wrap(T.off[i] + T.turn * T.gain[i] - p.yaw), w = T.w[i] * Math.exp(-d2 / (2 * s * s) - (dy * dy) / 200); W.set(T.src[i], (W.get(T.src[i]) || 0) + w); all += w; }
     const q = c.spots[[...W].sort((a, b) => b[1] - a[1])[0][0]]; let m = 0; for (const [k, w] of W) if (q && Math.hypot(c.spots[k].x - q.x, c.spots[k].z - q.z) < 8) m += w; if (!(all > 1e-5) || m / all < 0.85 || q.yaw == null || Math.abs(wrap(q.yaw - yaw)) > 25) return null; return { x: q.x, z: q.z, y: q.y, yaw: q.yaw, r: 3, level: q.level ?? 1, seg: c.seg0 };
   }

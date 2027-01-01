@@ -10,7 +10,7 @@ test('작은 건물은 안에 있다는 것만, 길 위에서는 아무것도', 
   const m = load('customs'), v = view(m), H = new Houses(m); const hut = at(v, H, 83, 3.2, -150).q; assert.equal(hut.h, null); assert.equal(hut.name, '폐가'); assert.equal(at(v, H, 200, 2, 125).q, null); assert.equal(H.name(at(v, H, 183, 7.9, 167).q.h), '3층 기숙사');
 });
 test('이름이 있는 큰 건물마다 층이 있고, 계단이 있는 곳은 위층에서 내려온다', () => {
-  let n = 0; for (const k of ['customs', 'streets-of-tarkov', 'shoreline', 'ground-zero', 'interchange', 'reserve']) { const m = load(k), H = new Houses(m); for (const h of H.list) { n++; assert.ok(h.levels.length); assert.ok(h.long >= h.short); for (const l of h.levels) assert.ok(Number.isFinite(H.y(h, l))); } } assert.equal(n, 48);
+  let n = 0; for (const k of ['customs', 'streets-of-tarkov', 'shoreline', 'ground-zero', 'interchange', 'reserve']) { const m = load(k), H = new Houses(m); for (const h of H.list) { n++; assert.ok(h.levels.length); assert.ok(h.long >= h.short); for (const l of h.levels) assert.ok(Number.isFinite(H.y(h, l))); } } assert.equal(n, 49);
 });
 test('연구소 탈출구가 있는 층', () => {
   const m = load('the-lab'), v = view(m), L = (x, z, lo, hi) => v.levelIn(-x, z, lo, hi); assert.equal(L(-170.5, -218.9, -0.6, 11.7), 1); assert.equal(L(-231.5, -457.8, 0, 12.4), 1); assert.equal(L(-111.8, -408.5, 3.9, 6.9), 2); assert.equal(L(-122.9, -258.3, -4.9, -2.4), -1);

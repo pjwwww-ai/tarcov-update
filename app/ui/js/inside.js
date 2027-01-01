@@ -19,12 +19,12 @@ export class Houses {
     const f = this.floor(level), t = this.r[level]; if (!f || !t) return null;
     for (const [k, L] of [['r', f.rooms], ['s', f.stairs]]) { const i = L.findIndex((r) => inPoly(r.r, x, z)); if (i >= 0) { const h = t[k]?.[i] ?? -1; if (h >= 0) return this.list[h]; } } return null;
   }
-  // 층을 모를 때: 그 자리에 있는 큰 건물과 높이가 가장 가까운 층
-  over(x, y, z) { let best = null, bd = 1e9; for (const f of this.m.floors) { const h = this.exact(x, z, f.level); if (!h) continue; const r = f.rooms.find((q) => inPoly(q.r, x, z)) || f.stairs.find((q) => inPoly(q.r, x, z)), d = Math.abs(y - 1.6 - r.y); if (d < bd) { bd = d; best = { h, level: f.level }; } } return best; }
+  // 층을 모를 때: 그 자리에 있는 큰 건물과 높이가 가장 가까운 층. 지하는 높이가 맞을 때만(땅 위에 서 있는데 지하로 보지 않게)
+  over(x, y, z) { let best = null, bd = 1e9; for (const f of this.m.floors) { const h = this.exact(x, z, f.level); if (!h) continue; const r = f.rooms.find((q) => inPoly(q.r, x, z)) || f.stairs.find((q) => inPoly(q.r, x, z)), d = Math.abs(y - 1.6 - r.y); if (f.level < 1 && d > 2.5 && y < 900) continue; if (d < bd) { bd = d; best = { h, level: f.level }; } } return best; }
   // p: 월드 자리와 층. 큰 건물이면 { h, level }, 작은 건물이면 { h: null, name }, 밖이면 null
   of(p) {
     const m = this.m, h = p.level != null ? this.at(p.x, p.z, p.level) : null; if (h) return { h, level: p.level }; if (m.indoor) return null;
-    const b = m.buildings.find((q) => inPoly(q.r, p.x, p.z)), under = b && p.y < b.b + b.h - 0.6 && p.y > b.b - 1.5; if (under && p.level == null) { const o = this.over(p.x, p.y, p.z); if (o) return { ...o, off: true }; } // 도면에 없는 층
+    const b = m.buildings.find((q) => inPoly(q.r, p.x, p.z)), under = b && p.y < b.b + b.h - 0.6 && p.y > b.b - 1.5; if (under && p.level == null && !m.deep) { const o = this.over(p.x, p.y, p.z); if (o) return { ...o, off: true }; } // 도면에 없는 층
     return under || p.level != null ? { h: null, level: p.level, name: this.near(p.x, p.z, 14) } : null;
   }
   y(h, level) { const f = this.floor(level) || this.floor(h.levels[0]), t = this.r[f.level]?.r || [], r = f.rooms.find((q, i) => t[i] === h.i); return r ? r.y : 0; } // 그 건물 그 층의 바닥 높이

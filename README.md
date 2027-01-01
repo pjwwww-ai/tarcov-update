@@ -108,7 +108,7 @@
 | 스트리트 | 지하에서 5층까지 | tarkov-dev-svg-maps의 `StreetsOfTarkov.svg` |
 | 해안선 | 요양원 지하에서 3층까지 | tarkov-dev-svg-maps의 `Shoreline.svg`. 원본에 빠진 계단 여섯 곳은 re3mr의 요양원 도면에서 옮김 |
 | 인터체인지 | 쇼핑몰 지하 주차장과 1층, 2층 매장. 지하의 안쪽 벽, 기둥, 계단, 스캐브 캠프 통로는 re3mr 주차장 도면에서 옮겼고, 홀 유리문 몇 곳은 어림 | tarkov-dev-svg-maps의 `Interchange.svg`, re3mr의 인터체인지 도면 |
-| 리저브 | 지하 벙커만 | tarkov-dev-svg-maps의 `Reserve.svg` |
+| 리저브 | 지하 벙커 두 층(지휘 벙커, 건물 지하실, D-2)과 창고 벙커 | [re3mr](https://reemr.se/)의 리저브 지하 도면에서 방과 벽을 옮기고, 높이는 게임 안 물건과 스폰 자리 좌표에 맞춤. 창고 벙커는 정확한 도면이 없어 tarkov-dev-svg-maps의 `Reserve.svg` 윤곽과 게임 안 좌표로 어림 |
 | 터미널 | 1층만 | tarkov-dev-svg-maps의 `Terminal.svg` |
 | 연구소 | 지하, 1층, 2층 | tarkov-dev-svg-maps의 `Labs.svg`. 게임 안 물건 좌표 1,585개로 자리를 맞춤 |
 | 미궁 | 1층과 2호실 위층 | re3mr의 미궁 도면을 따라 그림 |

@@ -250,6 +250,7 @@ export function buildScene(m, U, opt = {}) {
     if (roofA.I.length) grp.add((out.roofOut = new T.Mesh(keep(toGeo(roofA)), rmat)));
     if (roofB.I.length) grp.add((out.roofIn = new T.Mesh(keep(toGeo(roofB)), rmat)));
     grp.name = 'buildings'; root.add(grp); out.buildings = grp;
+    if (m.deep) { const F = { P: [], N: [], C: [], I: [] }, c = hex('#2d363d'); for (const b of m.buildings) flatPoly(F, b.r, b.b + 0.1, c); const o = new T.Mesh(keep(toGeo(F)), solid({ side: T.DoubleSide })); o.material.depthTest = o.material.depthWrite = false; o.renderOrder = -1.5; o.visible = false; root.add(o); out.foot = o; } // 깊은 지하를 볼 때 건물 대신 깔아 둘 자국
   }
 
   // ── 굴뚝, 등대, 돔, 철탑 ─────────────────
@@ -290,10 +291,10 @@ export function buildScene(m, U, opt = {}) {
     const mt = keep(ribbonMat(U, frag, uni)); const o = new T.Mesh(g, mt); o.renderOrder = order; o.frustumCulled = false; root.add(o); return o;
   };
   const dm = (f) => { const a = []; for (let i = 0; i < f.length; i += 2) a.push([f[i] / 10, f[i + 1] / 10]); return a; };
-  if (m.rails.length) decal(m.rails.map(dm), 2.6, `float x=abs(vU.y); float tie=step(.5,fract(vU.x/1.1))*step(x,1.2); float rail=1.-smoothstep(.07,.07+px,abs(x-.76)); float far=smoothstep(.3,1.1,px);
+  if (m.rails.length) out.rails = decal(m.rails.map(dm), 2.6, `float x=abs(vU.y); float tie=step(.5,fract(vU.x/1.1))*step(x,1.2); float rail=1.-smoothstep(.07,.07+px,abs(x-.76)); float far=smoothstep(.3,1.1,px);
      c=mix(vec3(.27,.23,.2),vec3(.62,.62,.62),rail); a=mix(max(rail,tie*.8),.45*step(x,1.25),far);`);
   const marks = (m.marks || []).map(dm).concat((m.roads || []).filter((r) => r[r.length - 1] >= 7.5).map((r) => dm(r.slice(0, -1))));
-  if (marks.length) decal(marks, 0.34, `float d=step(fract(vU.x/7.),.45); c=vec3(.80,.79,.72); a=.62*d*(1.-smoothstep(.10,.17,abs(vU.y)))*(1.-smoothstep(.25,1.1,px));`);
+  if (marks.length) out.marks = decal(marks, 0.34, `float d=step(fract(vU.x/7.),.45); c=vec3(.80,.79,.72); a=.62*d*(1.-smoothstep(.10,.17,abs(vU.y)))*(1.-smoothstep(.25,1.1,px));`);
   if (m.border.length) out.border = decal(m.border.map(dm), 1.6, `float d=step(fract(vU.x/5.),.6); c=vec3(.86,.42,.33); a=.55*d*(1.-smoothstep(.35,.8,abs(vU.y)));`, {}, 0.12, 2);
 
   // ── 위험 구역 ───────────────────────────
@@ -351,7 +352,7 @@ export function buildScene(m, U, opt = {}) {
   }
 
   // ── 실내 층 ─────────────────────────────
-  const FL = [pal.floor, '#9a7f4e', '#8a8068', '#66798f', '#8e3b38', '#5f7085', '#6a7278', '#3b4349', '#3f7f7c', '#94803c', '#614b8a', '#85443f', '#96643b', '#41774a', '#4169a3', '#4c7468'].map(hex); // 7 은 도면이 없는 자리, 8부터 14는 '선로의 끝' 안내판의 구역 색, 15 는 물이 찬 통로
+  const FL = [pal.floor, '#9a7f4e', '#8a8068', '#66798f', '#8e3b38', '#5f7085', '#6a7278', '#3b4349', '#3f7f7c', '#94803c', '#614b8a', '#85443f', '#96643b', '#41774a', '#4169a3', '#4c7468', '#8a7355'].map(hex); // 7 은 도면이 없는 자리, 8부터 14는 '선로의 끝' 안내판의 구역 색, 15 는 물이 찬 통로, 16 은 널빤지
   const wallH = m.style === 'ship' ? 2.1 : m.indoor ? 2.6 : 2.4;
   const storey = (f, pick = () => true, peek = false, flat = true) => {
     const S = { P: [], N: [], C: [], I: [] }, W = { P: [], N: [], C: [], I: [] }, G = { P: [], N: [], C: [], I: [] }, X = { P: [], N: [], C: [], I: [] }, of = (k) => (f[k] || []).filter(pick);

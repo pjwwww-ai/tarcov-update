@@ -15,9 +15,26 @@ class Grid {
   constructor(head, cells) { const n = head.nav; Object.assign(this, { w: n.w, h: n.h, r: n.r, x0: head.x0, z0: head.z0, g: cells, size: n.w * n.h, levels: n.levels || [null] }); }
   at(x, z, l = 0) { const i = Math.floor((-x - this.x0) / this.r), j = Math.floor((z - this.z0) / this.r); return i < 0 || j < 0 || i >= this.w || j >= this.h ? 0 : this.g[l * this.size + j * this.w + i]; }
   lay(level) { const i = this.levels.indexOf(level); return i < 0 ? Math.max(0, this.levels.indexOf(1)) : i; }
+  // 그 도형 안의 칸들을 고친다. put(칸, 가장자리인지) 가 새 값
+  fill(rings, put) {
+    const X = [], R = this.r; let lo = 1e9, hi = -1e9; for (const q of rings) for (let i = 1; i < q.length; i += 2) { lo = Math.min(lo, q[i]); hi = Math.max(hi, q[i]); }
+    const span = (j) => { const z = (this.z0 + (j + 0.5) * R) * 10, C = []; for (const q of rings) for (let i = 0, n = q.length / 2, k = n - 1; i < n; k = i++) { const a = q[i * 2 + 1], b = q[k * 2 + 1]; if (a > z !== b > z) C.push(q[i * 2] + ((z - a) * (q[k * 2] - q[i * 2])) / (b - a)); } return C.sort((a, b) => a - b); };
+    const j0 = Math.max(0, Math.floor((lo / 10 - this.z0) / R)), j1 = Math.min(this.h - 1, Math.floor((hi / 10 - this.z0) / R)), I = new Set(); for (let j = j0; j <= j1; j++) { const C = span(j); for (let k = 0; k + 1 < C.length; k += 2) for (let i = Math.max(0, Math.ceil((C[k] / 10 - this.x0) / R - 0.5)); i <= Math.min(this.w - 1, Math.floor((C[k + 1] / 10 - this.x0) / R - 0.5)); i++) I.add(j * this.w + i); }
+    for (const q of I) X.push([q, !(I.has(q - 1) && I.has(q + 1) && I.has(q - this.w) && I.has(q + this.w))]); for (const [q, edge] of X) this.g[q] = put(this.g[q], edge);
+  }
+  // 그 칸이 얼마나 좁은지: 둘레 열여섯 쪽 가운데 3 m 넘게 트인 쪽이 적을수록 크다(0 은 사방이 트임). 좁은 길을 벽에 안 걸리고 지나갔다면 우연이 아니다
+  tight(k) { const T = (this.T ||= new Uint8Array(this.g.length)); if (!T[k]) { const l = Math.floor(k / this.size), q = k - l * this.size, i = q % this.w, j = (q - i) / this.w; let n = 0; for (let a = 0; a < 16; a++) { const x = Math.cos((a * Math.PI) / 8), z = Math.sin((a * Math.PI) / 8); let ok = true; for (let s = 1; ok && s * this.r <= 3; s++) { const u = Math.round(i + x * s), v = Math.round(j + z * s); ok = u >= 0 && v >= 0 && u < this.w && v < this.h && FREE(this.g[l * this.size + v * this.w + u]); } if (ok) n++; } T[k] = 1 + n; } return TIGHT[T[k] - 1]; }
+  // 층을 잇는 계단마다 6 m 안에서 걸어 닿는 칸들: 칸 -> [넘어갈 층, 계단 칸, 1초에 넘어가 볼 몫]
+  mouths() {
+    const M = new Map(), { w, size, g } = this; for (let l = 0; l < this.levels.length; l++) for (const d of [-1, 1]) { const t = l + d; if (t < 0 || t >= this.levels.length) continue; let Q = []; for (let q = 0; q < size; q++) { const c = g[l * size + q]; if (c < 7 || c > 9 || c === (d < 0 ? 8 : 9) || !STEP(g[t * size + q], d > 0)) continue; Q.push([q, q]); }
+      const seen = new Map(Q); for (let n = 0; n * this.r <= DEEP.far && Q.length; n++) { const N = [], p = (d > 0 ? DEEP.down : DEEP.rise) * Math.exp((-n * this.r) / DEEP.near); for (const [q, s] of Q) { const k = l * size + q; if (!(M.get(k)?.[2] >= p)) M.set(k, [t, s, p]); for (const e of [q - 1, q + 1, q - w, q + w]) if (!seen.has(e) && FREE(g[l * size + e])) { seen.set(e, s); N.push([e, s]); } } Q = N; } } return M;
+  }
 }
 const FREE = (c) => c > 0 && c < 20; // 걸을 수 있는 칸
-const SOFT = { 20: 0.985, 30: 0.98, 50: 0.95 }; // 바위, 물, 지뢰: 지도가 거칠어서 막지는 않고 덜 그럴듯하게만 본다
+const TIGHT = Array.from({ length: 17 }, (_, n) => Math.log(16 / Math.max(1, n)));
+const SOFT = { 20: 0.985, 30: 0.98, 43: 0.5, 50: 0.95 }; // 바위, 물, 문 자리를 모르는 벽, 지뢰: 지도가 거칠어서 막지는 않고 덜 그럴듯하게만 본다
+const STEP = (c, up) => c === 5 || c === 7 || c === (up ? 8 : 9); // 계단으로 넘어가 설 수 있는 칸. 길찾기(nav.js)와 같은 규칙
+const DEEP = { down: 2.5, rise: 0.4, keen: 0.2, near: 2.5, far: 6 }; // 흉내 낸 걷기 120판으로 맞춘 값. 리저브: 계단 어귀에서 1초에 내려가 보고 올라가 보는 몫. 땅 위는 막는 벽이 적어 무엇이든 맞아 보이므로 올라가는 쪽을 아낀다. keen: 좁은 길에 맞게 1 m 걸을 때마다 믿음을 더하는 정도. near, far: 어귀로 치는 거리(m)
 
 const NONE = new Uint8Array(72);
 // 벽이 뻗은 쪽들. 1 m 칸마다 거기 있는 벽의 방위(2도 단위 1~90, 0 은 벽이 없음)를 적어 두고, 어느 자리에서 둘러볼 때 어느 쪽에 어떤 벽이 보이는지는 그때그때 셈해 둔다
@@ -29,6 +46,8 @@ class Walls {
   }
   // 맵 파일의 머리에서: 건물 벽과 울타리. 1 m 가 안 되는 짧은 벽은 빼놓는다
   static of(m) { const L = [], line = (r, shut) => { for (let i = 0; i + 1 < r.length / 2 + (shut ? 1 : 0); i++) { const a = i * 2, b = ((i + 1) * 2) % r.length, s = [-r[a] / 10, r[a + 1] / 10, -r[b] / 10, r[b + 1] / 10]; if (Math.hypot(s[2] - s[0], s[3] - s[1]) > 1) L.push(s); } }; for (const b of m.buildings || []) for (const r of b.r) line(r, true); for (const f of m.fences || []) line(f, false); return L.length ? new Walls(L) : null; }
+  // 깊은 지하가 있는 맵(리저브): 땅 위는 건물과 울타리, 지하는 층마다의 벽
+  static deep(m, levels) { const Q = levels.map((l) => (l == null ? Walls.of(m) : Walls.of({ buildings: m.floors.find((f) => f.level === l)?.walls }))); return Q.some(Boolean) ? { view: (x, z, l) => Q[l]?.view(x, z) || NONE } : null; }
   // 실내 맵: 걷기 격자에서 걸을 수 있는 칸과 없는 칸의 경계가 2 m 넘게 곧은 곳을 벽으로 본다. 층마다 따로 둔다
   static grid(G) {
     const { w, h, r } = G, min = Math.round(2 / r), Q = G.levels.map((_, l) => { const L = [], free = (i, j) => i >= 0 && j >= 0 && i < w && j < h && FREE(G.g[l * w * h + j * w + i]), X = (i) => -(G.x0 + i * r), Z = (j) => G.z0 + j * r; const scan = (A, B, cell, put) => { for (let a = 0; a < A - 1; a++) for (let b = 0, s = 0, from = 0; b <= B; b++) { const p = b < B && cell(a, b), q = b < B && cell(a + 1, b), e = p === q ? 0 : p ? 1 : 2; if (e === s) continue; if (s && b - from >= min) L.push(put(a + 1, from, b)); s = e; from = b; } }; scan(h, w, (a, b) => free(b, a), (a, p, q) => [X(p), Z(a), X(q), Z(a)]); scan(w, h, (a, b) => free(a, b), (a, p, q) => [X(a), Z(p), X(a), Z(q)]); return L.length ? new Walls(L, 40) : null; });
@@ -83,11 +102,17 @@ class Tracker {
   // 입자 하나를 h 쪽으로 d 만큼 옮긴다. 벽이면 미끄러지고, 드물게는 뚫고 지나간다(지도에 없는 문이나 틈일 수도 있다)
   hop(i, h, d, dt) {
     const { G } = this, mx = Math.sin(h) * d, mz = Math.cos(h) * d, L = this.lv[i], x = this.x[i], z = this.z[i], c = G.at(x + mx, z + mz, L);
-    if (FREE(c)) { this.x[i] = x + mx; this.z[i] = z + mz; if (c >= 7 && c <= 9 && G.levels.length > 1 && rnd() < dt * 0.35) { const l = L + (c === 8 ? 1 : c === 9 || rnd() < 0.5 ? -1 : 1); if (l >= 0 && l < G.levels.length && FREE(G.at(this.x[i], this.z[i], l))) this.lv[i] = l; } return; }
+    if (FREE(c)) { this.x[i] = x + mx; this.z[i] = z + mz; if (G.levels.length > 1) this.climb(i, L, c, d, dt); return; }
     if (SOFT[c]) { this.x[i] = x + mx * 0.8; this.z[i] = z + mz * 0.8; this.w[i] *= Math.pow(SOFT[c], dt * 10); return; }
     const was = G.at(x, z, L); if (!FREE(was) && !SOFT[was]) { this.x[i] = x + mx; this.z[i] = z + mz; this.w[i] *= Math.pow(0.8, dt * 10); return; } // 이미 벽 안이면 빠져나오게
-    if (FREE(G.at(x + mx, z, L))) { this.x[i] = x + mx; this.w[i] *= Math.pow(0.985, dt * 10); } else if (FREE(G.at(x, z + mz, L))) { this.z[i] = z + mz; this.w[i] *= Math.pow(0.985, dt * 10); }
+    const slip = (m) => Math.pow(G.mouth ? Math.pow(0.93, Math.max(0.2, 1 - Math.abs(m) / d)) : 0.985, dt * 10); // 깊은 지하: 벽에 막혀 못 간 만큼 덜 그럴듯하게
+    if (FREE(G.at(x + mx, z, L))) { this.x[i] = x + mx; this.w[i] *= slip(mx); } else if (FREE(G.at(x, z + mz, L))) { this.z[i] = z + mz; this.w[i] *= slip(mz); }
     else if (rnd() < dt * 1.2) { this.x[i] = x + mx; this.z[i] = z + mz; this.w[i] *= 0.35; } else this.w[i] *= Math.pow(0.93, dt * 10);
+  }
+  // 계단 칸에 있으면 가끔 다른 층으로 넘어가 본다. 깊은 지하가 있는 맵은 계단 어귀에서도(건물 안의 길을 몰라서 계단을 정확히 밟지 못한다)
+  climb(i, L, c, d, dt) {
+    const { G } = this; if (G.mouth) { const k = L * G.size + Math.floor((this.z[i] - G.z0) / G.r) * G.w + Math.floor((-this.x[i] - G.x0) / G.r), m = G.mouth.get(k); this.w[i] *= 1 + DEEP.keen * d * G.tight(k); if (m && rnd() < dt * m[2]) { this.lv[i] = m[0]; this.x[i] = -(G.x0 + ((m[1] % G.w) + rnd()) * G.r); this.z[i] = G.z0 + (Math.floor(m[1] / G.w) + rnd()) * G.r; } return; }
+    if (c < 7 || c > 9 || rnd() >= dt * 0.35) return; const l = L + (c === 8 ? 1 : c === 9 || rnd() < 0.5 ? -1 : 1); if (l >= 0 && l < G.levels.length && STEP(G.at(this.x[i], this.z[i], l), l > L)) this.lv[i] = l;
   }
   // 한 토막이 끝난 뒤: 간 거리를 적고 무게를 고르게 한다
   sum(far, fast) { const { n } = this; this.moved += far; this.sinceFix += far; this.walked = (this.walked || 0) + far - fast; this.ran = (this.ran || 0) + fast; let sum = 0, sq = 0; for (let i = 0; i < n; i++) sum += this.w[i]; if (!(sum > 0)) { this.w.fill(1 / n); sum = 1; } for (let i = 0; i < n; i++) { this.w[i] /= sum; sq += this.w[i] * this.w[i]; } if (1 / sq < n * 0.5) this.draw(); }
@@ -113,10 +138,10 @@ class Tracker {
   }
   // 가장 그럴듯한 무리의 가운데, 퍼진 정도(r), 그 무리가 차지하는 몫(p), 다른 무리들
   get() {
-    if (!this.on) return null; const { n } = this, S = 14, B = new Map(), key = (a, b) => a * 65536 + b; for (let i = 0; i < n; i++) { const a = Math.floor(this.x[i] / S) + 32768, b = Math.floor(this.z[i] / S) + 32768, k = key(a, b); let q = B.get(k); if (!q) B.set(k, (q = { a, b, m: 0, I: [], g: -1 })); q.m += this.w[i]; q.I.push(i); }
+    if (!this.on) return null; const { n } = this, S = 14, B = new Map(), key = (a, b) => a * 65536 + b; for (let i = 0; i < n; i++) { const a = Math.floor(this.x[i] / S) + 32768 + (this.G.mouth ? this.lv[i] * 4096 : 0), b = Math.floor(this.z[i] / S) + 32768, k = key(a, b); let q = B.get(k); if (!q) B.set(k, (q = { a, b, m: 0, I: [], g: -1 })); q.m += this.w[i]; q.I.push(i); }
     const L = [], C = [...B.values()].sort((p, q) => q.m - p.m); for (const q of C) { if (q.g >= 0) continue; const g = L.length, grp = { m: 0, I: [] }, Q = [q]; q.g = g; while (Q.length) { const t = Q.pop(); grp.m += t.m; grp.I.push(...t.I); for (let da = -1; da <= 1; da++) for (let db = -1; db <= 1; db++) { const u = B.get(key(t.a + da, t.b + db)); if (u && u.g < 0) { u.g = g; Q.push(u); } } } L.push(grp); }
     L.sort((p, q) => q.m - p.m); const sum = (g) => { let x = 0, z = 0, sx = 0, cy = 0, v = 0; const lv = {}; for (const i of g.I) { const w = this.w[i] / g.m, y = (this.off[i] + this.turn * this.gain[i]) * D2R; x += w * this.x[i]; z += w * this.z[i]; sx += w * Math.sin(y); cy += w * Math.cos(y); lv[this.lv[i]] = (lv[this.lv[i]] || 0) + w; } for (const i of g.I) v += (this.w[i] / g.m) * ((this.x[i] - x) ** 2 + (this.z[i] - z) ** 2); return { x, z, yaw: ((Math.atan2(sx, cy) / D2R) + 360) % 360, r: Math.sqrt(v), p: g.m, level: this.G.levels[+Object.entries(lv).sort((a, b) => b[1] - a[1])[0][0]] }; };
     const top = sum(L[0]); top.alts = L.slice(1, 5).filter((g) => g.m > 0.06).map(sum); top.go = this.sinceFix; return top;
   }
 }
-module.exports = { Tracker, Grid, Walls, wrap, BASE, YAW };
+module.exports = { Tracker, Grid, Walls, wrap, BASE, YAW, DEEP };
