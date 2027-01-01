@@ -30,6 +30,7 @@ export class MapView {
     this.house = null; this.houses = null; this.houseZoom = 1; this.plain = false; // plain: 건물 안이어도 지도를 보여 준다
     this.dyn = new T.Group(); this.scene.add(this.dyn);
     this.labels = opt.labels ? new LabelLayer(opt.labels, this) : null;
+    this.touched = -1e9; this.whole = false; this.sy = this.pend = null; // 사람이 지도를 만진 때, 맵 전체를 보는 중인지, 마지막으로 밖에 있던(또는 찍은) 높이, 바뀌려는 건물
     this.follow = false; this.navDist = opt.navDist || 120; this.northUp = false; this.dirty = true; this.lastRender = 0;
     this.playerObj = makePlayer(this.U); this.playerObj.visible = false; this.dyn.add(this.playerObj);
     this.resize();
@@ -119,7 +120,7 @@ export class MapView {
   // 밝게 남길 네모. 지하 주차장은 밖의 길까지 이어져 보이게 둘레 24 m 를 더 남긴다
   lit() { const h = this.house, e = this.gar && this.level === this.gar.level ? 24 : 0.6; if (h) this.U.uBox.value.set(h.x, h.z, h.long / 2 + e, h.short / 2 + e); }
   // 내가 없어도 건물 안을 들여다보기
-  enter(h, level = h.levels.findLast((l) => this.map.deep && l < 0) ?? h.levels.find((l) => l > 0 && l !== this.gar?.level) ?? h.levels.at(-1)) { this.follow = false; this.onFollow?.(false); this.setHouse(h); this.setFloor(level); this.fly(this.houseCam(h, null), 700); }
+  enter(h, level = h.levels.findLast((l) => this.map.deep && l < 0) ?? h.levels.find((l) => l > 0 && l !== this.gar?.level) ?? h.levels.at(-1)) { this.touched = performance.now(); this.follow = this.whole = false; this.onFollow?.(false); this.setHouse(h); this.setFloor(level); this.fly(this.houseCam(h, null), 700); }
   leave() { const h = this.house; if (!h) return; if (this.follow) { this.plain = true; this.setFollow(true); return; } this.setHouse(null); this.setFloor(null); if (!this.follow) this.fly({ x: h.x, z: h.z, y: this.gy(h.x, h.z), tilt: 54, dist: Math.max(this.cam.dist, 190), shift: 0 }, 600); }
   // 높이로 내가 있는 층 찾기. 건물 밖이면 null. 벽에 붙어 서거나 문턱을 넘는 중이면 한 걸음 옆의 방으로 본다
   levelAt(x, y, z, exact = false) {
@@ -156,7 +157,7 @@ export class MapView {
     const t = Math.tan((this.camera.fov * DEG) / 2), s = Math.sin(tilt * DEG), c = Math.cos(tilt * DEG); let dist = (Math.max(w / a, d * 0.86) / (2 * t)) * (this.exploded ? 1.25 : 1.0), o = 0;
     if (b.one) { dist = Math.max((d * (s * s - t * t * c * c)) / (2 * s * t), (w * (s + t * c)) / (2 * a * t * s)); o = (Math.hypot(dist, c * d) - dist) / (2 * c); } // 층 하나: 가까운 쪽이 더 커 보이는 만큼 물러나고 내려 잡아 네 끝이 다 들어오게
     const x = b.x - Math.sin(h) * o, z = b.z + Math.cos(h) * o, y = m.indoor ? (this.level != null ? this.map.floors.find((f) => f.level === this.level).y : (m.floors[0].y + m.floors.at(-1).y) / 2) : this.gy(x, z);
-    this.follow = false; if (this.house) { this.setHouse(null); this.setFloor(null); } this.fly({ x, z, y, dist, tilt, heading: m.up, shift: 0 }, smooth ? 700 : 0);
+    this.follow = false; this.whole = true; if (this.house) { this.setHouse(null); this.setFloor(null); } this.fly({ x, z, y, dist, tilt, heading: m.up, shift: 0 }, smooth ? 700 : 0);
   }
   fly(to, ms = 600, lin = false) {
     if (!ms) { Object.assign(this.cam, to); this.anim = null; this.touch(); return; }
@@ -165,8 +166,8 @@ export class MapView {
   }
   // 좌표를 화면 가운데로
   focus(x, z, dist = 160, level = undefined) {
-    this.setHouse(null); if (level !== undefined && level !== this.level) this.setFloor(level);
-    this.follow = false; this.fly({ x, z, y: this.floorY(x, z, this.level), dist: Math.min(this.cam.dist, dist), shift: 0 }, 650);
+    this.touched = performance.now(); this.setHouse(null); if (level !== undefined && level !== this.level) this.setFloor(level);
+    this.follow = this.whole = false; this.fly({ x, z, y: this.floorY(x, z, this.level), dist: Math.min(this.cam.dist, dist), shift: 0 }, 650);
   }
   // 건물이 화면에 꽉 차게. 건물의 네 방향 가운데 보던 쪽에 가까운 쪽을 위로 둔다. 아주 큰 건물은 내 둘레만
   houseCam(h = this.house, p = this.player) {
@@ -180,20 +181,22 @@ export class MapView {
     if (this.house) return this.houseCam(); const p = this.player; const tall = clamp(this.camera.aspect, 0.6, 1.8);
     return { x: p.x, z: p.z, y: p.gy + this.lift(this.level), dist: this.navDist, tilt: clamp(33 + (this.navDist - 60) * 0.055, 33, 62), heading: this.northUp ? this.map.up : p.heading, shift: this.northUp ? 0 : 0.42 / Math.max(1, tall * 0.8) };
   }
-  setFollow(on, ms = 700) { this.follow = on && !!this.player; if (this.follow) { const p = this.player; this.setHouse((!this.plain && p.in?.h) || null); if (p.level !== this.level) this.setFloor(p.level); } if (this.follow) this.fly(this.navCam(), ms); this.onFollow?.(this.follow); }
+  setFollow(on, ms = 700) { this.follow = on && !!this.player; if (this.follow) { this.whole = false; const p = this.player; this.setHouse((!this.plain && p.in?.h) || null); if (p.level !== this.level) this.setFloor(p.level); } if (this.follow) this.fly(this.navCam(), ms); this.onFollow?.(this.follow); }
   // 가까이·멀리 키. 큰 건물 안에서는 지도로 넘어가고, 한 바퀴 돌면 건물 보기로 돌아온다
   cycle() { const Z = [60, 110, 200, 360], z = Z.find((q) => q > this.navDist + 1) ?? Z[0]; if (this.player?.in?.h) this.plain = this.house ? true : z > 60 && this.plain; this.navDist = z; this.setFollow(true); }
   setNavDist(d) { if (this.house && this.follow) this.houseZoom = clamp((this.houseZoom * this.navDist) / d, 0.5, 6); else this.navDist = clamp(d, 35, 700); if (this.follow) this.fly(this.navCam(), 300); }
 
   // ── 내 위치 ─────────────────────────────
-  // 화면을 보고 짐작한 자리에는 높이가 없다. 땅이나 그 층 바닥에 놓고, 큰 건물 안이면 마지막에 안 높이를 이어 쓴다
-  soft(p) { const x = -p.x, z = p.z; if (this.map.indoor) return { y: this.floorY(x, z, p.level) - this.lift(p.level) + 1.5, level: p.level }; if (this.map.deep) { const r = p.level > 0 || p.level == null ? roomAt(this.map.floors.find((f) => f.level === 1), x, z) : { y: this.floorY(x, z, p.level) }; return r && !(p.level > 0 && p.y > r.y + 5) ? { y: r.y + 1.6, level: p.level ?? 1 } : { y: this.gy(x, z) + 1.7, level: null }; } const y = p.y ?? this.gy(x, z) + 1.7; return { y, level: this.levelAt(x, y, z) }; } // 리저브: 지하에 있는지는 따라온 층으로 안다
+  // 화면을 보고 짐작한 자리에는 높이가 없다. 밖에서는 땅 위에 놓고, 건물에 들어서면 들어가기 바로 앞의 땅 높이(안에서 찍었으면 그 높이)로 몇 층인지 안다
+  soft(p, had = this.sy ?? p.y) { const x = -p.x, z = p.z; if (this.map.indoor) return { y: this.floorY(x, z, p.level) - this.lift(p.level) + 1.5, level: p.level }; if (this.map.deep) { const r = p.level > 0 || p.level == null ? roomAt(this.map.floors.find((f) => f.level === 1), x, z) : { y: this.floorY(x, z, p.level) }; return r && !(p.level > 0 && p.y > r.y + 5) ? { y: r.y + 1.6, level: p.level ?? 1 } : { y: this.gy(x, z) + 1.7, level: null }; } const y = p.y != null && p.d < 12 ? p.y : this.roomy(x, z) ? had ?? this.gy(x, z) + 1.5 : this.gy(x, z) + 1.5; return { y, level: this.levelAt(x, y, z) }; } // 리저브: 지하에 있는지는 따라온 층으로 안다
+  // 어느 층이든 그 자리에 도면이 있나
+  roomy(x, z) { return this.map.floors.some((f) => roomAt(f, x, z)); }
   // p.est 가 있으면 짐작한 자리: 어긋날 수 있는 거리만큼 둥근 테를 두르고, 매끄럽게 이어 움직인다
   setPlayer(p, ms = 900) {
-    if (!p) { this.player = null; this.playerObj.visible = false; this.U.uPlayer.value.w = 0; this.follow = false; this.setRing(null); this.touch(); return; }
+    if (!p) { this.player = null; this.playerObj.visible = false; this.U.uPlayer.value.w = 0; this.follow = false; this.sy = this.pend = null; this.setRing(null); this.touch(); return; }
     const soft = p.est != null && this.map ? this.soft(p) : null, w = { x: -p.x, z: p.z, y: soft ? soft.y : p.y, heading: yawToHeading(p.yaw), t: p.t, est: p.est ?? null };
     const lev = soft ? soft.level : this.levelAt(w.x, w.y, w.z), old = this.player;
-    w.level = lev; w.in = this.houses.of(w); if (w.in?.off) w.level = w.in.level; if (!w.in?.h) this.plain = false; this.player = w; if (this.follow || !old) { this.setHouse((!this.plain && w.in?.h) || null); if (w.level !== this.level) this.setFloor(w.level); }
+    w.level = lev; w.in = this.houses.of(w); if (w.in?.off) w.level = w.in.level; if (!soft || !this.roomy(w.x, w.z)) this.sy = w.y; if (soft && old?.est != null) this.steady(w, old); else this.pend = null; if (!w.in?.h) this.plain = false; this.player = w; if (this.follow || !old) { this.setHouse((!this.plain && w.in?.h) || null); if (w.level !== this.level) this.setFloor(w.level); }
     this.placePlayer(); this.playerObj.visible = true; this.setRing(p.est > 4 ? w : null, p.est);
     if (old && ms && Math.hypot(old.x - w.x, old.z - w.z) < 400) this.move = { from: this.shown && soft ? this.shown : old, t0: performance.now(), ms, lin: !!soft }; else this.move = null;
     if (this.follow) this.fly(this.navCam(), old ? ms : 0, !!soft);
@@ -204,7 +207,7 @@ export class MapView {
   setMates(L, onPick) {
     const M = this.mates || (this.mates = new Map()), keep = new Set(L.map((f) => f.id)), at = performance.now(); for (const [id, m] of M) if (!keep.has(id)) { this.dropMate(m); M.delete(id); }
     for (const f of L) {
-      const s = f.p.y == null || this.map.indoor || (this.map.deep && f.p.est) ? this.soft(f.p) : { y: f.p.y, level: this.levelAt(-f.p.x, f.p.y, f.p.z) }, x = -f.p.x, z = f.p.z, level = s.level, y = (level != null ? this.floorY(x, z, level) - this.lift(level) : Math.max(this.gy(x, z), s.y - 1.7)), look = [f.color, !!f.over, f.p.yaw != null].join(); let m = M.get(f.id); if (m && m.look !== look) { this.dropMate(m); m = null; }
+      const s = f.p.y == null || this.map.indoor || (this.map.deep && f.p.est) ? this.soft(f.p, f.p.y) : { y: f.p.y, level: this.levelAt(-f.p.x, f.p.y, f.p.z) }, x = -f.p.x, z = f.p.z, level = s.level, y = (level != null ? this.floorY(x, z, level) - this.lift(level) : Math.max(this.gy(x, z), s.y - 1.7)), look = [f.color, !!f.over, f.p.yaw != null].join(); let m = M.get(f.id); if (m && m.look !== look) { this.dropMate(m); m = null; }
       if (!m) { m = { look, obj: makeMate(f.color, f.over, f.p.yaw != null), label: { cls: `mate${f.over ? ' over' : ''}`, html: '<i></i><span></span>', pr: 40, force: true, anyLevel: true, up: 0 } }; this.dyn.add(m.obj); M.set(f.id, m); } const h = yawToHeading(f.p.yaw ?? 0), to = { x, y, z, h }; m.from = m.now && Math.hypot(m.now.x - x, m.now.z - z) < 60 ? { ...m.now } : to; m.to = to; m.t0 = at; m.level = level; m.r = f.p.est ? f.p.r : 0; m.f = f;
     }
     const sig = L.map((f) => [f.id, f.name, f.color, f.note, !!f.over].join()).join('|'); if (sig !== this.mateSig) { this.mateSig = sig; this.labels?.set(L.map((f) => { const m = M.get(f.id), l = m.label; l.label = f.note ? `${f.name} · ${f.note}` : f.name; l.html = `<i style="background:${f.color}"></i><span></span>`; l.click = onPick && ((e) => { e.stopPropagation(); onPick(f); }); return l; }), 'mates'); } this.placeMates(at); this.touch();
@@ -218,6 +221,8 @@ export class MapView {
     if (this.ring) { this.dyn.remove(this.ring); this.ring.geometry.dispose(); this.ring.material.dispose(); this.ring = null; } if (!w || !this.map) return; const L = []; for (let i = 0; i <= 40; i++) { const a = (i / 40) * Math.PI * 2; L.push([w.x + Math.cos(a) * r, w.z + Math.sin(a) * r]); }
     const up = this.map.indoor || w.level != null, y = (x, z) => (up ? this.floorY(x, z, w.level) + 0.2 : this.gy(x, z)), wd = clamp(this.cam.dist * 0.006, 0.35, 5); const o = new T.Mesh(ribbonGeo([L], wd, y, Math.max(1.5, r / 5), 0.3), ribbonMat(this.U, 'c=vec3(.36,.68,1.); a=.75*(1.-smoothstep(.6,1.,abs(vU.y)/uWd*2.));', { uWd: { value: wd } }, { depthTest: false })); o.renderOrder = 17; o.frustumCulled = false; this.dyn.add(o); this.ring = o;
   }
+  // 짐작한 자리가 문턱에서 안팎으로 오락가락할 때 지도가 깜빡이지 않게, 건물이나 층은 1초 가까이 이어서 달라야 바꾼다
+  steady(w, old) { const k = (p) => `${p.in?.h?.i ?? ''}/${p.level}`, a = k(w), t = performance.now(); if (a === k(old)) { this.pend = null; return; } if (this.pend?.k !== a) this.pend = { k: a, t }; if (t - this.pend.t < 900) { w.in = old.in; w.level = old.level; } else this.pend = null; }
   placePlayer() {
     const p = this.player, tall = this.map.deep && p.level != null && roomAt(this.map.floors.find((f) => f.level === p.level), p.x, p.z)?.h; p.gy = tall ? p.y - 1.6 : p.level != null ? this.floorY(p.x, p.z, p.level) - this.lift(p.level) : Math.max(this.gy(p.x, p.z), p.y - 1.7);
     this.putPlayer(p.x, p.gy + this.lift(p.level), p.z, p.heading);
@@ -324,11 +329,11 @@ export class MapView {
   controls(el = this.canvas) {
     const P = new Map(); let mode = null, last = null, moved = 0, pinch = null;
     const pan = (dx, dy) => { const c = this.cam, k = (2 * c.dist * Math.tan((this.camera.fov * DEG) / 2)) / this.h, h = c.heading * DEG, a = -dx * k, b = (dy * k) / Math.max(0.35, Math.sin(c.tilt * DEG)); c.x += Math.cos(h) * a + Math.sin(h) * b; c.z += Math.sin(h) * a - Math.cos(h) * b; const m = this.map; c.x = clamp(c.x, m.x0 - 60, m.x0 + m.w + 60); c.z = clamp(c.z, m.z0 - 60, m.z0 + m.d + 60); if (!m.indoor) c.y += (this.base(c.x, c.z) - c.y) * 0.25; };
-    const free = () => { this.anim = null; if (this.follow) { this.follow = false; this.cam.x = this.U.uFocus.value.x; this.cam.z = this.U.uFocus.value.z; this.cam.shift = 0; this.onFollow?.(false); } };
+    const free = () => { this.anim = null; this.whole = false; if (this.follow) { this.follow = false; this.cam.x = this.U.uFocus.value.x; this.cam.z = this.U.uFocus.value.z; this.cam.shift = 0; this.onFollow?.(false); } };
     el.addEventListener('contextmenu', (e) => e.preventDefault());
-    el.addEventListener('pointerdown', (e) => { if (!this.map) return; el.setPointerCapture(e.pointerId); P.set(e.pointerId, [e.offsetX, e.offsetY]); moved = 0; last = [e.offsetX, e.offsetY]; mode = e.button === 2 || e.button === 1 || e.ctrlKey || e.shiftKey ? 'turn' : 'pan'; pinch = null; });
+    el.addEventListener('pointerdown', (e) => { if (!this.map) return; this.touched = performance.now(); el.setPointerCapture(e.pointerId); P.set(e.pointerId, [e.offsetX, e.offsetY]); moved = 0; last = [e.offsetX, e.offsetY]; mode = e.button === 2 || e.button === 1 || e.ctrlKey || e.shiftKey ? 'turn' : 'pan'; pinch = null; });
     el.addEventListener('pointermove', (e) => {
-      if (!P.has(e.pointerId)) return; const prev = P.get(e.pointerId); P.set(e.pointerId, [e.offsetX, e.offsetY]);
+      if (!P.has(e.pointerId)) return; this.touched = performance.now(); const prev = P.get(e.pointerId); P.set(e.pointerId, [e.offsetX, e.offsetY]);
       if (P.size === 2) { const [a, b] = [...P.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), g = Math.atan2(b[1] - a[1], b[0] - a[0]), mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2; if (pinch) { free(); this.cam.dist = clamp((this.cam.dist * pinch.d) / d, 30, 3200); this.cam.heading -= (g - pinch.g) / DEG; pan(mx - pinch.mx, my - pinch.my); this.touch(); } pinch = { d, g, mx, my }; moved += 9; return; }
       const dx = e.offsetX - prev[0], dy = e.offsetY - prev[1]; moved += Math.abs(dx) + Math.abs(dy); if (moved < 4) return; free();
       if (mode === 'pan') pan(dx, dy); else { this.cam.heading += dx * 0.32; this.cam.tilt = clamp(this.cam.tilt + dy * 0.22, 18, 89.5); } this.touch();
@@ -336,7 +341,7 @@ export class MapView {
     const up = (e) => { if (P.has(e.pointerId) && moved < 5 && P.size === 1 && e.button === 0) this.onTap?.(e.offsetX, e.offsetY, e); P.delete(e.pointerId); pinch = null; };
     el.addEventListener('pointerup', up); el.addEventListener('pointercancel', (e) => P.delete(e.pointerId));
     el.addEventListener('wheel', (e) => {
-      e.preventDefault(); if (!this.map) return; const f = Math.exp(clamp(e.deltaY, -120, 120) * 0.0016);
+      e.preventDefault(); if (!this.map) return; this.touched = performance.now(); const f = Math.exp(clamp(e.deltaY, -120, 120) * 0.0016);
       if (this.follow) { this.setNavDist(this.navDist * f); return; } free(); const c = this.cam, a = this.pick(e.offsetX, e.offsetY), d0 = c.dist; c.dist = clamp(c.dist * f, 25, 3200);
       if (a) { const k = 1 - c.dist / d0; c.x += (a.x - c.x) * k; c.z += (a.z - c.z) * k; if (!this.map.indoor) c.y += (this.base(c.x, c.z) - c.y) * 0.3; } this.touch();
     }, { passive: false });

@@ -5,6 +5,7 @@
 const { Lines, thin } = require('./lines'), { Floor } = require('./floor'), { zoom, tilt } = require('./zoom');
 const D = Math.PI / 180, SPAN = 38, CON = 9; // 한 장에 많아야 50도, 보통 그림의 또렷한 정도
 const RING = []; for (let y = -7; y <= 7; y++) for (let x = -10; x <= 10; x++) RING.push([x, y]); RING.sort((a, b) => a[0] ** 2 + a[1] ** 2 - b[0] ** 2 - b[1] ** 2); RING.splice(0, RING.length, ...RING.flat()); // 점을 찾아볼 자리들(가까운 곳부터)
+const RUSH = 5; // 0.05초에 이만큼(도) 넘게 돌면 다음 장을 서둘러 본다
 const DIR = 180, FQ = 0.15, side = (a) => (a > 180 ? a - 360 : a <= -180 ? a + 360 : a); // 벽이 뻗은 쪽의 칸(1도), 땅 무늬가 겹쳤다고 볼 정도
 class Eye {
   constructor({ w = 320, h = 180, fov = 54, mask = [] } = {}) {
@@ -36,8 +37,9 @@ class Eye {
     for (let v = 0; v < CH; v++) { const y0 = Math.max(0, v - 3) * W, y1 = Math.min(CH, v + 4) * W; let s = 0, n = 0; for (let u = 0; u < CW; u++) { const k = v * CW + u; if (!m[k]) continue; const x0 = Math.max(0, u - 3), x1 = Math.min(CW, u + 4); O[k] -= (S[y1 + x1] - S[y0 + x1] - S[y1 + x0] + S[y0 + x0]) / (C[y1 + x1] - C[y0 + x1] - C[y1 + x0] + C[y0 + x0]); e += Math.abs(O[k]); all++; s += O[k]; n++; } s /= n || 1; for (let u = 0; u < CW; u++) if (m[v * CW + u]) O[v * CW + u] -= s; } // 지평선처럼 옆으로 똑같은 것은 뺀다. 어느 쪽으로 돌아도 맞아 보이기 때문이다
     const con = e / (all || 1); e = con + 0.5 * G; for (let k = 0; k < N; k++) O[k] = Math.max(-3, Math.min(3, O[k] / e)); R.O = O; R.m = m; R.top = top; R.i = i; R.e = e; R.con = con; return R;
   }
-  reset() { this.lens(0); this.zh = []; this.zr = []; this.rn = this.zev = null; this.cut = 0; this.looks = 0; this.ti = -1; this.pv = 9; this.zn = [0.01, 0.16]; this.roll = this.upn = this.noup = this.slope = this.lv = this.go = 0; this.fast.fill(0); this.M.set(this.M0); this.P = null; this.A = null; this.Y = 0; this.keys = []; this.n = 0; this.gone = 0; this.lost = 0; this.g = [0, 0]; this.pitch = -3; this.mem = new Array(8).fill(0.4); }
-  pause() { this.P = null; this.A = null; } // 게임이 뒤로 간 동안에는 보지 않는다. 그동안은 돌지 않은 것으로 친다
+  reset() { this.lens(0); this.zh = []; this.zr = []; this.rn = this.zev = null; this.cut = 0; this.rush = 0; this.looks = 0; this.ti = -1; this.pv = 9; this.zn = [0.01, 0.16]; this.roll = this.upn = this.noup = this.slope = this.lv = this.go = 0; this.fast.fill(0); this.M.set(this.M0); this.P = null; this.A = null; this.Y = 0; this.keys = []; this.n = 0; this.gone = 0; this.lost = 0; this.g = [0, 0]; this.pitch = -3; this.mem = new Array(8).fill(0.4); }
+  // 마우스를 확 채면 0.05초에 40도 넘게 돈다. 두 장이 겹치는 곳이 거의 없으면 얼마나 돌았는지 알 수 없으므로, 빨리 도는 동안과 놓친 직후에는 다음 장을 서둘러 보아야 한다
+  get hurry() { return this.t1 < this.rush; }
   anchor() { this.lost = 0; this.keys = []; this.cut = this.n; for (const h of this.zh) h.raw = h.val = 0; } // 정확한 위치를 알게 되면 되찾을 것도, 그 앞의 각도를 고칠 것도 없다
   // 둘레는 다 움직이는데 혼자 그대로인 칸은 화면에 붙박인 글자나 그림이다. 견줄 때 뺀다
   stuck(P, F) {
@@ -116,8 +118,9 @@ class Eye {
   /* 새 그림 한 장(t 는 ms). 돈 각도는 장마다 어림해 이어 붙이고, 0.1초마다 한 번 점을 따라가 다듬는다. 그 사이에는 null.
      돌아온 값: dt 초, dyaw 오른쪽으로 돈 각도, dpitch 위로 든 각도, sure 돈 각도가 맞을 그럴듯함(0~1), lost 놓침, fix 놓쳤던 것을 되찾아 더할 각도, drop 되찾기를 그만둠, idle 그림이 멈춰 있음(소지품 창), see 움직인 쪽을 믿을 만함, dir 움직인 쪽(도, 0 앞, 90 오른쪽, null 멈춤), v 빠르기 ÷ 눈높이(1/초), fq 땅 무늬가 겹친 정도(클수록 v 가 정확하다), half 점으로는 못 풀고 땅 무늬로 풀었음, pitch 고개를 든 각도, W·wide 벽이 뻗은 쪽의 표와 그 표가 옆으로 담는 각도 */
   feed(Yb, st = this.w, t = (this.tick = (this.tick || 0) + 100)) {
-    const F = this.prep(Yb, st), P = this.P; this.light(F); this.P = F; if (!P) { this.Q = F; this.A = null; this.g = [0, 0]; this.t1 = this.tQ = t; return null; }
-    this.stuck(P, F); if (Math.abs(this.pitch - this.ti * 3) > 2) this.ti = tilt(this.pitch); for (const f of new Set([P, this.Q, F])) if (f.i !== this.ti) this.wrap(f, this.ti); let g = this.coarse(P, F); const A = this.A || (this.A = { yaw: 0, pitch: 0, c: 1, q: 1, n: 0 }); A.yaw += g.yaw; A.pitch += g.pitch; A.c = Math.min(A.c, g.c); A.q = Math.min(A.q, g.q); A.n++; const gt = (t - this.t1) / 50; this.t1 = t; this.g = g.q ? [(g.yaw * 0.75) / Math.max(1, gt), (g.pitch * 0.3) / Math.max(1, gt)] : [0, 0];
+    const F = this.prep(Yb, st), P = this.P; this.light(F); this.P = F; if (!P) { this.Q = F; this.A = null; this.sp = [0, 0]; this.t1 = this.tQ = t; return null; }
+    const gt = Math.max(0.1, (t - this.t1) / 50), by = Math.min(1.5, gt); this.g = [this.sp[0] * 0.75 * by, this.sp[1] * 0.3 * by]; this.t1 = t; // 바로 앞에 돌던 빠르기(0.05초에 몇 도)로 이번에 돌았을 만큼을 미리 짐작한다
+    this.stuck(P, F); if (Math.abs(this.pitch - this.ti * 3) > 2) this.ti = tilt(this.pitch); for (const f of new Set([P, this.Q, F])) if (f.i !== this.ti) this.wrap(f, this.ti); let g = this.coarse(P, F); const A = this.A || (this.A = { yaw: 0, pitch: 0, c: 1, q: 1, n: 0 }); A.yaw += g.yaw; A.pitch += g.pitch; A.c = Math.min(A.c, g.c); A.q = Math.min(A.q, g.q); A.n++; this.sp = g.q ? [g.yaw / gt, g.pitch / gt] : [0, 0]; if (!g.q || Math.abs(g.yaw) / gt > RUSH) this.rush = t + 90;
     if (t - this.tQ < 85 && Math.abs(A.yaw) < 26) return null; const Q = this.Q, dt = (t - this.tQ) / 1000; this.Q = F; this.tQ = t; this.A = null; g = A; if (g.q < 1 && A.n > 1) { const q = this.coarse(Q, F, [0, 0]); if (q.q > g.q || (q.q === g.q && q.c > g.c + 0.1)) g = q; } // 사이의 한 장이 어그러졌으면 건너뛰어 견준다
     this.cover(); const V = this.n % 3 === 0 || this.pv > 4 ? this.look(F, g) : null; // 고개 각도가 확실하면 가끔만
     // 어림이 흐릿하면 안 돌았다고도, 다음으로 그럴듯한 만큼 돌았다고도 놓아 보고, 점들이 가장 많이 들어맞는 쪽을 고른다

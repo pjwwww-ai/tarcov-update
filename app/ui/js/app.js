@@ -93,9 +93,15 @@ async function openMap(k) {
 }
 let planT, planAt = 0, planD = 0; function replan(ms = 0) { clearTimeout(planT); planT = setTimeout(async () => { if (!loaded) return; planAt = performance.now(); planD = S.est?.d ?? 0; await guide.plan(S, D); marks(); if (ui.tab === 'map') tab(true); }, ms); }
 function marks() { if (loaded) view.labels.set(pins(S, D, loaded, guide, { onPick: showPop }), 'pins'); }
+// 레이드 중에는 이 창을 만질 수 없으므로 지도가 알아서 나를 따라온다. 큰 건물에 들어서거나 층이 바뀌면 바로 그 층을, 위치를 찍으면 내 자리를 보여 준다.
+// 지도를 옮겨 놓고 20초 동안 만지지 않아도 내 자리로 돌아온다. 맵 전체를 보던 중이었으면 건물에서 나올 때 다시 맵 전체로
+let spot = null, back = false; function lead(exact) {
+  const p = view.player, q = p ? (p.in?.h ? `${p.in.h.i}/${p.level}` : '') : null, was = spot, idle = performance.now() - view.touched; spot = q; if (q == null || S.raid?.state !== 'in') { back = false; return; } if (idle < 5000) { back = false; return; }
+  if (view.follow) { if (back && was && !q) { back = false; view.fit(); } return; } const go = (q !== was && was != null && (q || view.house)) || (exact && !view.whole) || (!view.whole && idle > 20e3); if (go) { back = view.whole; closePop(); view.setFollow(true); }
+}
 // 화면을 보고 따라온 자리로 옮긴다. 길은 이미 찾아 둔 것 위에서 이어 가고, 벗어나거나 꽤 걸었을 때만 다시 찾는다
 let trailAt = 0; function walk() {
-  const p = loaded && here(loaded); if (!p || p.est == null) { if (loaded && view.ring) { view.setPlayer(p, 0); last(); if (S.est && !S.est.good && !phone) lost(S); } return; } const first = !view.player; view.setPlayer(p, first ? 0 : 240); if (first) view.setFollow(true); const t = performance.now(); if (t - trailAt > 2000) { trailAt = t; trail(); }
+  const p = loaded && here(loaded); if (!p || p.est == null) { if (loaded && view.ring) { view.setPlayer(p, 0); last(); if (S.est && !S.est.good && !phone) lost(S); } return; } const first = !view.player; view.setPlayer(p, first ? 0 : 240); if (first) view.setFollow(true); lead(false); const t = performance.now(); if (t - trailAt > 2000) { trailAt = t; trail(); }
   if ((!guide.move(p) && t - planAt > 2500) || (Math.abs((S.est.d ?? 0) - planD) > 25 && t - planAt > 6000)) replan(); last(); dirty();
 }
 const trail = () => { if (loaded && S.pos?.map === loaded && S.trail?.length > 1) view.setTrail(S.trail.map((p) => [-p[0], p[1], view.map.deep ? p[3] ?? (p[2] ? view.levelAt(-p[0], p[2], p[1]) : null) : null])); };
@@ -158,7 +164,7 @@ let began = 0; function patch(p) {
   if ('pace' in p) dirty();
   if (p.quest || p.plan || p.settings || p.D || p.raid !== undefined || p.pos !== undefined) replan(p.pos ? 0 : 30);
   if (p.soon?.map) openMap(p.soon.map); if (p.map && (S.raid || !loaded)) openMap(p.map); if (S.raid?.t0 && began !== S.raid.t0) { began = S.raid.t0; if (!phone && ui.tab !== 'map' && !ui.busy) go('map'); } // 레이드가 시작되면 지도 쪽으로 넘긴다
-  if ('pos' in p) { if (p.pos && p.pos.map !== loaded) openMap(p.pos.map); else if (p.pos) { const first = !view.player; view.setPlayer(p.pos, first ? 0 : 900); trail(); if (first || view.follow) view.setFollow(true); anim = performance.now() + 4000; hud(); if (!phone && !S.settings.overlay.on) setTimeout(() => talk(S, guide.info), 500); } else { view.setPlayer(null); view.setTrail(null); hud(); } }
+  if ('pos' in p) { if (p.pos && p.pos.map !== loaded) openMap(p.pos.map); else if (p.pos) { const first = !view.player; view.setPlayer(p.pos, first ? 0 : 900); trail(); if (first || view.follow) view.setFollow(true); lead(true); anim = performance.now() + 4000; hud(); if (!phone && !S.settings.overlay.on) setTimeout(() => talk(S, guide.info), 500); } else { view.setPlayer(null); view.setTrail(null); hud(); } }
   if (p.friends || 'raid' in p) mates(true); if ('est' in p) { walk(); if (S.friends?.list?.length) mates(); } if ('raid' in p || 'soon' in p || p.game || p.update || p.link !== undefined || p.D) bar(); if (p.peek || ('raid' in p && !p.pos)) hud(); if (p.skip) skip(); if (p.key === 'zoom') { view.cycle(); mem.nav = view.navDist; save(); } if (p.key === 'all') view.follow ? view.fit() : view.setFollow(true); if (p.settings) quality();
   if (p.toast) { const r = (S.raids || []).find((x) => x.id === p.toast.raid); toast(p.toast.text, p.toast.kind, p.toast.ms, p.toast.kind === 'ask' && r && !phone ? [['살았음', () => act('raid', { id: r.id, result: 'survived' })], ['죽었음', () => act('raid', { id: r.id, result: 'dead' })]] : []); }
   if ((p.news || WATCH[ui.tab].some((k) => k in p)) && !(['setup', 'friend'].includes(ui.tab) && ui.busy)) tab(true);
