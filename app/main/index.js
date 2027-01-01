@@ -241,6 +241,6 @@ app.whenReady().then(async () => {
   win = makeWindows({ ROOT, cfg, S, saveCfg, note, onClose: () => { if (!cfg.data.tray) quit(); else if (!cfg.data.trayTold) { saveCfg({ trayTold: true }); win.tray?.displayBalloon?.({ title: '타르코프 내비', content: '창을 닫아도 계속 켜져 있습니다. 끄려면 오른쪽 아래 아이콘을 눌러 주세요.' }); } }, quit: () => quit(), toggle: () => DO.overlay(), hidden: process.argv.includes('--hidden') });
   S.data = { at: data.load(S.mode).at, mode: S.mode, busy: false, v: 1 }; bindKeys(); friends.set(cfg.data.friend); screen.on('display-metrics-changed', () => win.layout(gameDisplay()));
   await locate(); shots.start(); watcher.start(); set({ looks: views.size }); setInterval(tick, 400); setInterval(calm, 30e3); setTimeout(calm, 4000);
-  setTimeout(() => { refresh(); updater.check(true); }, ENV.NAVI_FEED ? 1500 : 6000); setInterval(() => { updater.check(true); refresh(); }, 3 * 36e5); if (cfg.data.lan.on) phone(true); autostart();
+  setTimeout(() => { refresh(); updater.check(true); }, ENV.NAVI_FEED ? 1500 : 6000); setInterval(() => { updater.check(true); refresh(); }, 36e5); if (cfg.data.lan.on) phone(true); autostart();
   note('시작', VERSION, `런타임 ${BOOT.runtime || '-'}`, `앞창 확인 ${front.ready}`, `기록 ${logs}`);
 });
