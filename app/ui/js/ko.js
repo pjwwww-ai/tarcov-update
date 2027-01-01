@@ -49,6 +49,13 @@ const L = {
   Resort: '요양원', 'Weather Station': '기상대', 'Radio Tower': '무선탑', Swamp: '늪지 마을', Village: '마을', 'Tank Bridge': '전차 다리', Pier: '부두', 'Scav Island': '스캐브 섬', 'Bus Stop': '버스 정류장', Bunker: '벙커', Crane: '크레인', 'Scav Farm': '스캐브 농장', 'West Wing': '서관', 'East Wing': '동관', Admin: '본관',
   // 삼림
   Sawmill: '제재소', 'Scav Town': '스캐브 마을', 'Old Sawmill': '옛 제재소', 'Cultist Village': '컬티스트 마을', 'USEC Camp': 'USEC 캠프', 'Military Camp': '군 캠프', Ponds: '연못', Checkpoint: '검문소', Shack: '판잣집', Lumber: '목재 더미', "Jaeger's Camp": '예거 캠프', 'Sniper Rock': '저격 바위', Convoy: '호송대',
+  // 스위치, BTR 정류장, 위험 지역
+  'ZB-013 Power Switch': 'ZB-013 전원 스위치', 'Lightkeeper Switch': '등대지기 스위치', 'Bunker Hermetic Door Power Switch': '벙커 밀폐문 전원 스위치', 'D-2 Power Switch': 'D-2 전원 스위치', 'D-2 Door Switch': 'D-2 문 스위치', 'Mall Main Power Switch': '쇼핑몰 주 전원 스위치',
+  'Non-Kiba Alarms Switch': '경보 스위치 (키바 제외)', 'Alarms Switch': '경보 스위치', 'Saferoom Exfil Switch': '세이프룸 탈출구 스위치', 'Saferoom Exfil Unlock Switch': '세이프룸 탈출구 잠금 푸는 스위치', 'Object 14 Container Switch': '오브젝트 14 컨테이너 스위치',
+  'Med Elevator Power Button': '의료동 승강기 전원', 'Med Elevator Call Button': '의료동 승강기 부르기', 'Med Elevator Extract Button': '의료동 승강기 탈출 단추', 'Main Elevator Power Button': '중앙 승강기 전원', 'Main Elevator Call Button': '중앙 승강기 부르기', 'Main Elevator Extract Button': '중앙 승강기 탈출 단추',
+  'Cargo Elevator Power Button': '화물 승강기 전원', 'Cargo Elevator Call Button': '화물 승강기 부르기', 'Cargo Elevator Extract Button': '화물 승강기 탈출 단추', 'Hangar Gate Switch': '격납고 문 스위치', 'Parking Gate Switch': '주차장 문 스위치', 'Water Level Switch': '물 높이 스위치', 'Sewage Conduit Pump Button': '하수구 펌프 단추',
+  'Alarm Switch': '경보 스위치', 'Containment Block Power Switch': '격리 구역 전원 스위치', 'Sealed Door': '밀폐문', 'Fire Trap Switch': '불 함정 스위치', 'Toxic Pool Trap Switch': '독 웅덩이 함정 스위치', 'Toxic Puddle Trap Switch': '독성 물 함정 스위치', 'Shotgun Trap Switch': '산탄 함정 스위치', 'Steam Trap Switch': '증기 함정 스위치',
+  Junction: '갈림길', 'Train Depot': '기차 차고', 'Sunken village': '물에 잠긴 마을', 'Rodina Cinema': '로디나 영화관', Tram: '전차', 'Old Scav Checkpoint': '옛 스캐브 검문소', 'Collapsed Crane': '무너진 크레인', 'City Center': '도심', Hazard: '위험 지역',
 };
 export const ko = (t) => { const k = t.replace(/\s+/g, ' ').trim(); return L[k] || L[k.replace(/ #?\d+$/, '')] || k; };
 // 직접 채운 이름표 (원래 지도에 없는 맵). 월드가 아니라 게임 좌표 x, z

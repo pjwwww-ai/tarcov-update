@@ -2,7 +2,7 @@
 import { Nav, nextTurn } from './nav.js';
 import { toWorld, yawToHeading, angDiff, inPoly } from './view.js';
 import { ic, dist } from './util.js';
-import { FLOOR } from './ko.js';
+import { FLOOR, ko } from './ko.js';
 import { gate, isScav, pickExit } from './exits.js';
 import { length, legs, short } from './inside.js';
 
@@ -100,8 +100,8 @@ export function pins(S, D, key, g, { onPick, big } = {}) {
     if (L.boss) for (const f of foes(M)) put(f.p, 'boss', ic('skull', 13, 2.2), `${f.name}${f.top && f.top < 100 ? ` ${f.top}%` : ''}`, { pr: 7, data: { kind: 'boss', f } });
     if (L.stash) for (const s of M.st || []) put(s, 'stash mini', ic('jar', 13, 2.2), '', { pr: 2, dot: 420, data: { kind: 'stash', s, text: '장독대' } });
     if (L.lock) for (const l of M.lock) put(l, 'lock mini', ic('lock', 12, 2.4), '', { pr: 3, max: m.indoor ? 1e9 : 520, data: { kind: 'lock', l, text: l.key } });
-    if (L.switch) for (const s of M.sw) put(s, 'sw', ic('bolt', 13, 2.2), s.name, { pr: 6, max: 900, data: { kind: 'switch' } });
-    if (L.hazard) for (const z of M.haz) put(z, 'haz mini', ic('warn', 12, 2.4), '', { pr: 5, max: 700, data: { kind: 'hazard', text: z.name } }); if (L.btr) for (const b of M.btr) put(b, 'btr', ic('bus', 13, 2.2), b.name, { pr: 6, data: { kind: 'btr' } }); if (L.gun) for (const b of M.gun) put(b, 'gun mini', ic('gun', 12, 2.2), '', { pr: 4, max: 700, data: { kind: 'gun', text: b.name } });
+    if (L.switch) for (const s of M.sw) put(s, 'sw', ic('bolt', 13, 2.2), ko(s.name), { pr: 6, max: 900, data: { kind: 'switch' } });
+    if (L.hazard) for (const z of M.haz) put(z, 'haz mini', ic('warn', 12, 2.4), '', { pr: 5, max: 700, data: { kind: 'hazard', text: ko(z.name) } }); if (L.btr) for (const b of M.btr) put(b, 'btr', ic('bus', 13, 2.2), ko(b.name), { pr: 6, data: { kind: 'btr' } }); if (L.gun) for (const b of M.gun) put(b, 'gun mini', ic('gun', 12, 2.2), '', { pr: 4, max: 700, data: { kind: 'gun', text: b.name } });
   }
   if (L.quest) for (const t of g.list) { const n = g.no?.get(t.id) || 0, off = t.done || t.seen, first = n === 1, all = g.same?.get(t.id) || [t]; const near = g.chain?.find((c) => c.t?.id === t.id); t.spots.forEach((s, i) => { const main = near ? near.x === s.x && near.z === s.z : i === 0; if (main && n && !off && !g.same.has(t.id)) return; const w = { x: -s.x, y: s.y, z: s.z }; put(w, `${t.own ? 'own' : 'q'}${off ? ' off' : ''}${first && main ? ' on' : ''}${main ? '' : ' mini'}`, off ? ic('check', 13, 2.8) : main && n ? String(n) : ic('target', 12, 2.4), main && !off ? t.name : '', { pr: main ? 30 - n : 5, force: main && !off, anyLevel: true, data: { kind: 'goal', t, all: off ? [t] : all } }); }); }
   return out;
