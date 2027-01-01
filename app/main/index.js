@@ -126,7 +126,7 @@ function eyes(c, why) {
 const readScreen = async () => { const p = await sight.ask(), t = p && (await ocr({ w: p.w, h: p.h, data: p.data })); return t?.text ?? (t?.error ? (note('글자 읽기', t.error), null) : null); };
 
 // ── 게임이 앞에 있는지 ───────────────────────────────
-const isGame = (f) => !!f && /^escape\s?from\s?tarkov( \(live\))?$/i.test(f.title.trim()), gameWin = () => front.find(['EscapeFromTarkov'], ['Escape from Tarkov', 'UnityWndClass']); let lastGame = null, looked = 0;
+const isGame = (f) => front.isGame(f), gameWin = () => front.find(['EscapeFromTarkov'], ['Escape from Tarkov', 'UnityWndClass']); let lastGame = null, looked = 0;
 const gameDisplay = () => { try { if (lastGame?.rect) { const p = screen.screenToDipPoint ? screen.screenToDipPoint({ x: lastGame.rect.x + lastGame.rect.w / 2, y: lastGame.rect.y + lastGame.rect.h / 2 }) : { x: lastGame.rect.x, y: lastGame.rect.y }; return screen.getDisplayNearestPoint({ x: Math.round(p.x), y: Math.round(p.y) }); } } catch {} return screen.getPrimaryDisplay(); };
 // 게임 창이 어느 모니터에 있는지. 처음 찾았을 때와 옮겨 갔을 때만 적어 둔다
 function found(r) {

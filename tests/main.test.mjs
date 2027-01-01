@@ -89,6 +89,20 @@ test('1.7.0 에서 올라오면 작은 창은 왼쪽 위에 불투명하게, 직
   const { settingsFile } = M('settings'), make = (o) => { const d = tmp(); fs.writeFileSync(path.join(d, 'settings.json'), JSON.stringify({ v: 2, overlay: o, lan: { key: 'k' } })); return settingsFile(d).data; };
   let o = make({ on: true, opacity: 0.94 }); assert.deepEqual([o.v, o.overlay.on, o.overlay.opacity, o.overlay.corner, o.layers.stash], [3, true, 1, 'tl', true]); o = make({ on: false, opacity: 0.6, w: 420 }); assert.deepEqual([o.overlay.on, o.overlay.opacity, o.overlay.w], [false, 0.6, 420]);
 });
+test('게임 창과 게임 폴더를 연 탐색기 창을 가린다', () => {
+  const { isGame } = M('front'), seek = (h) => ([title, cls]) => (cls === 'UnityWndClass' && /^Escape from/.test(title) ? { h } : null), w = (title) => ({ h: 7, title }); assert.deepEqual([w('EscapeFromTarkov'), w('Escape from Tarkov'), w('EscapeFromTarkov - 메모장'), null].map((f) => isGame(f, () => null)), [true, false, false, false]); assert.deepEqual([7, 8].map((h) => isGame(w('Escape from Tarkov'), seek(h))), [true, false]);
+});
+test('맵 사이를 오가는 길: 게임에도 번역이 없는 이름은 가는 맵의 이름으로', () => {
+  const { dress } = M('exits'), tr = (name, to, cond = '') => ({ name, to, cond }), j = dress({ maps: { woods: { ex: [], tr: [tr('tr_woods_eol_01_DESC', 'end-of-the-line'), tr('tr_x_DESC', null, 'tr_x_cond'), tr('tr_y_z', 'the-lab'), tr('세관으로 이동', 'customs', '돈이 있어야 함')] } } }, 'pve'); assert.deepEqual(j.maps.woods.tr.map((t) => [t.name, t.cond]), [['선로의 끝으로 이동', ''], ['다른 맵으로 이동', ''], ['연구소로 이동', ''], ['세관으로 이동', '돈이 있어야 함']]);
+});
+test('보스, 거치 총, 잠긴 문: 받은 자료에 번호만 있어도 이름을 찾고, 여러 번 나뉘어 나오는 것은 하나로', async () => {
+  const { build } = M('data'), { dress } = M('exits'), at = (x, z = 0) => ({ x, y: 0, z }), boss = (mob, ch, sec, trig, name, ...p) => ({ mob, spawnChance: ch, spawnTime: sec, spawnTrigger: trig, spawnLocations: [{ name, chance: 0.5, positions: p }] });
+  const raw = { data: { mobs: { bossBully: { name: 'bossBully' }, bossKnight: { name: 'bossKnight' }, pmcBot: { name: 'pmcBot' } }, stationaryWeapons: { g1: { name: 'g1 Name' } }, maps: { m1: { id: 'm1', nameId: 'bigmap', normalizedName: 'customs', name: 'Customs', stationaryWeapons: [{ stationaryWeapon: 'g1', position: at(5) }], locks: [{ lockType: 'door', key: '5780cfa52459777dfb276eb1', position: at(6) }, { lockType: 'door', key: 'nobody', position: at(7) }],
+    bosses: [boss('bossBully', 0.3, -1, null, 'Dorms', at(0), at(10), at(100)), boss('bossKnight', 1, 9999, null, 'Dorms', at(0)), boss('pmcBot', 0.6, 900, null, 'Gate', at(0)), boss('pmcBot', 0.4, -1, 'Switch', 'Gate', at(0)), boss('pmcBot', 0.4, -1, 'Switch', 'Gate', at(0)), boss('pmcBot', 1, -1, null, 'Nowhere')] } } } };
+  const c = dress(build(structuredClone(raw), { data: { bossBully: '르샬라', bossKnight: 'Knight', pmcBot: '레이더', 'g1 Name': '중기관총' } }, null), 'pvp-season').maps.customs; assert.deepEqual([c.gun[0].name, ...c.lock.map((l) => l.key)], ['중기관총', '기숙사 220호실 열쇠', '']);
+  const { foes } = await import('../app/ui/js/guide.js'); assert.deepEqual(foes(c).map((f) => [f.name, f.p.x, f.top, f.say]), [['르샬라', 10, 15, ['나올 확률 15%']], ['나이트', 0, 0, ['정해진 일이 있을 때 나올 확률 50%']], ['레이더', 0, 30, ['시작하고 약 15분 뒤 나올 확률 30%', '스위치를 켰을 때 나올 확률 20%']]]);
+  assert.equal(build({ data: raw.data }, null, null).maps.customs.boss[0].name, 'bossBully'); // 번역표를 못 받았을 때
+});
 test('장독대: 땅에 묻힌 통과 상자만, 게임 좌표 그대로', () => {
   const { normMaps } = M('data'); const box = (id, x) => ({ lootContainer: id, position: { x, y: 1, z: 2 } }), L = [box('5d6d2bb386f774785b07a77a', 10), box('578f87b7245977356274f2cd', 20), box('5d6d2b5486f774785c2ba8ea', 30)];
   assert.deepEqual(normMaps({ maps: { m1: { id: 'm1', nameId: 'Woods', normalizedName: 'woods', name: 'Woods', lootContainers: L } } }).woods.st.map((s) => [s.k, s.x]), [['b', 10], ['g', 30]]);

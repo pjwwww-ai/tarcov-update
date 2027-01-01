@@ -1,7 +1,7 @@
 'use strict';
 // 퀘스트, 탈출구 등의 자료. tarkov.dev(커뮤니티 공개 자료)에서 하루 한 번 받아 저장하고, 못 받으면 함께 넣어 둔 것을 쓴다.
 const fs = require('fs'); const path = require('path'); const zlib = require('zlib'); const { mapKey } = require('./maps'); const { writeSafe } = require('./settings'); const { dress } = require('./exits');
-const BASE = 'https://json.tarkov.dev', DAY = 864e5, SV = 5; // SV: 저장하는 모양이 바뀌면 올린다. 옛 모양이면 하루가 안 지났어도 새로 받는다
+const BASE = 'https://json.tarkov.dev', DAY = 864e5, SV = 6; // SV: 저장하는 모양이 바뀌면 올린다. 옛 모양이면 하루가 안 지났어도 새로 받는다
 const vals = (o) => (Array.isArray(o) ? o : o && typeof o === 'object' ? Object.values(o) : []);
 const r1 = (v) => Math.round(v * 10) / 10; const pt = (p) => (p && isFinite(p.x) && isFinite(p.z) ? { x: r1(p.x), y: r1(p.y || 0), z: r1(p.z) } : null);
 // 번역표에 있는 글은 한국어로 바꾼다
@@ -9,24 +9,25 @@ function translate(o, dict) { if (typeof o === 'string') return dict[o] ?? o; if
 const CASH = { '5449016a4bdc2d6f028b456f': 'rub', '5696686a4bdc2da3298b456a': 'usd', '569668774bdc2da2298b4568': 'eur' }, fee = (t) => { const c = CASH[t?.item?.id || t?.item]; return c && t.count ? { n: t.count, c } : undefined; };
 const WRONG = { 'ground-zero': ['Exit_E10_coop', 'East Gate'] }; // 다른 맵의 탈출구가 잘못 들어 있는 것
 const STASH = { '5d6d2bb386f774785b07a77a': 'b', '5d6d2b5486f774785c2ba8ea': 'g' }; // 장독대: 땅에 묻힌 통(b)과 상자(g)
+const FOES = { Knight: '나이트', Partisan: '파르티잔', Kaban: '카반', Kollontay: '콜론타이', 'Santa Claus': '산타클로스', 'UNTAR Patrolman': 'UNTAR 순찰병', 'UNTAR QRF': 'UNTAR 기동대', 'UNTAR Security': 'UNTAR 경비병', 'UNTAR Sniper': 'UNTAR 저격수', 'Shadow of Tagilla': '타길라의 그림자', 'The Wedge': '웨지', 'Povodyr Follower': '포보디르 부하' }; // 한국어 게임에도 영어로 나오는 이름
 const FACTION = { pmc: 'pmc', scav: 'scav', shared: 'shared', all: 'shared' };
 
 function normMaps(raw, ids) {
   const out = {}, L = vals(raw?.maps || raw).map((m) => [mapKey(m.nameId) || mapKey(String(m.normalizedName || '').replace('-tutorial', '')) || (ids && ids[m.id]) || slugKey(m.normalizedName), m]).filter((x) => x[0]).sort((a, b) => (b[1].normalizedName === b[0]) - (a[1].normalizedName === a[0]));
   for (const [key, m] of L) {
     if (ids) ids[m.id] = key; const loc = String(m.nameId || '').toLowerCase(); if (out[key]) { if (loc && m.raidDuration) out[key].durs[loc] = m.raidDuration; continue; } // 밤 팩토리, 어두운 연구소 등은 본래 맵과 자리가 같고 시간만 다르다
-    const name = (v) => String(v || '').trim(); const zone = (h) => ({ name: name(h.name), ...pt(h.position), ring: vals(h.outline).map((p) => [r1(p.x), r1(p.z)]) });
+    const name = (v) => String(v || '').replace(/\s+/g, ' ').trim(), foe = (v) => FOES[name(v)] || name(v); const zone = (h) => ({ name: name(h.name), ...pt(h.position), ring: vals(h.outline).map((p) => [r1(p.x), r1(p.z)]) });
     const sw = (id) => vals(m.switches).find((q) => q.id === (id?.id || id)), first = (q, n = 5) => (q?.activatedBy && n ? first(sw(q.activatedBy), n - 1) : q), pull = (e) => pt(vals(e.switches).map((s) => first(sw(s))).find((q) => q?.position && Math.hypot(q.position.x - e.position?.x, q.position.z - e.position?.z) > 10)?.position) || undefined; // 떨어진 곳의 레버부터 올려야 열리는 탈출구: 전원을 켜는 맨 처음 레버의 자리
     out[key] = {
       dur: m.raidDuration || null, durs: loc && m.raidDuration ? { [loc]: m.raidDuration } : {}, name: name(m.name),
       ex: vals(m.extracts).map((e) => ({ id: e.id || name(e.name), k: e.raw ? e.raw.slice(1) : undefined, name: name(e.name), f: FACTION[String(e.faction || 'shared').toLowerCase()] || 'shared', sw: vals(e.switches).map((s) => name(s.name || s)).filter((s) => s && !/^[0-9a-f]{12,}$/i.test(s)), fee: fee(e.transferItem), lever: pull(e), ...pt(e.position), ...(isFinite(e.bottom) && isFinite(e.top) && e.top > e.bottom ? { lo: r1(e.bottom), hi: r1(e.top) } : {}) })).filter((e) => e.x != null && !WRONG[key]?.includes(e.k)),
       tr: vals(m.transits).map((e) => ({ id: e.id, name: name(e.description || e.name), cond: name(e.conditions).replace(/^[A-Z0-9_]+$/, ''), to: ids?.[e.map?.id || e.map] || null, ...pt(e.position) })).filter((e) => e.x != null),
       sp: vals(m.spawns).map((s) => ({ side: vals(s.sides).join(), cat: vals(s.categories).join(), zone: name(s.zoneName), ...pt(s.position) })).filter((s) => s.x != null && /player/i.test(s.cat)),
-      boss: vals(m.bosses).map((b) => ({ name: name(b.name || b.boss?.name), ch: b.spawnChance ?? null, at: vals(b.spawnLocations).map((l) => ({ name: name(l.name), ch: l.chance ?? null, pts: vals(l.positions || l.spawnPoints).map(pt).filter(Boolean) })) })),
+      boss: vals(m.bosses).map((b) => ({ name: foe(raw?.mobs?.[b.mob]?.name || b.name || b.boss?.name || b.mob), ch: b.spawnChance ?? null, sec: b.spawnTime > 0 ? b.spawnTime : undefined, sw: b.spawnTrigger ? 1 : undefined, at: vals(b.spawnLocations).map((l) => ({ name: name(l.name), ch: l.chance ?? null, pts: vals(l.positions || l.spawnPoints).map(pt).filter(Boolean) })) })),
       lock: vals(m.locks).map((l) => ({ kind: name(l.lockType), key: name(l.key?.name || l.keyName || ''), kid: l.key?.id || (typeof l.key === 'string' ? l.key : null), power: !!l.needsPower, ...pt(l.position) })).filter((l) => l.x != null),
       sw: vals(m.switches).map((s) => ({ name: name(s.name), ...pt(s.position) })).filter((s) => s.x != null), haz: vals(m.hazards).map(zone).filter((h) => h.x != null),
       st: vals(m.lootContainers).map((c) => ({ k: STASH[c.lootContainer?.id || c.lootContainer], ...pt(c.position) })).filter((c) => c.k && c.x != null),
-      gun: vals(m.stationaryWeapons).map((s) => ({ name: name(s.stationaryWeapon?.name || s.name), ...pt(s.position) })).filter((s) => s.x != null), btr: vals(m.btrStops).map((s) => ({ name: name(s.name), ...pt(s) })).filter((s) => s.x != null),
+      gun: vals(m.stationaryWeapons).map((s) => ({ name: name(s.stationaryWeapon?.name || raw?.stationaryWeapons?.[s.stationaryWeapon]?.name || s.name), ...pt(s.position) })).filter((s) => s.x != null), btr: vals(m.btrStops).map((s) => ({ name: name(s.name), ...pt(s) })).filter((s) => s.x != null),
     };
   }
   return out;

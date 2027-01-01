@@ -81,6 +81,15 @@ export const shotKey = (S) => (S.game?.shotKey?.length ? S.game.shotKey.map((k) 
 // 위치를 찍는 키가 PrtScn 하나뿐인데 윈도우 캡처 도구가 그 키를 먼저 가져갈 수 있는지
 export const snipped = (S) => { const k = S.game?.shotKey; return (!k?.length || k.every((x) => /^(SysReq|Print)$/.test(x))) && S.game?.snip !== false; };
 
+// 보스와 적: 같은 이름이 같은 곳에 여러 번 나뉘어 나오는 것은 하나로 묶고, 그곳의 가운데쯤 자리에 세운다
+const mid = (L) => L.reduce((b, p) => { const d = L.reduce((s, q) => s + Math.hypot(p.x - q.x, p.z - q.z), 0); return !b || d < b[1] ? [p, d] : b; }, null)?.[0];
+export function foes(M) {
+  const G = new Map(); for (const b of M.boss) for (const a of b.at) {
+    const p = mid(a.pts), k = `${b.name}/${a.name}`, n = Math.round((b.ch ?? 1) * (a.ch ?? 1) * 100), when = b.sw ? '스위치를 켰을 때' : b.sec >= 9000 ? '정해진 일이 있을 때' : b.sec >= 90 ? `시작하고 약 ${Math.round(b.sec / 60)}분 뒤` : ''; if (!p || !n) continue;
+    const g = G.get(k) || { name: b.name || '보스', p, top: 0, say: new Set() }; G.set(k, g); if (b.sw || !(b.sec >= 9000)) g.top = Math.max(g.top, n); g.say.add(n < 100 ? `${when} 나올 확률 ${n}%`.trim() : `${when || '항상'} 나옴`);
+  }
+  return [...G.values()].map((g) => ({ ...g, say: [...g.say] }));
+}
 // 지도 위 표시들
 export function pins(S, D, key, g, { onPick, big } = {}) {
   const M = D.maps[key], L = S.settings.layers, out = [], v = g.v, m = v.map; if (!m) return out; const scav = isScav(S);
@@ -88,7 +97,7 @@ export function pins(S, D, key, g, { onPick, big } = {}) {
   if (M) {
     if (L.extract) for (const e of M.ex) { const mine = e.f === 'shared' || e.f === (scav ? 'scav' : 'pmc'); if (!mine && !S.settings.layers.allExits) continue; const w = gate(S, e); put(e, `${e.f === 'pmc' ? 'ex' : e.f === 'scav' ? 'scav' : 'co'}${g.end?.id === e.id ? ' on' : w.t > 2 ? ' off' : ''}`, ic('exit', 13, 2.4), e.name, { pr: g.end?.id === e.id ? 22 : w.t > 2 ? 8 : 12, force: g.end?.id === e.id, anyLevel: true, data: { kind: 'exit', e } }); }
     if (L.transit) for (const e of M.tr) put(e, 'tr', ic('swap', 13, 2.4), e.name, { pr: 11, anyLevel: true, data: { kind: 'transit', e } });
-    if (L.boss) for (const b of M.boss) for (const a of b.at) for (const p of a.pts.slice(0, 1)) put(p, 'boss', ic('skull', 13, 2.2), `${b.name}${a.ch ? ` ${Math.round((b.ch ?? 1) * a.ch * 100)}%` : ''}`, { pr: 7, data: { kind: 'boss', b, a } });
+    if (L.boss) for (const f of foes(M)) put(f.p, 'boss', ic('skull', 13, 2.2), `${f.name}${f.top && f.top < 100 ? ` ${f.top}%` : ''}`, { pr: 7, data: { kind: 'boss', f } });
     if (L.stash) for (const s of M.st || []) put(s, 'stash mini', ic('jar', 13, 2.2), '', { pr: 2, dot: 420, data: { kind: 'stash', s, text: '장독대' } });
     if (L.lock) for (const l of M.lock) put(l, 'lock mini', ic('lock', 12, 2.4), '', { pr: 3, max: m.indoor ? 1e9 : 520, data: { kind: 'lock', l, text: l.key } });
     if (L.switch) for (const s of M.sw) put(s, 'sw', ic('bolt', 13, 2.2), s.name, { pr: 6, max: 900, data: { kind: 'switch' } });

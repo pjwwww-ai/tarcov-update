@@ -1,6 +1,6 @@
 'use strict';
 // 탈출구 조건표(exits.json, mapbuild/exits.py 가 만든다)를 받은 자료에 붙이고, 처음 찍힌 자리로 어느 쪽에서 출발했는지 짐작한다.
-const T = require('./exits.json'), { near } = require('./raids');
+const T = require('./exits.json'), KEY = require('./keys.json'), { near } = require('./raids'), { toward } = require('./maps');
 const norm = (s) => String(s || '').toLowerCase().replace(/\(.*?\)|\[.*?\]/g, '').replace(/[^0-9a-z가-힣]/g, '');
 function find(map, e) {
   const L = T[map]?.ex; if (!L || e.f === 'scav') return null; const one = L.find((x) => x.k === e.k); if (one) return one; const n = [norm(e.k), norm(e.name)].filter(Boolean);
@@ -15,7 +15,8 @@ function tag(map, e, mode) {
   if (r) { e.t = r.t; for (const f of FIELDS) if (r[f] != null) e[f] = r[f]; } else if (/협동|co-?op/i.test(`${e.k} ${e.name}`)) Object.assign(e, { t: 2, how: '스캐브와 함께 나가야 함', coop: true }); else Object.assign(e, T[map] ? { t: 2, how: '열리는지 확인하지 못한 곳' } : { t: 1 });
   if (e.from && S) { const ko = e.from.map((s) => S[s].ko).filter(Boolean).join('·'); if (ko) e.side = ko; } return e;
 }
-const dress = (j, mode) => { for (const k in j.maps) for (const e of j.maps[k].ex) { tag(k, e, mode); if (e.train) e.dur = j.maps[k].dur; } return j; };
+const RAW = /^[a-z0-9]+(?:_[a-z0-9]+)+$/i; // 게임에도 아직 번역이 없어 열쇠가 그대로 온 글 (tr_woods_eol_01_DESC)
+const dress = (j, mode) => { for (const k in j.maps) { for (const e of j.maps[k].ex) { tag(k, e, mode); if (e.train) e.dur = j.maps[k].dur; } for (const t of j.maps[k].tr || []) { if (RAW.test(t.name)) t.name = t.to ? toward(t.to) : '다른 맵으로 이동'; if (RAW.test(t.cond)) t.cond = ''; } for (const l of j.maps[k].lock || []) l.key = l.key || KEY[l.kid] || ''; } return j; };
 // 출발하고 sec 초가 지났을 때 p 에 있었다면 출발한 쪽은 어디였을까. 그동안 갈 수 있는 거리 안의 쪽을 모두 돌려준다
 function startSide(map, p, sec = 0) {
   const S = T[map]?.sides; if (!S) return null; const D = Object.entries(S).map(([s, v]) => { let d = 1e9; for (let i = 0; i < v.at.length; i += 2) d = Math.min(d, Math.hypot(v.at[i] - p.x, v.at[i + 1] - p.z)); return [s, d]; }).sort((a, b) => a[1] - b[1]);

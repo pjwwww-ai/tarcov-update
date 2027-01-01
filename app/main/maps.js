@@ -8,4 +8,5 @@ const MAPS = [
 ];
 const mapKey = (id) => { const q = String(id || '').toLowerCase(); if (!q) return null; return (MAPS.find((m) => m[2].includes(q)) || MAPS.find((m) => m[2].some((n) => q.startsWith(n))) || [])[0] || null; };
 const mapName = (key) => (MAPS.find((m) => m[0] === key) || [])[1] || key;
-module.exports = { MAPS, mapKey, mapName };
+const toward = (key) => { const n = mapName(key), c = n.charCodeAt(n.length - 1) - 0xac00, k = c >= 0 && c < 11172 ? c % 28 : 0; return `${n}${k && k !== 8 ? '으로' : '로'} 이동`; };
+module.exports = { MAPS, mapKey, mapName, toward };

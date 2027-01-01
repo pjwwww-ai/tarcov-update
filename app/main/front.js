@@ -16,5 +16,7 @@ function current() {
 }
 // 다른 창이 앞에 있어도 이름으로 게임 창을 찾는다. 최소화되어 있으면 자리가 없는 것으로 본다
 function find(...names) { if (!api?.find) return null; try { for (const [title, cls] of names) { const h = api.find(cls || null, title); if (!h) continue; const rect = place(h); return { h, title, rect: rect && rect.w >= 300 ? rect : null }; } } catch {} return null; }
+// 게임 창 이름은 EscapeFromTarkov. 띄어 쓴 이름은 같은 이름의 폴더를 연 탐색기일 수 있어서 게임 엔진의 창인지까지 본다
+const isGame = (f, seek = find) => { const t = f?.title?.trim() || ''; return /^escapefromtarkov$/i.test(t) || (/^escape from tarkov( \(live\))?$/i.test(t) && seek([f.title, 'UnityWndClass'])?.h === f.h); };
 const activate = (h) => { try { return !!(api && h && api.set(h)); } catch { return false; } };
-module.exports = { load, current, find, activate, get ready() { return !!api; } };
+module.exports = { load, current, find, isGame, activate, get ready() { return !!api; } };
