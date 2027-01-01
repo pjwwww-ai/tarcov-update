@@ -86,7 +86,7 @@ const mid = (L) => L.reduce((b, p) => { const d = L.reduce((s, q) => s + Math.hy
 export function foes(M) {
   const G = new Map(); for (const b of M.boss) for (const a of b.at) {
     const p = mid(a.pts), k = `${b.name}/${a.name}`, n = Math.round((b.ch ?? 1) * (a.ch ?? 1) * 100), when = b.sw ? '스위치를 켰을 때' : b.sec >= 9000 ? '정해진 일이 있을 때' : b.sec >= 90 ? `시작하고 약 ${Math.round(b.sec / 60)}분 뒤` : ''; if (!p || !n) continue;
-    const g = G.get(k) || { name: b.name || '보스', p, top: 0, say: new Set() }; G.set(k, g); if (b.sw || !(b.sec >= 9000)) g.top = Math.max(g.top, n); g.say.add(n < 100 ? `${when} 나올 확률 ${n}%`.trim() : `${when || '항상'} 나옴`);
+    const g = G.get(k) || { name: b.name || '보스', p, top: 0, say: new Set(b.only ? [b.only === 'night' ? '밤에 들어간 판에서만' : '21레벨 이상이 들어가는 판에서만'] : []) }; G.set(k, g); if (b.sw || !(b.sec >= 9000)) g.top = Math.max(g.top, n); g.say.add(n < 100 ? `${when} 나올 확률 ${n}%`.trim() : `${when || '항상'} 나옴`);
   }
   return [...G.values()].map((g) => ({ ...g, say: [...g.say] }));
 }

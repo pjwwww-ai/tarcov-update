@@ -89,6 +89,17 @@ test('1.7.0 에서 올라오면 작은 창은 왼쪽 위에 불투명하게, 직
   const { settingsFile } = M('settings'), make = (o) => { const d = tmp(); fs.writeFileSync(path.join(d, 'settings.json'), JSON.stringify({ v: 2, overlay: o, lan: { key: 'k' } })); return settingsFile(d).data; };
   let o = make({ on: true, opacity: 0.94 }); assert.deepEqual([o.v, o.overlay.on, o.overlay.opacity, o.overlay.corner, o.layers.stash], [3, true, 1, 'tl', true]); o = make({ on: false, opacity: 0.6, w: 420 }); assert.deepEqual([o.overlay.on, o.overlay.opacity, o.overlay.w], [false, 0.6, 420]);
 });
+test('밤 팩토리와 21레벨 판에만 나오는 적은 그렇다고 달아 둔다', async () => {
+  const { normMaps } = M('data'), { foes } = await import('../app/ui/js/guide.js'), b = (name, ch) => ({ name, spawnChance: ch, spawnLocations: [{ name: 'Z', chance: 1, positions: [{ x: 1, y: 0, z: 1 }] }] });
+  const m = normMaps({ maps: { b: { id: 'b', nameId: 'factory4_night', normalizedName: 'night-factory', raidDuration: 25, bosses: [b('타길라', 0.1), b('광신도 사제', 0.08)] }, a: { id: 'a', nameId: 'factory4_day', normalizedName: 'factory', raidDuration: 20, bosses: [b('타길라', 0.35)] }, c: { id: 'c', nameId: 'Sandbox', normalizedName: 'ground-zero', raidDuration: 35, bosses: [] }, d: { id: 'd', nameId: 'Sandbox_high', normalizedName: 'ground-zero-21', raidDuration: 35, bosses: [b('광신도 사제', 0.02)] } } });
+  assert.deepEqual(['factory', 'ground-zero'].map((k) => foes(m[k]).map((f) => [f.name, f.top, f.say[0]])), [[['타길라', 35, '나올 확률 35%'], ['광신도 사제', 8, '밤에 들어간 판에서만']], [['광신도 사제', 2, '21레벨 이상이 들어가는 판에서만']]]); assert.deepEqual(m.factory.durs, { factory4_day: 20, factory4_night: 25 });
+});
+test('어느 쪽인지 모르는 판: 목록에 나온 탈출구 이름으로 PMC 와 스캐브를 가린다', () => {
+  const { ListReader, usable, whose } = M('exitlist'), e = (name, f) => ({ id: `${f}:${name}`, name, k: '', f }), X = [e('Crossroads', 'pmc'), e('Trailer Park', 'pmc'), e('Military Checkpoint', 'scav'), e('Old Gas Station Gate', 'scav'), e('Crossroads', 'scav'), e('Smugglers Boat', 'shared')];
+  assert.deepEqual(['pmc', 'scav', null].map((s) => usable(X, s).length), [3, 4, 6]); const q = new ListReader(100); let o; q.on('open', (x) => (o = x)); q.start('판', usable(X, null), 5000); q.seen({ eng: 'EXFIL01 Crossroads\nEXFIL02 Trailer Park\nEXFIL03 Smugglers Boat', kor: '' });
+  assert.deepEqual(o.ids, ['pmc:Crossroads', 'scav:Crossroads', 'pmc:Trailer Park', 'shared:Smugglers Boat']); assert.equal(whose(X, o.ids), 'pmc'); q.narrow(usable(X, 'pmc')); q.seen({ eng: 'EXFIL01 Crossroads\nEXFIL02 Trailer Park\nEXFIL03 Smugglers Boat', kor: '' }); assert.deepEqual([o.ids, o.sure], [['pmc:Crossroads', 'pmc:Trailer Park', 'shared:Smugglers Boat'], true]); q.stop();
+  assert.equal(whose(X, ['scav:Military Checkpoint', 'shared:Smugglers Boat']), 'scav'); assert.equal(whose(X, ['pmc:Crossroads', 'scav:Crossroads']), null);
+});
 test('게임 창과 게임 폴더를 연 탐색기 창을 가린다', () => {
   const { isGame } = M('front'), seek = (h) => ([title, cls]) => (cls === 'UnityWndClass' && /^Escape from/.test(title) ? { h } : null), w = (title) => ({ h: 7, title }); assert.deepEqual([w('EscapeFromTarkov'), w('Escape from Tarkov'), w('EscapeFromTarkov - 메모장'), null].map((f) => isGame(f, () => null)), [true, false, false, false]); assert.deepEqual([7, 8].map((h) => isGame(w('Escape from Tarkov'), seek(h))), [true, false]);
 });

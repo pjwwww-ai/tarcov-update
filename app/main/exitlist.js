@@ -12,6 +12,8 @@ class ListReader extends EventEmitter {
   }
   stop() { clearTimeout(this.t); clearTimeout(this.q); if (this.job) { this.job = null; this.emit('look', null); } }
   finish() { const J = this.job; if (J?.votes.size && J.whole && !J.sure) { J.sure = true; this.tell(J); } this.stop(); }
+  // 어느 쪽인지 알게 되면 그쪽 탈출구만 남긴다
+  narrow(L) { const J = this.job; if (!J) return; J.L = L; for (const id of [...J.votes.keys()]) if (!L.some((e) => e.id === id)) J.votes.delete(id); }
   tell(J) { this.emit('open', { ids: [...J.votes.keys()], rows: Math.max(J.rows, J.votes.size), sure: !!J.sure, t: Date.now() }); }
   // t: 한 번 읽은 글 { eng, kor }
   seen(t) {
@@ -22,4 +24,7 @@ class ListReader extends EventEmitter {
     return R;
   }
 }
-module.exports = { ListReader };
+// 내가 쓸 수 있는 탈출구. 이 컴퓨터에서 연 판처럼 어느 쪽인지 모르면 모두 후보로 두고, 목록에 나온 이름으로 PMC 인지 스캐브인지 안다
+const usable = (ex, side) => ex.filter((e) => e.f === 'shared' || !side || e.f === side);
+function whose(ex, ids) { const n = (f) => ex.filter((e) => e.f === f && ids.includes(e.id)).length, d = n('scav') - n('pmc'); return d > 0 ? 'scav' : d < 0 ? 'pmc' : null; }
+module.exports = { ListReader, usable, whose };
