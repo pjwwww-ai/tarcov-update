@@ -83,6 +83,12 @@ test('장독대: 땅에 묻힌 통과 상자만, 게임 좌표 그대로', () =>
   const { normMaps } = M('data'); const box = (id, x) => ({ lootContainer: id, position: { x, y: 1, z: 2 } }), L = [box('5d6d2bb386f774785b07a77a', 10), box('578f87b7245977356274f2cd', 20), box('5d6d2b5486f774785c2ba8ea', 30)];
   assert.deepEqual(normMaps({ maps: { m1: { id: 'm1', nameId: 'Woods', normalizedName: 'woods', name: 'Woods', lootContainers: L } } }).woods.st.map((s) => [s.k, s.x]), [['b', 10], ['g', 30]]);
 });
+test('탈출구의 레버: 문 앞 단추가 아니라 전원을 켜는 맨 처음 레버의 자리, 바로 옆이면 없는 것으로', () => {
+  const { normMaps } = M('data'), at = (x) => ({ x, y: 0, z: 0 }), ex = (id, x, ...sw) => ({ id, name: id, faction: 'pmc', position: at(x), switches: sw }), map = { id: 'm1', nameId: 'laboratory', normalizedName: 'the-lab', name: 'Lab' };
+  const switches = [{ id: 'power', name: 'Power', position: at(80) }, { id: 'call', name: 'Call', position: at(3), activatedBy: 'power' }, { id: 'valve', name: 'Valve', position: at(4) }, { id: 'loop', name: 'Loop', position: at(40), activatedBy: 'loop' }];
+  const E = normMaps({ maps: { m1: { ...map, switches, extracts: [ex('lift', 0, 'call'), ex('drain', 0, 'valve'), ex('two', 0, 'valve', 'call'), ex('plain', 0), ex('ring', 0, 'loop')] } } })['the-lab'].ex;
+  assert.deepEqual(E.map((e) => [e.id, e.lever?.x]), [['lift', 80], ['drain', undefined], ['two', 80], ['plain', undefined], ['ring', 40]]); // 서로 물고 도는 자료에도 멈추지 않는다
+});
 test('1.0.x 에서 올라오면 게임 위 작은 창을 한 번 끄고, 다시 켠 것은 그대로 둔다', () => {
   const { settingsFile } = M('settings'), d = tmp(), f = path.join(d, 'settings.json'); fs.writeFileSync(f, JSON.stringify({ overlay: { on: true, w: 400 }, lan: { key: 'k' } })); let s = settingsFile(d); assert.equal(s.data.overlay.on, false); assert.equal(s.data.overlay.w, 400); s.data.overlay.on = true; s.flush(); s = settingsFile(d); assert.equal(s.data.overlay.on, true); assert.equal(settingsFile(tmp()).data.overlay.on, false);
 });

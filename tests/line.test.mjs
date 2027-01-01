@@ -13,7 +13,7 @@ test('시작 자리에서 탈출구 셋까지', () => {
 });
 test('화면을 보고 따라갈 때도 같은 층으로 안다', async () => {
   const { Follow } = createRequire(import.meta.url)('../app/main/follow.js'), F = new Follow({ file: (k) => fileURLToPath(new URL(`../app/maps/${k}.tnm`, import.meta.url)) }), G = await F.grid('end-of-the-line');
-  for (const p of pts) { assert.equal(F.level(G, p.y), lv(p.y), `${p.x} ${p.y} ${p.z}`); assert.equal(F.level(G, p.y + 1.5), lv(p.y)); }
+  for (const p of pts) { assert.equal(F.level(G, p), lv(p.y), `${p.x} ${p.y} ${p.z}`); assert.equal(F.level(G, { ...p, y: p.y + 1.5 }), lv(p.y)); }
 });
 test('방 이름이 제 층의 바닥 위에 있고, 도면이 없는 층에는 무엇이 있는지 적혀 있다', () => {
   const L = EXTRA_LABELS[m.key]; assert.ok(L.length > 40); const off = []; for (const [t, x, z, l] of L) { const q = N.pos(N.snap({ x: -x, z, level: l })), d = Math.hypot(q[0] + x, q[1] - z); if (d > 2.2 || q[2] !== l) off.push(`${t} ${d.toFixed(1)} m`); } assert.deepEqual(off, []);
