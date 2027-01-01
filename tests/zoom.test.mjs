@@ -4,7 +4,7 @@ import { see, rnd, D, W } from './fixtures/yard.mjs'; Math.random = rnd;
 
 // steps: [장 수, 한 장에 도는 각도, 시야각(닿을 때까지 한 장에 3도씩), 한 장에 걷는 거리(m)] 를 차례대로. 1초에 20장
 const play = (steps, { x = -5, z = -4, yaw = 40, pitch = -5, jump = false, on = () => {} } = {}) => {
-  const E = new Eye(), o = { x, z, yaw, pitch, fov: 54 }, R = []; let t = 0, sum = 0; E.feed(see(o), W, 0);
+  const E = new Eye(), o = { x, z, yaw, pitch, fov: 54, rough: true }, R = []; let t = 0, sum = 0; E.feed(see(o), W, 0);
   steps.forEach(([n, turn, fov, go = 0], k) => { for (let i = 0; i < n; i++) { o.fov = jump ? fov : o.fov + Math.max(-3, Math.min(3, fov - o.fov)); o.yaw += turn; o.x += Math.sin(o.yaw * D) * go; o.z += Math.cos(o.yaw * D) * go; t += 50; const r = E.feed(see(o), W, t); if (r) { sum += r.dyaw + (r.fix || 0); R.push({ ...r, k, fov: o.fov, off: sum - (o.yaw - yaw) }); } on(E, k, i, R.at(-1)); } }); return { E, R, at: o };
 };
 const end = (R, k) => R.filter((r) => r.k === k).at(-1);

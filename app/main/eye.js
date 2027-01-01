@@ -2,7 +2,7 @@
 // 게임 화면을 작게 줄인 흑백 그림 두 장을 견주어 그사이 얼마나 돌았고 어느 쪽으로 움직였는지 잰다. 그림은 그 자리에서 버리고 숫자만 남긴다.
 // 1) 원기둥에 펴서 크게 돈 만큼을 어림하고 2) 눈에 띄는 점 백여 개가 어디로 갔는지 찾은 뒤 3) 돈 것과 움직인 것을 갈라낸다 (가까운 벽 때문에 도는 것으로 잘못 보지 않게).
 // 4) 곧은 선들로 고개를 든 각도와 벽이 뻗은 쪽을 알아내고 5) 땅 무늬를 겹쳐 걸은 빠르기를 잰다. 점으로 풀지 못한 때에는 땅 무늬로 돈 각도까지 찾는다.
-const { Lines, thin } = require('./lines'), { Floor } = require('./floor'), { zoom, tilt, flag } = require('./zoom');
+const { Lines, thin } = require('./lines'), { Floor } = require('./floor'), { zoom, tilt } = require('./zoom');
 const D = Math.PI / 180, SPAN = 38, CON = 9; // 한 장에 많아야 50도, 보통 그림의 또렷한 정도
 const RING = []; for (let y = -7; y <= 7; y++) for (let x = -10; x <= 10; x++) RING.push([x, y]); RING.sort((a, b) => a[0] ** 2 + a[1] ** 2 - b[0] ** 2 - b[1] ** 2); RING.splice(0, RING.length, ...RING.flat()); // 점을 찾아볼 자리들(가까운 곳부터)
 const DIR = 180, FQ = 0.15, side = (a) => (a > 180 ? a - 360 : a <= -180 ? a + 360 : a); // 벽이 뻗은 쪽의 칸(1도), 땅 무늬가 겹쳤다고 볼 정도
@@ -85,10 +85,10 @@ class Eye {
      걸을 때 고개가 갸우뚱거리면 앞뒤 축으로도 돌므로, 거의 돌지 않을 때 그 크기를 재어 두고(zn, 도²) 클수록 덜 따른다 */
   axis(w1, w2, go, bad) { const z = this.zn, i = go ? 1 : 0; if (Math.abs(w1) < 3 && bad < 0.2) z[i] += (Math.min(9, (w2 + w1 * Math.tan(this.pitch * D)) ** 2) - z[i]) * 0.06; const Y = Math.hypot(w1, w2); if (Y < 0.3) return; const s = Math.sign(w1), v = (2 * Math.max(z[i], go ? 0.05 : 0.002) + bad * bad) / (Y * D) ** 2 + 1, k = this.pv / (this.pv + v); this.pitch += (Math.atan2(-w2 * s, w1 * s) / D - this.pitch) * k; this.pv *= 1 - k; }
   // Q 의 점들이 F 에서 어디로 갔는지, g 만큼 돌았다고 보고 그 둘레에서 찾는다. 고개를 숙이거나 들었어도 몸은 곧게 선 축으로 돈다 (x 오른쪽, y 아래, z 앞)
-  trace(Q, F, g) {
-    const { w, h, f } = this, L = [], cx = w / 2 - 0.5, cy = h / 2 - 0.5, cs = Math.cos(g.yaw * D), sn = Math.sin(g.yaw * D), p1 = this.pitch * D, p2 = p1 + g.pitch * D, c1 = Math.cos(p1), s1 = Math.sin(p1), c2 = Math.cos(p2), s2 = Math.sin(p2);
+  trace(Q, F, g, z = 0) {
+    const { w, h, f } = this, f2 = f * Math.exp(z), L = [], cx = w / 2 - 0.5, cy = h / 2 - 0.5, cs = Math.cos(g.yaw * D), sn = Math.sin(g.yaw * D), p1 = this.pitch * D, p2 = p1 + g.pitch * D, c1 = Math.cos(p1), s1 = Math.sin(p1), c2 = Math.cos(p2), s2 = Math.sin(p2);
     const turn = (x, y) => { const v = y * c1 - s1, z = y * s1 + c1, X = x * cs - z * sn, Z = x * sn + z * cs, Z2 = Z * c2 - v * s2; return [X / Z2, (v * c2 + Z * s2) / Z2, Z2]; }, back = (x, y) => { const v = y * c2 - s2, Z = y * s2 + c2, X = x * cs + Z * sn, z = Z * cs - x * sn, Z1 = z * c1 - v * s1; return [X / Z1, (v * c1 + z * s1) / Z1]; };
-    for (const [x, y] of (Q.K ||= this.corners(Q))) { const nx = (2 * x - cx) / f, ny = (2 * y - cy) / f, q = turn(nx, ny); if (q[2] < 0.2) continue; const X = q[0] * f + cx, Y = q[1] * f + cy; if (X < 6 || Y < 6 || X > w - 7 || Y > h - 7) continue; const t = this.track(Q, F, x, y, X, Y); if (!t) continue; const u = back((t[0] - cx) / f, (t[1] - cy) / f); L.push([nx, ny, u[0] - nx, u[1] - ny]); } return L;
+    for (const [x, y] of (Q.K ||= this.corners(Q))) { const nx = (2 * x - cx) / f, ny = (2 * y - cy) / f, q = turn(nx, ny); if (q[2] < 0.2) continue; const X = q[0] * f2 + cx, Y = q[1] * f2 + cy; if (X < 6 || Y < 6 || X > w - 7 || Y > h - 7) continue; const t = this.track(Q, F, x, y, X, Y); if (!t) continue; const u = back((t[0] - cx) / f2, (t[1] - cy) / f2); L.push([nx, ny, u[0] - nx, u[1] - ny]); } return L;
   }
   solve(L, mem) { return L.length >= 10 ? solve(L, 0.35 / this.f, this.pitch * D, mem) : null; }
   // 가리는 것과 화면에 붙박인 것을 뺀 화소들
@@ -121,8 +121,9 @@ class Eye {
     if (t - this.tQ < 85 && Math.abs(A.yaw) < 26) return null; const Q = this.Q, dt = (t - this.tQ) / 1000; this.Q = F; this.tQ = t; this.A = null; g = A; if (g.q < 1 && A.n > 1) { const q = this.coarse(Q, F, [0, 0]); if (q.q > g.q || (q.q === g.q && q.c > g.c + 0.1)) g = q; } // 사이의 한 장이 어그러졌으면 건너뛰어 견준다
     this.cover(); const V = this.n % 3 === 0 || this.pv > 4 ? this.look(F, g) : null; // 고개 각도가 확실하면 가끔만
     // 어림이 흐릿하면 안 돌았다고도, 다음으로 그럴듯한 만큼 돌았다고도 놓아 보고, 점들이 가장 많이 들어맞는 쪽을 고른다
-    let L = [], S = null; if (g.q) { if (Math.abs(g.yaw) < 48) { L = this.trace(Q, F, g); S = this.solve(L, this.mem); } } else { let m = 13; for (const [yaw, pitch] of [[0, 0], ...(g.tops || [])]) { if (Math.abs(yaw) > 45) continue; const l = this.trace(Q, F, { yaw, pitch }), mem = [...this.mem], s = this.solve(l, mem); if (s && s.in > 0.6 && s.in * l.length > m * 1.2) { m = s.in * l.length; L = l; S = s; g = { ...g, yaw, pitch, mem }; } } if (S) this.mem = g.mem; else if (g.c < 0.1 || Math.abs(g.yaw) > 40) g = { ...g, yaw: 0, pitch: 0 }; } // 놓친 장에서 크게 돈 것처럼 보이는 것은 거의 늘 틀렸다
-    const B = S && S.in > 0.45 && L.length >= 12 ? this.spread(L, S) : null, big = flag(B) && B[2] - B[0] < 0.6 * Math.abs(B[1]); // 모두 똑같이 벌어지면 걷는 것이 아니라 조준하느라 화면이 확대되는 중이다
+    const mem0 = [...this.mem]; let L = [], S = null; if (g.q) { if (Math.abs(g.yaw) < 48) { L = this.trace(Q, F, g); S = this.solve(L, this.mem); } } else { let m = 13; for (const [yaw, pitch] of [[0, 0], ...(g.tops || [])]) { if (Math.abs(yaw) > 45) continue; const l = this.trace(Q, F, { yaw, pitch }), mem = [...this.mem], s = this.solve(l, mem); if (s && s.in > 0.6 && s.in * l.length > m * 1.2) { m = s.in * l.length; L = l; S = s; g = { ...g, yaw, pitch, mem }; } } if (S) this.mem = g.mem; else if (g.c < 0.1 || Math.abs(g.yaw) > (30.5 * this.d) / D) g = { ...g, yaw: 0, pitch: 0 }; } // 놓친 장에서 크게 돈 것처럼 보이는 것은 거의 늘 틀렸다
+    let z = 0; if (!S || S.in < 0.8 || g.q < 1) { const b = this.swell(Q, F); if (b) { const l = this.trace(Q, F, b, b.z), mem = [...mem0], q = this.solve(l, mem); if (q && q.in * l.length > 14 && q.in > 0.6 && q.in * l.length > 1.15 * (S ? S.in * L.length : 0)) { L = l; S = q; z = b.z; this.mem = mem; g = { ...g, yaw: b.yaw, pitch: b.pitch, c: b.c, q: Math.max(g.q, 0.9) }; } } }
+    const B = S && L.length >= 12 ? this.spread(L, S, z) : null, big = this.grows(B); // 모두 똑같이 벌어지면 걷는 것이 아니라 조준하느라 화면이 확대되는 중이다
     const f = this.f, r = { dt, dyaw: g.yaw, dpitch: g.pitch, sure: g.q, see: false, dir: null, v: 0, n: L.length, in: 0, c: g.c, e: F.e };
     if (S && S.in > 0.5 && L.length * S.in > 12 && Math.abs(S.w[1] / D) < 6) { const p1 = this.pitch * D, y1 = g.yaw * Math.cos(p1); this.axis(y1 + S.w[1] / D, S.w[2] / D - g.yaw * Math.sin(p1), S.dir != null, 1 - S.in); const p = this.pitch * D, turned = (q) => (y1 + q.w[1] / D) / Math.cos(p); r.dyaw = turned(S); r.dpitch += S.w[0] / D; r.or = S.near.map((q) => ({ dir: q.dir, m: q.m - S.m, dyaw: turned(q), dpitch: g.pitch + q.w[0] / D })); r.sure = 1; r.see = true; r.dir = S.dir; r.in = S.in; r.move = S.move * f; r.v = S.dir == null ? 0 : (ground(S, L, this.pitch * D) || 0) / dt; }
     // 소지품 창처럼 거의 멈춰 있는 그림이면 idle. 그 앞뒤로 이어지지 않는 것은 조금 전에 봐 둔 그림들과 견주어 다시 맞춘다. 그 뒤로 많이 걸어갔으면 쓸모가 없어 버린다
