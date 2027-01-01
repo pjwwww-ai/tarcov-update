@@ -134,7 +134,7 @@ function found(r) {
   if (JSON.stringify(w) !== JSON.stringify(S.game.win)) { note('게임 창을 찾음', `${r.w}×${r.h} 자리 ${r.x},${r.y}`, `모니터 ${A.length}대${side ? ` 가운데 ${side}` : ''}`, `배율 ${d.scaleFactor}`); set({ game: { ...S.game, win: w } }); }
 }
 function tick() {
-  const o = cfg.data.overlay, f = front.ready ? front.current() : null; if (isGame(f)) { lastGame = f; found(f.rect); } else if (front.ready && looked++ % 10 === 0) { const w = gameWin(); if (w?.rect) { lastGame = w; found(w.rect); } else if (!w && S.game.win) { note('게임 창이 닫힘'); set({ game: { ...S.game, win: null } }); } } const g = f ? isGame(f) : null;
+  if (quitting || win.main.isDestroyed()) return; const o = cfg.data.overlay, f = front.ready ? front.current() : null; if (isGame(f)) { lastGame = f; found(f.rect); } else if (front.ready && looked++ % 10 === 0) { const w = gameWin(); if (w?.rect) { lastGame = w; found(w.rect); } else if (!w && S.game.win) { note('게임 창이 닫힘'); set({ game: { ...S.game, win: null } }); } } const g = f ? isGame(f) : null;
   const raid = S.raid && ['loading', 'countdown', 'in'].includes(S.raid.state); let show = S.overlay.edit || S.overlay.big || (o.on && (o.when === 'always' || o.when === 'game' || raid)); if (show && g === false && !S.overlay.edit && o.when !== 'always') show = false; if (S.overlay.test > Date.now()) show = true;
   if (g) gameAt = Date.now(); friends.wake(!!S.raid || Date.now() - gameAt < 6e5 || (win.main.isVisible() && !win.main.isMinimized())); // 게임을 하거나 이 창을 보고 있을 때만 이어 둔다
   holdKeys(!front.ready || !!g || !!BrowserWindow.getFocusedWindow());
