@@ -15,5 +15,8 @@ test('연구소: 격납고, 2동 복도, 격리 구역까지 모두 걸어서 �
 test('쇄빙선: 기관실에서 함교까지 사다리로 이어진다', () => {
   const m = load('icebreaker'), [off, all] = cut(m, 0, 0, 2); assert.ok(off < all * 0.03, `${off}/${all}`); const n = new Nav(m), r = n.find({ x: 0, z: -10, level: -2 }, { x: 0, z: 30, level: 9 }), seen = []; assert.ok(r); for (const p of r.pts) if (seen.at(-1) !== p[2]) seen.push(p[2]); assert.deepEqual(seen, [...Array(seen.length).keys()].map((i) => seen[0] + i)); assert.deepEqual([seen[0], seen.at(-1)], [-2, 9]);
 });
+test('끊긴 작은 조각 옆에서 시작하거나 그 위로 가도 길을 찾는다 (쇄빙선 시작 자리는 갑판 끝 바로 밖이다)', () => {
+  const n = new Nav(load('icebreaker')), heli = { x: -0.3, z: -66, level: 2 }, a = n.find({ x: 1.4, z: 81.7, level: 1 }, heli), b = n.find(heli, { x: 1.4, z: 77, level: 1 }); assert.ok(a && a.len > 130 && a.len < 190, String(a?.len)); assert.ok(b && Math.hypot(b.pts.at(-1)[0] - 1.4, b.pts.at(-1)[1] - 77) < 9);
+});
 test('미궁: 스위치로 지나는 통로와 2호실 계단까지 끊긴 곳이 없다', () => { const [off, all] = cut(load('the-labyrinth'), 0, 20, 1); assert.ok(off < 20, `${off}/${all}`); });
 test('터미널: 게임 속 높이(바다보다 60 m쯤 아래)에서 건물 안을 알아본다', () => { const v = view(load('terminal')); assert.equal(v.levelAt(-126, -60.1, -419), 1); });

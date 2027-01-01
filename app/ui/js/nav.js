@@ -23,18 +23,18 @@ export class Nav {
   lay(level) { const i = this.levels.indexOf(level); return i < 0 ? Math.max(0, this.levels.indexOf(1)) : i; }
   cell(p) { const i = Math.floor((p.x - this.m.x0) / this.r), j = Math.floor((p.z - this.m.z0) / this.r); return [Math.min(this.w - 1, Math.max(0, i)), Math.min(this.h - 1, Math.max(0, j))]; }
   at(p) { const [i, j] = this.cell(p); return this.g[this.lay(p.level) * this.size + j * this.w + i]; }
-  // 막힌 자리면 가까운 걸을 수 있는 자리로
-  snap(p, max = 40) {
+  // 막힌 자리면 가까운 걸을 수 있는 자리로. skip 이 참인 칸에는 붙지 않는다
+  snap(p, max = 40, skip = null) {
     const [ci, cj] = this.cell(p), b = this.lay(p.level) * this.size, ok = (v) => v > 0 && v < 20; let best = -1, bd = 1e9;
-    if (ok(this.g[b + cj * this.w + ci])) return b + cj * this.w + ci;
-    const R = Math.ceil(max / this.r); for (let r = 1; r <= R; r++) { if (best >= 0 && r > bd + 1) break; for (let q = -r; q <= r; q++) for (const [i, j] of [[ci + q, cj - r], [ci + q, cj + r], [ci - r, cj + q], [ci + r, cj + q]]) { if (i < 0 || j < 0 || i >= this.w || j >= this.h) continue; const k = b + j * this.w + i; if (!ok(this.g[k])) continue; const d = Math.hypot(i - ci, j - cj); if (d < bd) { bd = d; best = k; } } }
+    if (ok(this.g[b + cj * this.w + ci]) && !skip?.(b + cj * this.w + ci)) return b + cj * this.w + ci;
+    const R = Math.ceil(max / this.r); for (let r = 1; r <= R; r++) { if (best >= 0 && r > bd + 1) break; for (let q = -r; q <= r; q++) for (const [i, j] of [[ci + q, cj - r], [ci + q, cj + r], [ci - r, cj + q], [ci + r, cj + q]]) { if (i < 0 || j < 0 || i >= this.w || j >= this.h) continue; const k = b + j * this.w + i; if (!ok(this.g[k]) || skip?.(k)) continue; const d = Math.hypot(i - ci, j - cj); if (d < bd) { bd = d; best = k; } } }
     return best >= 0 ? best : b + cj * this.w + ci;
   }
   pos(k) { const l = Math.floor(k / this.size), q = k - l * this.size, i = q % this.w, j = (q - i) / this.w; return [this.m.x0 + (i + 0.5) * this.r, this.m.z0 + (j + 0.5) * this.r, this.levels[l]]; }
 
   // a, b: {x, z, level} 월드 좌표 -> {pts:[[x,z,level]], len, cost} 또는 null
-  find(a, b, mode = 'fast') {
-    const { w, h, g, G, from, mark, done, size } = this, T = this.m.indoor || this.m.hard ? HARD : COST, C = T[mode] || T.fast, L = this.levels.length, s = this.snap(a), t = this.snap(b); const id = ++this.run, H = (this.heap ||= new Heap(1 << 16)); H.n = 0;
+  find(a, b, mode = 'fast', at = null) {
+    const { w, h, g, G, from, mark, done, size } = this, T = this.m.indoor || this.m.hard ? HARD : COST, C = T[mode] || T.fast, L = this.levels.length, s = at?.s ?? this.snap(a), t = at?.t ?? this.snap(b); const id = ++this.run, H = (this.heap ||= new Heap(1 << 16)); H.n = 0;
     const tl = Math.floor(t / size), tq = t - tl * size, ti = tq % w, tj = (tq - ti) / w, cmin = mode === 'hide' ? 1 : 1, hop = 5 / this.r;
     const hh = (k) => { const l = Math.floor(k / size), q = k - l * size, i = q % w, j = (q - i) / w, dx = Math.abs(i - ti), dz = Math.abs(j - tj); return (Math.max(dx, dz) + 0.4142 * Math.min(dx, dz)) * cmin + Math.abs(l - tl) * hop; };
     G[s] = 0; mark[s] = id; from[s] = -1; H.push(hh(s), s); let hit = false, n = 0;
@@ -48,7 +48,9 @@ export class Nav {
       }
       if (L > 1 && g[k] >= 7 && g[k] <= 9) for (const d of [-1, 1]) { const nl = l + d; if (nl < 0 || nl >= L || g[k] === (d < 0 ? 8 : 9)) continue; const o = nl * size + q; const v = g[o]; if ((v < 7 || v > 9 || v === (d < 0 ? 9 : 8)) && v !== 5) continue; if (done[o] === id) continue; const cost = g0 + hop * (v >= 7 ? 1 : 1.6); if (mark[o] !== id || cost < G[o]) { mark[o] = id; G[o] = cost; from[o] = k; H.push(cost + hh(o), o); } }
     }
-    if (!hit) return null;
+    if (!hit) { // 둘레가 끊긴 작은 조각에 붙은 것이면, 그 조각을 빼고(갈 곳이면 닿는 칸 가운데서) 다시 가까운 칸을 찾아 한 번 더
+      if (at) return null; const own = (k) => done[k] === id, small = n * this.r * this.r < 900, q = small ? { s: this.snap(a, 15, own), t } : { s, t: this.snap(b, 15, (k) => !own(k)) }; return (small ? q.s !== s && !own(q.s) : own(q.t)) ? this.find(a, b, mode, q) : null;
+    }
     const ks = []; for (let k = t; k >= 0; k = from[k]) ks.push(k); ks.reverse();
     const pts = smooth(this, ks, C); let len = 0; for (let i = 1; i < pts.length; i++) len += pts[i][2] === pts[i - 1][2] ? Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]) : 4;
     return { pts, len, cost: G[t] * this.r, n };
