@@ -17,11 +17,21 @@ function kappa(L, S, W0, W1, c) {
     H[0][0] += 1e-4; H[1][1] += 1e-4; H[2][2] += 1e-4; H[3][3] += 1e-9; for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) { const t = H[j][i] / H[i][i]; for (let k = i; k < 5; k++) H[j][k] -= t * H[i][k]; } const d = [0, 0, 0, 0]; for (let i = 3; i >= 0; i--) { let q = H[i][4]; for (let k = i + 1; k < 4; k++) q -= H[i][k] * d[k]; d[i] = q / H[i][i]; p[i] += d[i]; } s = H[3][3];
   } return { k: 1 + p[3], sd: (c * 0.6) / Math.sqrt(s) };
 }
+// 도는 것(셋)과 확대(하나)만으로 점들의 움직임을 풀어 본다. 확대되는 장은 걷는 것으로 풀면 잘 풀리지 않는다. c: 봐줄 만한 어긋남
+function fan(L, c) {
+  let best = null; for (const e0 of [0, 0.12, -0.12]) {
+    const p = [0, 0, 0, e0]; let n = 0; for (let it = 0; it < 7; it++) {
+      const H = [0, 1, 2, 3].map(() => new Float64Array(5)), k = (it < 2 ? 6 : it < 4 ? 2.5 : 1) * c, add = (a, r) => { const q = (r / k) ** 2, w = 1 / (1 + q) ** 2; if (q < 1) n++; for (let i = 0; i < 4; i++) { for (let j = 0; j < 4; j++) H[i][j] += w * a[i] * a[j]; H[i][4] += w * a[i] * r; } }; n = 0;
+      for (const [x, y, u, v] of L) { add([x * y, -(1 + x * x), y, x], u - x * y * p[0] + (1 + x * x) * p[1] - y * p[2] - x * p[3]); add([1 + y * y, -x * y, -x, y], v - (1 + y * y) * p[0] + x * y * p[1] + x * p[2] - y * p[3]); }
+      for (let i = 0; i < 4; i++) H[i][i] += 1e-3; for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) { const t = H[j][i] / H[i][i]; for (let q = i; q < 5; q++) H[j][q] -= t * H[i][q]; } const d = [0, 0, 0, 0]; for (let i = 3; i >= 0; i--) { let q = H[i][4]; for (let j = i + 1; j < 4; j++) q -= H[i][j] * d[j]; d[i] = q / H[i][i]; p[i] += d[i]; }
+    } n /= 2 * L.length; if (!best || n > best.in) best = { w: p.slice(0, 3), e: p[3], in: n };
+  } return best;
+}
 const flag = (B) => (!B ? 0 : B[0] > GROW ? 1 : B[1] < -GROW && B[2] < 0.02 ? -1 : 0); // 먼 것까지 모두 벌어졌나(1), 오므라들었나(-1). 걸을 때는 먼 것이 벌어지지 않고, 앞으로 가면서 오므라드는 일은 없다
 const zoom = {
   // 점들이 한가운데에서 벌어진(오므라든) 비율의 로그: [적은 쪽 20%, 가운데, 많은 쪽 20%]
   spread(L, S) {
-    const V = [], [a, b, c] = S.w; for (const [x, y, u, v] of L) { const q = x * x + y * y; if (q > 0.05) V.push(((u - (x * y * a - (1 + x * x) * b + y * c)) * x + (v - ((1 + y * y) * a - x * y * b - x * c)) * y) / q); } if (V.length < 8) return null; V.sort((p, q) => p - q); return [0.2, 0.5, 0.8].map((q) => Math.log(Math.max(0.3, 1 + V[Math.floor(q * (V.length - 1))])));
+    const Z = S && S.in > 0.8 ? null : fan(L, 0.77 / this.f), by = Z && Z.in > (S?.in || 0) ? Z : S; if (!by || by.in < 0.45) return null; const V = [], [a, b, c] = by.w; for (const [x, y, u, v] of L) { const q = x * x + y * y; if (q > 0.05) V.push(((u - (x * y * a - (1 + x * x) * b + y * c)) * x + (v - ((1 + y * y) * a - x * y * b - x * c)) * y) / q); } if (V.length < 8) return null; V.sort((p, q) => p - q); return [0.2, 0.5, 0.8].map((q) => Math.log(Math.max(0.3, 1 + V[Math.floor(q * (V.length - 1))])));
   },
   // 4) 잇닿은 두 장을 시야각마다 펴서 견준다
   whirl(Q, F, dyaw, ll) {
@@ -40,15 +50,17 @@ const zoom = {
   /* 1) 이번 장 me 에서 벌어짐(오므라듦)이 그쳤나. 그쳤으면 { q: 그 앞의 장, s: 걷느라 벌어진 만큼을 뺀 합, n: 벌어진 장 수, nul: 보지 못한 장 수 }
      먼 것까지 모두, 바로 앞 장보다 뚜렷이 더 벌어지면 시작이고, 벌어짐이 그 앞만큼으로 돌아오면 끝이다. 먼 것이 벌어지지 않은 듯 보이는 장도 둘까지는 넣는다(손에 든 총처럼 화면에 붙박인 점이 많을 때 그렇다) */
   ended(me) {
-    const { B } = me, Z = this.zr, p = Z[0], more = (B, b, d) => d * (B[1] - b[1]) > 0.045 || (d > 0 && B[0] - b[0] + B[1] - b[1] > 0.07), g = flag(B), R = this.rn; this.zr = [me, ...Z.slice(0, 3)]; if (!R) {
-      if (!p?.B) return null; let i = 0; while (g && i < 2 && Z[i + 1]?.B && g * (Z[i].B[1] - Z[i + 1].B[1]) > 0.025) i++; const q = Z[i]; if (!B || (g && more(B, q.B, g))) this.rn = { q, L: B ? [...Z.slice(0, i).map((z) => z.B[1]), B[1]] : [], d: g, nul: B ? 0 : 1, soft: 0 }; return null; }
-    if (!B) { R.nul++; if (R.nul > 14) this.rn = null; return null; } const d0 = R.d || g; if (d0 && more(B, R.q.B, d0) && (g === d0 || R.soft < 2) && R.L.length < 7) { R.L.push(B[1]); R.soft = g ? 0 : R.soft + 1; R.d = d0; return null; } this.rn = null; if (!R.L.length) return { q: R.q, dir: 0, s: 0, n: 0, nul: R.nul };
-    const n = R.L.length, m = R.L.reduce((x, y) => x + y) / n, d = Math.sign(m), part = (B) => d < 0 && B[2] < 0.012 && B[1] < -0.02, C = [R.q.B, B].filter((B) => !part(B)).map((B) => B[1]); let b = C.length ? C.reduce((x, y) => x + y) / C.length : 0; b = d < 0 ? Math.max(-0.02, Math.min(0.08, b)) : Math.min(b, 0.5 * m); let s = (m - b) * n; for (const x of [R.q.B, B]) if (part(x)) s += x[1]; return { q: R.q, dir: d, s, n, nul: R.nul };
+    const { B } = me, Z = this.zr, g = flag(B), R = this.rn, more = (B, b, d) => d * (B[1] - b[1]) > 0.045 || (d > 0 && B[0] - b[0] + B[1] - b[1] > 0.07); this.zr = [me, ...Z.slice(0, 3)]; if (!R) {
+      if (!Z[0]?.B) return null; let i = 0; while (g && i < 2 && Z[i + 1]?.B && g * (Z[i].B[1] - Z[i + 1].B[1]) > 0.025) i++; if (!B || (g && more(B, Z[i].B, g))) this.rn = { q: Z[i], L: B ? [...Z.slice(0, i).map((z) => z.B[1]), B[1]] : [], d: g, nul: B ? 0 : 1, off: B ? 0 : 1, soft: 0 }; return null; }
+    if (!B) { R.nul++; if (++R.off < 2 || R.L.length < 2) { if (R.nul > 14) this.rn = null; return null; } } // 벌어지다가 놓치고 말았으면 본 데까지만으로 따진다
+    else { const e = B[1] - R.q.B[1], d = R.d || g || (Math.abs(e) > 0.06 ? Math.sign(e) : 0); R.off = 0; if (d && more(B, R.q.B, d) && (g === d || R.soft < 2) && R.L.length < 7) { R.L.push(B[1]); R.soft = g ? 0 : R.soft + 1; R.d = d; return null; } }
+    this.rn = null; const { q, nul } = R, n = R.L.length; if (!n) return { q, dir: 0, s: 0, n, nul }; const m = R.L.reduce((x, y) => x + y) / n, dir = Math.sign(m), part = (B) => dir < 0 && B[2] < 0.012 && B[1] < -0.02, C = [q.B, B].filter(Boolean); if (B && dir * (m - B[1]) < 0.04) return null;
+    const calm = C.filter((B) => !part(B)).map((B) => B[1]); let b = calm.length ? calm.reduce((x, y) => x + y) / calm.length : 0; b = dir < 0 ? Math.max(-0.02, Math.min(0.08, b)) : Math.min(b, 0.5 * m); return { q, dir, s: (m - b) * n + C.filter(part).reduce((x, B) => x + B[1], 0), n, nul, gone: !B };
   },
   // 막 그친 벌어짐이 시야각이 달라진 것일 그럴듯함: 후보 j 에서 k 로 달라졌다고 볼 때와 그대로라고 볼 때의 차이(로그)
   change(E, F, Y) {
-    const { kap, zk } = this, n = kap.length, turn = Y - E.q.Y, a = Math.abs(E.s), A = E.n ? Math.min(6, (a - 0.06) * 40) - 1.5 * Math.max(0, E.n + E.nul - 5) : -1.5, T = kap.map((_, j) => kap.map((_, k) => (j === k ? 0 : NO))), J = {}; if (Math.abs(turn) > 60 || (E.n && a < 0.05) || (!E.n && E.nul < 2)) return null;
-    const C = this.same(E.q, F, zk, zk, turn), log = { dir: E.dir, s: E.s, n: E.n, nul: E.nul, turn, zk, C0: C.s, C: [] }; for (let j = 0; j < n; j++) for (let k = 0; k < n; k++) { if (!j === !k) continue; const d = Math.log(kap[j] / kap[k]) / 2; if (E.dir * d < 0) continue; if (!E.dir && j !== zk) continue; const m = this.same(E.q, F, j, k, turn), top = Math.max(m.s, C.s), r = E.n ? E.s / d : 1, B = Math.max(-4, Math.min(5, 14 * (m.s - C.s) - 0.5)) * Math.max(0, Math.min(1, (top - 0.3) / 0.3)); T[j][k] = A + B - (r > 1.12 ? Math.min(4, (r - 1.12) * 20) : !E.nul && r < 0.85 ? 0.8 : 0); J[j * 3 + k] = m; log.C.push([j, k, m.s, m.yaw, m.pitch, T[j][k]]); }
+    const { kap, zk } = this, n = kap.length, turn = Y - E.q.Y, a = Math.abs(E.s), A = E.n ? Math.min(6, (a - 0.06) * 40) - 1.5 * Math.max(0, E.n + E.nul - 5) : 0, T = kap.map((_, j) => kap.map((_, k) => (j === k ? 0 : NO))), J = {}; if (E.n ? a < 0.05 : E.gone) return null;
+    const none = { s: 0, yaw: 0, pitch: 0 }, same = (j, k) => (E.gone || Math.abs(turn) > 60 ? none : this.same(E.q, F, j, k, turn)), C = same(zk, zk), log = { dir: E.dir, s: E.s, n: E.n, nul: E.nul, turn, zk, C0: C.s, C: [] }; for (let j = 0; j < n; j++) for (let k = 0; k < n; k++) { if (!j === !k) continue; const d = Math.log(kap[j] / kap[k]) / 2; if (E.dir * d < 0) continue; if (!E.dir && j !== zk) continue; const m = same(j, k), top = Math.max(m.s, C.s), r = E.n ? E.s / d : 1, B = Math.max(-4, Math.min(6, 18 * (m.s - C.s) - 0.5)) * Math.max(0, Math.min(1, (top - 0.3) / 0.3)); T[j][k] = A + B - (r > 1.12 ? Math.min(4, (r - 1.12) * 20) : !E.nul && r < 0.85 ? 0.8 : 0); J[j * 3 + k] = m; log.C.push([j, k, m.s, m.yaw, m.pitch, T[j][k]]); }
     this.zev = log; return { T, J, q: E.q };
   },
   /* 점 L 과 풀이 S, 어림한 각도 g, 이번에 돌았다고 본 각도 dyaw, 그림 두 장, 벌어진 정도 B, 걷는 빠르기 v(m/s). 돌려줄 값: 지난 일을 다르게 보게 되었으면 { fix: 고칠 각도, found: 놓쳤던 것까지 다시 찾았나 }, 아니면 null
@@ -61,9 +73,9 @@ const zoom = {
     const h = { ll, X, raw: dyaw, u: zk, val: dyaw, k: zk, n: this.n, from: [], v: [] }, P = zh.length ? zh.at(-1).v : kap.map((_, k) => (k ? -3 : 0)); for (let k = 0; k < n; k++) { let b = -1e9; for (let j = 0; j < n; j++) { const q = P[j] + cost(j, k, X); if (q > b) { b = q; h.from[k] = j; } } h.v[k] = b + ll[k]; } const top = Math.max(...h.v); h.v = h.v.map((x) => x - top); zh.push(h); if (zh.length > KEEP) zh.shift();
     // 가장 그럴듯한 흐름을 거꾸로 되짚고, 지금 믿고 있는 흐름보다 뚜렷이 나을 때만 바꾼다
     const N = zh.length, st = new Array(N); st[N - 1] = h.v.indexOf(0); for (let i = N - 1; i > 0; i--) st[i - 1] = zh[i].from[st[i]]; const score = (f) => { let s = zh[0].v[f(0)]; for (let i = 1; i < N; i++) s += zh[i].ll[f(i)] + cost(f(i - 1), f(i), zh[i].X); return s; }; let at = 0; while (at < N && st[at] === zh[at].k) at++; if (at === N || score((i) => st[i]) - score((i) => zh[i].k) < 1) return null;
-    for (let k = 0; k < n; k++) if (!sets[k]) this.lens(k); const want = zh.map((h, i) => (h.raw * sets[h.u].f) / sets[st[i]].f), J = (i) => (i && st[i] !== st[i - 1] && zh[i].X ? zh[i].X.J[st[i - 1] * 3 + st[i]] : null); for (let i = 1; i < N; i++) { const m = J(i); if (!m) continue; let s = want[i]; const c = zh[i].n - zh[i].X.q.n - 1, f0 = sets[st[i - 1]].f, f1 = sets[st[i]].f; for (let k = i - 1, t = c; k >= 0 && t > 0; k--, t--) s += want[k] = (zh[k].raw * sets[zh[k].u].f) / (f0 + ((f1 - f0) * (t - 0.5)) / c); if (m.s > 0.6 && Math.abs(m.yaw - s) < 4 + 0.6 * Math.abs(s)) want[i] += m.yaw - s; }
+    for (let k = 0; k < n; k++) if (!sets[k]) this.lens(k); const want = zh.map((h, i) => (h.raw * sets[h.u].f) / sets[st[i]].f), J = (i) => (i && st[i] !== st[i - 1] && zh[i].X ? zh[i].X.J[st[i - 1] * 3 + st[i]] : null); for (let i = 1; i < N; i++) { const m = J(i); if (!m) continue; let s = want[i]; const c = zh[i].n - zh[i].X.q.n - 1, f0 = sets[st[i - 1]].f, f1 = sets[st[i]].f; for (let k = i - 1, t = c; k >= 0 && t > 0; k--, t--) s += want[k] = (zh[k].raw * sets[zh[k].u].f) / (f0 + ((f1 - f0) * (t - 0.5)) / c); if (m.s > 0.6 && zh[i].X.q.n >= this.cut && Math.abs(m.yaw - s) < 4 + 0.6 * Math.abs(s)) want[i] += m.yaw - s; }
     let fix = 0; for (let i = 0; i < N; i++) { fix += want[i] - zh[i].val; zh[i].val = want[i]; zh[i].k = st[i]; } this.keys = this.keys.filter((k) => k.n < zh[at].n); const to = st[N - 1], f = sets[zk].f, m = J(N - 1); this.lens(to); if (to === zk) return { fix };
-    this.pitch = m ? X.q.p + m.pitch : Math.atan((Math.tan(this.pitch * D) * f) / this.f) / D; this.ti = tilt(this.pitch); this.g = [0, 0]; const { lut, CW, CH } = this, A = new Float32Array(CW * CH); for (let k = 0; k < A.length; k++) A[k] = F.c[lut[k]]; F.A = A; F.X = null; F.K = null; this.wrap(F, this.ti); return { fix, found: !!m && m.s > 0.6 };
+    this.pitch = m?.s > 0.4 ? X.q.p + m.pitch : Math.atan((Math.tan(this.pitch * D) * f) / this.f) / D; this.ti = tilt(this.pitch); this.g = [0, 0]; const { lut, CW, CH } = this, A = new Float32Array(CW * CH); for (let k = 0; k < A.length; k++) A[k] = F.c[lut[k]]; F.A = A; F.X = null; F.K = null; this.wrap(F, this.ti); return { fix, found: !!m && m.s > 0.6 };
   },
 };
 module.exports = { zoom, tilt, flag };

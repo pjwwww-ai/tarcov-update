@@ -36,9 +36,9 @@ class Eye {
     for (let v = 0; v < CH; v++) { const y0 = Math.max(0, v - 3) * W, y1 = Math.min(CH, v + 4) * W; let s = 0, n = 0; for (let u = 0; u < CW; u++) { const k = v * CW + u; if (!m[k]) continue; const x0 = Math.max(0, u - 3), x1 = Math.min(CW, u + 4); O[k] -= (S[y1 + x1] - S[y0 + x1] - S[y1 + x0] + S[y0 + x0]) / (C[y1 + x1] - C[y0 + x1] - C[y1 + x0] + C[y0 + x0]); e += Math.abs(O[k]); all++; s += O[k]; n++; } s /= n || 1; for (let u = 0; u < CW; u++) if (m[v * CW + u]) O[v * CW + u] -= s; } // 지평선처럼 옆으로 똑같은 것은 뺀다. 어느 쪽으로 돌아도 맞아 보이기 때문이다
     const con = e / (all || 1); e = con + 0.5 * G; for (let k = 0; k < N; k++) O[k] = Math.max(-3, Math.min(3, O[k] / e)); R.O = O; R.m = m; R.top = top; R.i = i; R.e = e; R.con = con; return R;
   }
-  reset() { this.lens(0); this.zh = []; this.zr = []; this.rn = this.zev = null; this.looks = 0; this.ti = -1; this.pv = 9; this.zn = [0.01, 0.16]; this.roll = this.upn = this.noup = this.slope = this.lv = this.go = 0; this.fast.fill(0); this.M.set(this.M0); this.P = null; this.A = null; this.Y = 0; this.keys = []; this.n = 0; this.gone = 0; this.lost = 0; this.g = [0, 0]; this.pitch = -3; this.mem = new Array(8).fill(0.4); }
+  reset() { this.lens(0); this.zh = []; this.zr = []; this.rn = this.zev = null; this.cut = 0; this.looks = 0; this.ti = -1; this.pv = 9; this.zn = [0.01, 0.16]; this.roll = this.upn = this.noup = this.slope = this.lv = this.go = 0; this.fast.fill(0); this.M.set(this.M0); this.P = null; this.A = null; this.Y = 0; this.keys = []; this.n = 0; this.gone = 0; this.lost = 0; this.g = [0, 0]; this.pitch = -3; this.mem = new Array(8).fill(0.4); }
   pause() { this.P = null; this.A = null; } // 게임이 뒤로 간 동안에는 보지 않는다. 그동안은 돌지 않은 것으로 친다
-  anchor() { this.lost = 0; this.keys = []; } // 정확한 위치를 알게 되면 되찾을 것이 없다
+  anchor() { this.lost = 0; this.keys = []; this.cut = this.n; for (const h of this.zh) h.raw = h.val = 0; } // 정확한 위치를 알게 되면 되찾을 것도, 그 앞의 각도를 고칠 것도 없다
   // 둘레는 다 움직이는데 혼자 그대로인 칸은 화면에 붙박인 글자나 그림이다. 견줄 때 뺀다
   stuck(P, F) {
     const { M, M0, fast } = this, N = M.length; let mv = 0, all = 0; for (let k = 0; k < N; k++) if (M0[k]) { all++; if (Math.abs(F.A[k] - P.A[k]) > 1.5) mv++; } if (mv < all * 0.4) return;
