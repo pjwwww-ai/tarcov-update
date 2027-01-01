@@ -113,7 +113,7 @@
 | 연구소 | 지하, 1층, 2층 | tarkov-dev-svg-maps의 `Labs.svg`. 게임 안 물건 좌표 1,585개로 자리를 맞춤 |
 | 미궁 | 1층과 2호실 위층 | re3mr의 미궁 도면을 따라 그림 |
 | 쇄빙선 | 14개 층 | re3mr의 쇄빙선 도면을 따라 그림 |
-| 선로의 끝 | 차량기지와 연구 구역. 위쪽 세 층은 도면이 없어 넓이와 계단만 | 연구 구역은 게임 안 벽에 걸린 안내판 도면, 차량기지는 게임 안 물건 '배수로 지도'의 약도([타르코프 위키](https://escapefromtarkov.fandom.com/wiki/End_of_the_Line)에 실린 그림)를 보고 [tarkov.dev](https://tarkov.dev/)의 좌표 97곳에 맞춰 새로 그림. 기지는 몇 m 어긋날 수 있음 |
+| 선로의 끝 | 차량기지와 연구 구역. 위쪽 세 층은 도면이 없어 넓이와 계단만 | 연구 구역은 게임 안 벽에 걸린 안내판 도면, 차량기지는 게임 안 물건 '배수로 지도'의 약도([타르코프 위키](https://escapefromtarkov.fandom.com/wiki/End_of_the_Line)에 실린 그림)를 보고 [tarkov.dev](https://tarkov.dev/)의 좌표 97곳에 맞춰 새로 그림. 기지는 몇 m 어긋날 수 있음. 층마다 무엇이 있는지와 물을 빼는 관제실은 [GamerBlurb](https://gamerblurb.com/articles/escape-from-tarkov-end-of-the-line-map-and-extracts-guide), [Destructoid](https://www.destructoid.com/all-extraction-spots-in-escape-from-tarkov-end-of-the-line-map/), [KeenGamer](https://www.keengamer.com/articles/guides/eft-end-of-the-line-map-guide-best-loot-and-extracts/)의 안내 글에서 확인 |
 | 등대, 삼림 | 안쪽 도면 없음 | 바깥 모양만 `Lighthouse.svg`, `Woods.svg`에서 |
 
 도면이 없는 건물은 바깥 모양만 있습니다.
