@@ -1,7 +1,7 @@
 """실내 맵(팩토리, 연구소, 미궁, 쇄빙선): 층마다 바닥, 벽, 문, 계단을 만든다.
 
-연구소 도면은 좌표가 맞춰져 있지 않아서, 게임 안 물건 좌표 1,585개가 방 안에 가장 잘 들어가는
-배율과 위치(3.0 단위/m)를 찾아 썼다. 미궁과 쇄빙선은 도면 파일이 없어 re3mr 2D 지도 그림에서 바닥을 따냈다.
+연구소 도면은 좌표가 맞춰져 있지 않고 서쪽으로 갈수록 길게 그려져 있어서, 게임 안 물건과 잠긴 문이
+제 방에 들도록 자리마다 배율을 달리해 옮긴다(config 의 bend). 미궁과 쇄빙선은 도면 파일이 없어 re3mr 2D 지도 그림에서 바닥을 따냈다.
 """
 import io
 import math
@@ -10,7 +10,7 @@ import os
 import numpy as np
 import shapely
 from PIL import Image, ImageDraw
-from shapely.geometry import MultiPolygon, Polygon, box
+from shapely.geometry import LineString, MultiPolygon, Polygon, box
 from shapely.ops import unary_union
 
 import build as B
@@ -94,30 +94,70 @@ def flights(p, lv, ybase, floor, off):
 
 
 def levels_labs(cfg, mj, svgdir):
+    """도면의 u 는 게임 z, v 는 게임 x 쪽이다. 도면이 고르지 않아 눈금(cfg["bend"])마다 배율이 다르다"""
     s = SvgMap(os.path.join(svgdir, "Labs.svg"))
-    k, a, b = cfg["fit"]
-    # u = k*z + a, v = k*x + b  ->  월드 X = -x, Z = z
-    W = lambda g: mk(shapely.affinity.affine_transform(shapely.affinity.affine_transform(g, [1 / k, 0, 0, 1 / k, -a / k, -b / k]), [0, -1, 1, 0, 0, 0]))
+    (gz, gu), (gx, gv) = (np.array(cfg["bend"][k], float).T for k in "zx")
+
+    def W(g):                                       # 그림 -> 월드 (X = -게임 x, Z = 게임 z). 빗금과 둥근 선은 잘게 나눠 옮긴다
+        g = mk(g)
+        return g if g.is_empty else mk(shapely.transform(g.segmentize(8), lambda c: np.stack([-np.interp(c[:, 1], gv, gx), np.interp(c[:, 0], gu, gz)], 1)))
+
+    G = lambda x0, z0, x1, z1: box(-x1, z0, -x0, z1)   # 게임 좌표 네모 -> 월드
     out = []
     for lid, lev, ko, dy in cfg["floors"]:
-        L = [x for x in s.shapes if x.layer == lid and x.poly is not None and not x.poly.is_empty]
-        black = mk(unary_union([x.poly for x in L if x.fill is None] or [Polygon()]))
-        doors = [x.poly for x in L if str(x.fill) == "#8c737c"]
-        keyed = [p for x in L if str(x.fill) == "red" for p in polygons(x.poly).geoms if p.area > 20 and p.area / p.minimum_rotated_rectangle.area > .9]
-        stairs = mk(unary_union([x.poly for x in L if str(x.fill) == "#ccc"] or [Polygon()]))
-        glass = mk(unary_union([x.poly for x in L if str(x.fill) == "#4da1b3"] or [Polygon()]))
+        move = [(box(*b), du, dv) for b, du, dv in cfg.get("nudge", {}).get(lev, [])]
+
+        def nudge(g, mine):
+            for b, du, dv in move:
+                if mine and b.contains(g):
+                    return shapely.affinity.translate(g, du, dv)
+            return g
+        L, walls = [], Polygon()                        # 벽은 그린 차례대로: 나중에 칠한 바닥과 문이 검은 선을 덮으면 그 자리는 트인 곳이다
+        for x in s.shapes:
+            if x.layer != lid:
+                continue
+            f, line = str(x.fill), x.line if str(x.stroke) == "#000" and (x.width or 0) >= 1 else None
+            mine = f in ("red", "#f30000", "#8c737c") or (line and f != "#ccc")
+            if x.poly is not None and not x.poly.is_empty:
+                p = mk(unary_union([nudge(p, mine) for p in polygons(x.poly).geoms]))
+                L.append((f if x.fill is not None else None, p, x))
+                if x.fill is None:                          # 계단 화살표의 세모 테두리는 벽이 아니다
+                    walls = walls.union(unary_union([q for q in p.geoms if not (q.interiors and len(q.convex_hull.simplify(.4).exterior.coords) == 4)] or [Polygon()]))
+                elif f in LAB_FLOOR or f == "#ccc":
+                    walls = walls.difference(p)
+            if line and not (f == "none" and lid == "Technical_Level" and x.poly is not None and x.poly.area > 400 and x.poly.bounds[3] < 480):
+                walls = walls.union(unary_union([nudge(ln, mine).buffer(.9, cap_style="square", join_style="mitre") for ln in line if ln.length > 0]))
+        doors = [p for f, p, x in L if f == "#8c737c"] + [box(*b) for b in cfg.get("doors", {}).get(lev, [])]
+        keyed = [q for f, p, x in L if f in ("red", "#f30000") for q in p.geoms if q.area > 14 and q.area / q.minimum_rotated_rectangle.area > .9]
+        arrow = [(f == "#0bb300", q.centroid) for f, p, x in L if f in ("red", "#f30000", "#0bb300") for q in p.geoms if q.area / q.minimum_rotated_rectangle.area < .9]   # 계단 화살표: 초록은 위로, 빨강은 아래로
+        stairs = mk(unary_union([p for f, p, x in L if f == "#ccc"] or [Polygon()]))
+        glass = mk(unary_union([p for f, p, x in L if f == "#4da1b3"] or [Polygon()]))
+        pits = [p for f, p, x in L if f == "none" and lid == "Technical_Level" and p.area > 400 and p.bounds[3] < 480]       # 물 저장조와 가운데 구멍
         dd = unary_union(doors + keyed) if doors or keyed else Polygon()
         groups = {}
-        for x in L:     # 뒤에 그린 것이 위에 온다
-            f = str(x.fill)
+        for f, p, x in L:     # 뒤에 그린 것이 위에 온다
             if f in LAB_FLOOR:
                 for c in groups:
-                    groups[c] = groups[c].difference(x.poly)
-                groups[LAB_FLOOR[f]] = groups.get(LAB_FLOOR[f], Polygon()).union(x.poly)
-        walls = mk(black.difference(dd).difference(glass))
+                    groups[c] = groups[c].difference(p)
+                groups[LAB_FLOOR[f]] = groups.get(LAB_FLOOR[f], Polygon()).union(p)
+        walls = mk(walls.difference(dd).difference(glass).buffer(-.15, join_style="mitre").buffer(.15, join_style="mitre"))      # 실오라기만 한 벽은 버린다
         rooms = [(W(mk(g.union(dd.intersection(g.buffer(3))) if c == 0 else g).difference(walls)), c) for c, g in groups.items()]
-        out.append(dict(level=lev, ko=ko, dy=dy, rooms=rooms, stairs=W(stairs), inner=W(walls), glass=W(glass),
-                        doors=[(W(d), 0) for d in doors] + [(W(d), 1) for d in keyed], objs=[]))
+        inner, shut, door = W(walls), [W(d) for d in keyed], [W(d) for d in doors]
+        m = cfg.get("more", {}).get(lev, {})
+        if m:                                      # 도면에 없는 방: 게임 좌표로 적은 네모들. 맞닿은 방 사이에는 문 말고는 벽이 선다
+            new = [(unary_union([G(*b) for b in q]), k) for k, q in m["rooms"]]
+            bars = [LineString([(-x, z) for x, z in ln]).buffer(.15, cap_style="square", join_style="mitre") for ln in m.get("walls", [])]
+            extra = [G(*b) for b in m.get("doors", [])]
+            shut += [G(*b) for b in m.get("keyed", [])]
+            door += extra
+            gates = unary_union(extra + shut)
+            every = unary_union([g for g, _ in new])
+            free = unary_union([G(*b) for b in m.get("open", [])] or [Polygon()])          # 도면의 방과 이어 붙이느라 벽을 허무는 자리
+            inner = mk(unary_union([inner.difference(free), *bars]).difference(gates))
+            rooms += [(mk(g.union(gates.intersection(g.buffer(1.6))).union(free.intersection(g.buffer(3))).difference(unary_union(bars or [Polygon()]))), k) for g, k in new]
+        way = lambda p: {u for u, c in arrow if p.buffer(1).contains(c)}
+        steps = [(c, W(unary_union([p for p in stairs.geoms if way(p) in t] or [Polygon()]))) for c, t in ((7, (set(), {True, False})), (8, ({True},)), (9, ({False},)))]
+        out.append(dict(level=lev, ko=ko, dy=dy, rooms=rooms, stairs=W(stairs), steps=steps, inner=inner, glass=W(glass), doors=[(d, 0) for d in door] + [(d, 1) for d in shut], objs=[], pits=[W(p) for p in pits]))
     return out, 270
 
 
