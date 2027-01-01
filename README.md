@@ -107,7 +107,7 @@
 | 그라운드 제로 | 지하에서 3층까지. 원본에 계단이 없음 | tarkov-dev-svg-maps의 `GroundZero.svg` |
 | 스트리트 | 지하에서 5층까지 | tarkov-dev-svg-maps의 `StreetsOfTarkov.svg` |
 | 해안선 | 요양원 지하에서 3층까지 | tarkov-dev-svg-maps의 `Shoreline.svg`. 원본에 빠진 계단 여섯 곳은 re3mr의 요양원 도면에서 옮김 |
-| 인터체인지 | 쇼핑몰 2층과 3층 매장. 원본에 계단이 없음 | tarkov-dev-svg-maps의 `Interchange.svg` |
+| 인터체인지 | 쇼핑몰 지하 주차장과 1층, 2층 매장. 지하의 안쪽 벽, 기둥, 계단, 스캐브 캠프 통로는 re3mr 주차장 도면에서 옮겼고, 홀 유리문 몇 곳은 어림 | tarkov-dev-svg-maps의 `Interchange.svg`, re3mr의 인터체인지 도면 |
 | 리저브 | 지하 벙커만 | tarkov-dev-svg-maps의 `Reserve.svg` |
 | 터미널 | 1층만 | tarkov-dev-svg-maps의 `Terminal.svg` |
 | 연구소 | 지하, 1층, 2층 | tarkov-dev-svg-maps의 `Labs.svg`. 게임 안 물건 좌표 1,585개로 자리를 맞춤 |

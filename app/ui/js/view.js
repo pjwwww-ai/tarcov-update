@@ -115,15 +115,16 @@ export class MapView {
   // 내가 없어도 건물 안을 들여다보기
   enter(h, level = h.levels.find((l) => l > 0 && l !== this.gar?.level) ?? h.levels[0]) { this.follow = false; this.onFollow?.(false); this.setHouse(h); this.setFloor(level); this.fly(this.houseCam(h, null), 700); }
   leave() { const h = this.house; if (!h) return; if (this.follow) { this.plain = true; this.setFollow(true); return; } this.setHouse(null); this.setFloor(null); if (!this.follow) this.fly({ x: h.x, z: h.z, y: this.gy(h.x, h.z), tilt: 54, dist: Math.max(this.cam.dist, 190), shift: 0 }, 600); }
-  // 높이로 내가 있는 층 찾기. 건물 밖이면 null
-  levelAt(x, y, z) {
+  // 높이로 내가 있는 층 찾기. 건물 밖이면 null. 벽에 붙어 서거나 문턱을 넘는 중이면 한 걸음 옆의 방으로 본다
+  levelAt(x, y, z, exact = false) {
     let best = null, bd = 9; const m = this.map;
     for (const any of m.hall ? [false, true] : [m.indoor]) for (const f of best == null ? m.floors : []) { // 홀에서는 그 자리에 바닥이 있는 층부터 본다
       const r = roomAt(f, x, z) || (any ? { y: f.y } : null); if (!r) continue;
       const d = y - r.y; const c = d >= -0.8 ? d : -d * 3; if (c < bd) { bd = c; best = f.level; }
     }
     if (m.indoor) return best ?? m.floors.find((f) => f.level === 1)?.level ?? m.floors[0].level;
-    return bd < 3.4 ? best : null;
+    if (bd < 3.4) return best; if (exact || !m.buildings.some((b) => b.in && y > b.b - 1.5 && y < b.b + b.h - 0.6 && inPoly(b.r, x, z))) return null;
+    for (const [a, b] of BESIDE) { const q = this.levelAt(x + a, y, z + b, true); if (q != null) return q; } if (!this.gar) return null; const f = m.floors.filter((q) => y > q.y - 0.5).at(-1); return f && !f.u ? f.level : null; // 쇼핑몰은 층 높이가 정해져 있어 도면에 안 그려진 구석도 층은 안다
   }
 
   // 바닥 lo 에서 천장 hi 까지인 자리(탈출구)가 어느 층인지. 땅이 그 안에 들면 땅, 아니면 가장 낮은 층
@@ -326,6 +327,7 @@ export class MapView {
 function splitLevels(pts) { const out = []; let cur = []; for (const p of pts) { if (cur.length && (cur.at(-1)[2] ?? 1) !== (p[2] ?? 1)) { if (cur.length > 1) out.push(cur); cur = []; } cur.push(p); } if (cur.length > 1) out.push(cur); return out; }
 export function inRing(r, x, z) { let c = false; const X = x * 10, Z = z * 10; for (let i = 0, n = r.length / 2, j = n - 1; i < n; j = i++) { const zi = r[i * 2 + 1], zj = r[j * 2 + 1]; if (zi > Z !== zj > Z && X < ((r[j * 2] - r[i * 2]) * (Z - zi)) / (zj - zi) + r[i * 2]) c = !c; } return c; }
 export const inPoly = (rs, x, z) => inRing(rs[0], x, z) && !rs.slice(1).some((h) => inRing(h, x, z));
+export const BESIDE = [0.7, 1.4].flatMap((r) => [0, 1, 2, 3, 4, 5, 6, 7].map((k) => [Math.cos((k * Math.PI) / 4) * r, Math.sin((k * Math.PI) / 4) * r]));
 export function roomAt(f, x, z) { return f.rooms.find((r) => inPoly(r.r, x, z)) || f.stairs.find((r) => inPoly(r.r, x, z)) || null; }
 
 const flat = (pts, y, color, a = 1, order = 32) => { const s = new T.Shape(pts.map(([x, z]) => new T.Vector2(x, -z))); const q = new T.ShapeGeometry(s); q.rotateX(-Math.PI / 2); q.translate(0, y, 0); const m = new T.Mesh(q, new T.MeshBasicMaterial({ color: hex(color), transparent: true, opacity: a, depthTest: false, depthWrite: false, side: T.DoubleSide })); m.renderOrder = order; m.frustumCulled = false; return m; };

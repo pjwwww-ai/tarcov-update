@@ -1,7 +1,7 @@
-// 새 버전 알리기: node build/feed.mjs <비밀 열쇠 파일> "<바뀐 점 1>" "<바뀐 점 2>" ...
+// 새 버전 알리기: node build/feed.mjs <비밀 열쇠 파일> ["<바뀐 점 1>" ...] 바뀐 점을 적지 않으면 app/news.json 의 것을 쓴다
 // 릴리스에 올라간 묶음을 내려받아 지금 소스와 똑같은지 보고, 지문을 적어 서명한 latest.json 을 만든다. 비밀 열쇠는 저장소에 두지 않는다.
 import fs from 'node:fs'; import path from 'node:path'; import crypto from 'node:crypto'; import zlib from 'node:zlib'; import { createRequire } from 'node:module';
-const [keyFile, ...notes] = process.argv.slice(2), root = path.resolve(import.meta.dirname, '..'), app = path.join(root, 'app'), version = JSON.parse(fs.readFileSync(path.join(app, 'package.json'))).version, repo = 'https://github.com/pjwwww-ai/tarcov-update/releases/download';
+const root = path.resolve(import.meta.dirname, '..'), app = path.join(root, 'app'), version = JSON.parse(fs.readFileSync(path.join(app, 'package.json'))).version, news = JSON.parse(fs.readFileSync(path.join(app, 'news.json'))), [keyFile, ...more] = process.argv.slice(2), notes = more.length ? more : news.notes; if (news.version !== version) throw new Error(`바뀐 점(app/news.json)은 ${news.version}, 프로그램은 ${version}`); const repo = 'https://github.com/pjwwww-ai/tarcov-update/releases/download';
 const get = async (name) => { const r = await fetch(`${repo}/v${version}/${name}`); if (!r.ok) throw new Error(`${name}: ${r.status}`); return Buffer.from(await r.arrayBuffer()); }; const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
 const gz = await get(`app-${version}.asar.gz`), raw = zlib.gunzipSync(gz); // asar: 머리(json) + 파일 내용
 const hs = raw.readUInt32LE(12), head = JSON.parse(raw.subarray(16, 16 + hs).toString('utf8')), base = 8 + raw.readUInt32LE(4); const list = []; (function walk(n, p) { for (const [k, v] of Object.entries(n.files)) v.files ? walk(v, p + k + '/') : list.push([p + k, raw.subarray(base + +v.offset, base + +v.offset + v.size)]); })(head, '');

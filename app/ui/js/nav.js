@@ -1,10 +1,10 @@
 // 길찾기. 맵 파일의 걷기 격자 위에서 가장 싼 길을 찾는다 (A*).
-// 격자 값: 0 맵 밖, 1 도로, 2 포장, 3 풀밭, 4 숲, 5 실내, 6 흙길, 7 계단(8 올라가기만, 9 내려가기만), 20 바위, 30 물, 40 벽, 41 울타리, 50 지뢰/저격
+// 격자 값: 0 맵 밖, 1 도로, 2 포장, 3 풀밭, 4 숲, 5 실내, 6 흙길, 7 계단(8 올라가기만, 9 내려가기만), 20 바위, 30 물, 40 벽, 41 울타리, 42 문 자리가 다 그려진 벽(인터체인지 쇼핑몰), 50 지뢰/저격
 const table = (o) => { const a = new Float32Array(64).fill(0); for (const k in o) a[k] = o[k]; return a; };
 export const COST = {
-  fast: table({ 0: 0, 1: 1, 2: 1.02, 3: 1.18, 4: 1.35, 5: 1.5, 6: 1.06, 7: 1.6, 8: 1.6, 9: 1.6, 20: 14, 30: 9, 40: 46, 41: 34, 50: 240 }),
+  fast: table({ 0: 0, 1: 1, 2: 1.02, 3: 1.18, 4: 1.35, 5: 1.5, 6: 1.06, 7: 1.6, 8: 1.6, 9: 1.6, 20: 14, 30: 9, 40: 46, 41: 34, 42: 400, 50: 240 }),
   // 트인 길보다 숲과 건물 쪽으로 붙어 가는 길
-  hide: table({ 0: 0, 1: 2.9, 2: 2.3, 3: 1.5, 4: 1, 5: 1.35, 6: 1.9, 7: 1.5, 8: 1.5, 9: 1.5, 20: 12, 30: 10, 40: 46, 41: 34, 50: 240 }),
+  hide: table({ 0: 0, 1: 2.9, 2: 2.3, 3: 1.5, 4: 1, 5: 1.35, 6: 1.9, 7: 1.5, 8: 1.5, 9: 1.5, 20: 12, 30: 10, 40: 46, 41: 34, 42: 400, 50: 240 }),
 };
 // 실내 맵은 문이 다 뚫려 있는 도면이라, 돌아가는 길이 있으면 벽을 넘지 않는다
 const HARD = Object.fromEntries(Object.entries(COST).map(([k, t]) => { const a = t.slice(); a[40] = 400; return [k, a]; }));
@@ -34,7 +34,7 @@ export class Nav {
 
   // a, b: {x, z, level} 월드 좌표 -> {pts:[[x,z,level]], len, cost} 또는 null
   find(a, b, mode = 'fast') {
-    const { w, h, g, G, from, mark, done, size } = this, T = this.m.indoor ? HARD : COST, C = T[mode] || T.fast, L = this.levels.length, s = this.snap(a), t = this.snap(b); const id = ++this.run, H = (this.heap ||= new Heap(1 << 16)); H.n = 0;
+    const { w, h, g, G, from, mark, done, size } = this, T = this.m.indoor || this.m.hard ? HARD : COST, C = T[mode] || T.fast, L = this.levels.length, s = this.snap(a), t = this.snap(b); const id = ++this.run, H = (this.heap ||= new Heap(1 << 16)); H.n = 0;
     const tl = Math.floor(t / size), tq = t - tl * size, ti = tq % w, tj = (tq - ti) / w, cmin = mode === 'hide' ? 1 : 1, hop = 5 / this.r;
     const hh = (k) => { const l = Math.floor(k / size), q = k - l * size, i = q % w, j = (q - i) / w, dx = Math.abs(i - ti), dz = Math.abs(j - tj); return (Math.max(dx, dz) + 0.4142 * Math.min(dx, dz)) * cmin + Math.abs(l - tl) * hop; };
     G[s] = 0; mark[s] = id; from[s] = -1; H.push(hh(s), s); let hit = false, n = 0;
@@ -71,8 +71,10 @@ function smooth(nav, ks, C) {
   const acc = [0]; for (let i = 1; i < P.length; i++) { const c = C[g[ks[i]]] || 1, c0 = C[g[ks[i - 1]]] || 1; acc.push(acc[i - 1] + ((c + c0) / 2) * Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1])); }
   let a = 0; while (a < P.length - 1) { let b = a + 1, st = Math.min(P.length - 1, a + 90); for (let k = st; k > a + 1; k = k > a + 12 ? k - 6 : k - 1) { if (P[k][2] !== P[a][2]) continue; if (line(P[a], P[k]) <= (acc[k] - acc[a]) * 1.03 + 0.3) { b = k; break; } } out.push(P[b]); a = b; }
   const q = out.map(([i, j, l]) => [nav.m.x0 + (i + 0.5) * nav.r, nav.m.z0 + (j + 0.5) * nav.r, nav.levels[l]]);
-  // 모서리를 살짝 둥글게
-  const r = [q[0]]; for (let i = 1; i < q.length - 1; i++) { const [p, c, n] = [q[i - 1], q[i], q[i + 1]]; if (p[2] !== c[2] || n[2] !== c[2]) { r.push(c); continue; } const d1 = Math.hypot(c[0] - p[0], c[1] - p[1]), d2 = Math.hypot(n[0] - c[0], n[1] - c[1]), k = Math.min(3, d1 / 3, d2 / 3); const A = [c[0] + ((p[0] - c[0]) * k) / d1, c[1] + ((p[1] - c[1]) * k) / d1], B = [c[0] + ((n[0] - c[0]) * k) / d2, c[1] + ((n[1] - c[1]) * k) / d2]; r.push([...A, c[2]], [(A[0] + B[0] + 2 * c[0]) / 4, (A[1] + B[1] + 2 * c[1]) / 4, c[2]], [...B, c[2]]); }
+  // 모서리를 살짝 둥글게. 둥글린 자리가 벽 끝을 스치면 덜 둥글린다
+  const free = (a, b, l) => { const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / (nav.r * 0.5))); for (let s = 0; s <= n; s++) { const [i, j] = nav.cell({ x: a[0] + ((b[0] - a[0]) * s) / n, z: a[1] + ((b[1] - a[1]) * s) / n }); if (!(C[g[l * size + j * w + i]] <= 8)) return false; } return true; };
+  const r = [q[0]]; for (let i = 1; i < q.length - 1; i++) { const [p, c, n] = [q[i - 1], q[i], q[i + 1]]; if (p[2] !== c[2] || n[2] !== c[2]) { r.push(c); continue; } const d1 = Math.hypot(c[0] - p[0], c[1] - p[1]), d2 = Math.hypot(n[0] - c[0], n[1] - c[1]), k0 = Math.min(3, d1 / 3, d2 / 3), l = out[i][2]; let bend = null;
+    for (const k of [k0, k0 * 0.5, k0 * 0.2]) { const A = [c[0] + ((p[0] - c[0]) * k) / d1, c[1] + ((p[1] - c[1]) * k) / d1], B = [c[0] + ((n[0] - c[0]) * k) / d2, c[1] + ((n[1] - c[1]) * k) / d2], M = [(A[0] + B[0] + 2 * c[0]) / 4, (A[1] + B[1] + 2 * c[1]) / 4]; if (free(A, M, l) && free(M, B, l)) { bend = [A, M, B]; break; } } if (bend) r.push(...bend.map((v) => [...v, c[2]])); else r.push(c); }
   if (q.length > 1) r.push(q.at(-1)); return r;
 }
 

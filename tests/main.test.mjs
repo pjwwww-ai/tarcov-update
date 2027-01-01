@@ -70,6 +70,23 @@ test('탈출구 목록 읽기: 글자가 조금 틀려도 맞는 곳만 고르�
   const { gate, pickExit } = await import('../app/ui/js/exits.js'), S = { raid: { side: 'pmc', from: ['A'], open: { ids: ['b'], sure: true } }, plan: {}, settings: {} }; const E = [{ id: 'a', t: 0, name: 'a' }, { id: 'b', t: 1, from: ['B'], name: 'b' }, { id: 'c', t: 2, k: 'x_secret_y', name: 'c' }];
   assert.deepEqual(E.map((e) => gate(S, e).t), [4, 1, 2]); assert.equal(pickExit(S, E, (e) => (e.id === 'b' ? 900 : 10)).id, 'b'); S.raid.open.sure = false; assert.equal(gate(S, E[0]).t, 3);
 });
+test('생존 기록 초기화: 비우고, 그 뒤에 한 판은 남긴 채 되돌린다', () => {
+  const { wipe, unwipe } = M('raids'), B = { list: [{ id: 'a', map: 'woods', t0: 1, t1: 2 }, { id: 'b', map: 'customs', t0: 5, t1: 6 }], from: 0, gone: null }; wipe(B, 100); assert.deepEqual([B.list.length, B.from, B.gone.list.length], [0, 100, 2]);
+  wipe(B, 120); assert.equal(B.gone.list.length, 2); assert.equal(B.from, 120); // 빈 채로 또 눌러도 되돌릴 것이 사라지지 않는다
+  B.list.push({ id: 'c', map: 'woods', t0: 130, t1: 140 }); assert.ok(unwipe(B)); assert.deepEqual(B.list.map((r) => r.id), ['a', 'b', 'c']); assert.equal(B.from, 0); assert.equal(B.gone, null); assert.equal(unwipe(B), false);
+});
+test('1.7.0 에서 올라오면 작은 창은 왼쪽 위에 불투명하게, 직접 고른 투명도는 그대로', () => {
+  const { settingsFile } = M('settings'), make = (o) => { const d = tmp(); fs.writeFileSync(path.join(d, 'settings.json'), JSON.stringify({ v: 2, overlay: o, lan: { key: 'k' } })); return settingsFile(d).data; };
+  let o = make({ on: true, opacity: 0.94 }); assert.deepEqual([o.v, o.overlay.on, o.overlay.opacity, o.overlay.corner, o.layers.stash], [3, true, 1, 'tl', true]); o = make({ on: false, opacity: 0.6, w: 420 }); assert.deepEqual([o.overlay.on, o.overlay.opacity, o.overlay.w], [false, 0.6, 420]);
+});
+test('장독대: 땅에 묻힌 통과 상자만, 게임 좌표 그대로', () => {
+  const { normMaps } = M('data'); const box = (id, x) => ({ lootContainer: id, position: { x, y: 1, z: 2 } }), L = [box('5d6d2bb386f774785b07a77a', 10), box('578f87b7245977356274f2cd', 20), box('5d6d2b5486f774785c2ba8ea', 30)];
+  assert.deepEqual(normMaps({ maps: { m1: { id: 'm1', nameId: 'Woods', normalizedName: 'woods', name: 'Woods', lootContainers: L } } }).woods.st.map((s) => [s.k, s.x]), [['b', 10], ['g', 30]]);
+});
 test('1.0.x 에서 올라오면 게임 위 작은 창을 한 번 끄고, 다시 켠 것은 그대로 둔다', () => {
   const { settingsFile } = M('settings'), d = tmp(), f = path.join(d, 'settings.json'); fs.writeFileSync(f, JSON.stringify({ overlay: { on: true, w: 400 }, lan: { key: 'k' } })); let s = settingsFile(d); assert.equal(s.data.overlay.on, false); assert.equal(s.data.overlay.w, 400); s.data.overlay.on = true; s.flush(); s = settingsFile(d); assert.equal(s.data.overlay.on, true); assert.equal(settingsFile(tmp()).data.overlay.on, false);
+});
+test('바뀐 점: 지금 버전의 것이 들어 있고, 새로 깐 사람에게는 보이지 않는다', () => {
+  const app = new URL('../app/', import.meta.url), V = JSON.parse(fs.readFileSync(new URL('package.json', app))).version, N = JSON.parse(fs.readFileSync(new URL('news.json', app))); assert.equal(N.version, V); assert.ok(N.notes.length && N.notes.length < 9 && N.notes.every((n) => n.length > 5 && n.length < 200));
+  const { settingsFile } = M('settings'), { cmp } = M('updater'), d = tmp(), f = path.join(d, 'settings.json'); assert.equal(settingsFile(tmp()).data.ran, ''); fs.writeFileSync(f, JSON.stringify({ v: 2, lan: { key: 'k' } })); let s = settingsFile(d); assert.ok(cmp(V, s.data.ran) > 0); s.data.ran = V; s.flush(); s = settingsFile(d); assert.equal(s.data.ran, V); assert.equal(cmp(V, s.data.ran), 0);
 });

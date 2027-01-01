@@ -2,7 +2,7 @@
 import TABLE from './houses.js';
 import { ko } from './ko.js';
 import { Nav } from './nav.js';
-import { inPoly } from './view.js';
+import { inPoly, BESIDE } from './view.js';
 
 export class Houses {
   constructor(m) {
@@ -10,13 +10,17 @@ export class Houses {
     this.list = (q?.h || []).map((h, i) => ({ i, names: h.n.map(([n, x, z]) => ({ n: ko(n), x, z })), x: h.b[0], z: h.b[1], long: h.b[2], short: h.b[3], head: h.b[4], levels: h.l, whole: !!h.w }));
   }
   floor(level) { return this.m.floors.find((f) => f.level === level); }
-  // 그 층 그 자리에 방이 있는 큰 건물
+  // 그 층 그 자리에 방이 있는 큰 건물. 벽에 붙은 자리는 한 걸음 옆의 방으로 본다
   at(x, z, level) {
+    const h = this.exact(x, z, level); if (h || level == null || this.m.indoor || !this.m.buildings.some((b) => b.in && inPoly(b.r, x, z))) return h; for (const [a, b] of BESIDE) { const q = this.exact(x + a, z + b, level); if (q) return q; }
+    return this.floor(level)?.y != null && level > 1 && this.m.floors.some((f) => f.u) ? this.list[0] : null; // 쇼핑몰 안의 안 그려진 구석
+  }
+  exact(x, z, level) {
     const f = this.floor(level), t = this.r[level]; if (!f || !t) return null;
     for (const [k, L] of [['r', f.rooms], ['s', f.stairs]]) { const i = L.findIndex((r) => inPoly(r.r, x, z)); if (i >= 0) { const h = t[k]?.[i] ?? -1; if (h >= 0) return this.list[h]; } } return null;
   }
   // 층을 모를 때: 그 자리에 있는 큰 건물과 높이가 가장 가까운 층
-  over(x, y, z) { let best = null, bd = 1e9; for (const f of this.m.floors) { const h = this.at(x, z, f.level); if (!h) continue; const r = f.rooms.find((q) => inPoly(q.r, x, z)) || f.stairs.find((q) => inPoly(q.r, x, z)), d = Math.abs(y - 1.6 - r.y); if (d < bd) { bd = d; best = { h, level: f.level }; } } return best; }
+  over(x, y, z) { let best = null, bd = 1e9; for (const f of this.m.floors) { const h = this.exact(x, z, f.level); if (!h) continue; const r = f.rooms.find((q) => inPoly(q.r, x, z)) || f.stairs.find((q) => inPoly(q.r, x, z)), d = Math.abs(y - 1.6 - r.y); if (d < bd) { bd = d; best = { h, level: f.level }; } } return best; }
   // p: 월드 자리와 층. 큰 건물이면 { h, level }, 작은 건물이면 { h: null, name }, 밖이면 null
   of(p) {
     const m = this.m, h = p.level != null ? this.at(p.x, p.z, p.level) : null; if (h) return { h, level: p.level }; if (m.indoor) return null;
@@ -34,7 +38,7 @@ export class Houses {
     h.levels.forEach((lv, l) => { const f = this.floor(lv), t = this.r[lv]; for (const [k, L] of [['r', f.rooms], ['s', f.stairs]]) L.forEach((q, i) => { if (t[k]?.[i] !== h.i) return; B[k === 's' ? 3 : 0].push([l, q.r, k === 's' ? q.c || 7 : 5]); const r = q.r[0]; for (let j = 0; j < r.length; j += 2) { x0 = Math.min(x0, r[j] / 10); x1 = Math.max(x1, r[j] / 10); z0 = Math.min(z0, r[j + 1] / 10); z1 = Math.max(z1, r[j + 1] / 10); } }); for (const q of f.ways || []) B[2].push([l, q.r, 5]); for (const q of f.tops || []) B[3].push([l, q.r, 8]); });
     if (!B[3].length || h.levels.length < 2) return null; x0 -= e; z0 -= e; const w = Math.ceil((x1 + e - x0) / r), d = Math.ceil((z1 + e - z0) / r), g = new Uint8Array(w * d * h.levels.length).fill(40), fill = (L) => { for (const [l, rs, v] of L) fillPoly(g, l * w * d, w, d, rs, x0, z0, r, v); };
     fill(B[0]); for (const [l, rs] of B[0]) edges(g, l * w * d, w, rs, x0, z0, r); fill(B[2]); if (gar) { const n = m.nav, o = h.levels.indexOf(gar.level) * w * d; for (let j = 0; j < d; j++) for (let i = 0; i < w; i++) { const a = Math.floor((x0 + (i + 0.5) * r - m.x0) / n.r), b = Math.floor((z0 + (j + 0.5) * r - m.z0) / n.r); g[o + j * w + i] = a < 0 || b < 0 || a >= n.w || b >= n.h ? 0 : m.navGrid[b * n.w + a]; } }
-    fill(B[3]); h.box = [x0, z0, x1 + e, z1 + e]; return (h.nav = new Nav({ x0, z0, nav: { w, h: d, r, levels: h.levels }, navGrid: g }));
+    fill(B[3]); h.box = [x0, z0, x1 + e, z1 + e]; return (h.nav = new Nav({ x0, z0, hard: !!gar, nav: { w, h: d, r, levels: h.levels }, navGrid: g }));
   }
   // 1층이 아닌 곳에서 1층까지. to 쪽에 가까운 계단으로
   down(p, to, mode) {

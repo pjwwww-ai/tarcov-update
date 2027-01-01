@@ -375,12 +375,12 @@ export function buildScene(m, U, opt = {}) {
     if (G.P.length) { const gm = solid({ side: T.DoubleSide, alpha: 0.38, depthWrite: false }); g.add(new T.Mesh(keep(toGeo(G)), gm)); mats.push(gm); }
     g.userData = { f, mats }; root.add(g); return g;
   };
-  if (!m.hall) for (const f of m.floors) out.floors.set(f.level, storey(f));
   if (m.ramps) { // 마당에서 하역장으로 오르는 경사로와, 밖에서 볼 때의 하역장 난간
     const R = { P: [], N: [], C: [], I: [] }, E = { P: [], N: [], C: [], I: [] }, c = hex('#8b9194'), d = hex('#9aa0a2'), deck = m.floors.find((f) => f.low);
     for (const r of m.ramps) slopeTo(R, r, c, 0.05, r[1] - 0.6, 0.7); for (const w of deck?.low || []) { wallsTo(E, w.r, w.y - 0.1, w.y + 0.9, d); flatPoly(E, w.r, w.y + 0.9, d.clone().multiplyScalar(1.15)); }
     root.add((out.ramps = new T.Mesh(keep(toGeo(R)), solid({ side: T.DoubleSide, peek: true }))), (out.rim = new T.Mesh(keep(toGeo(E)), solid({ side: T.DoubleSide, peek: true }))));
   }
+  if (!m.hall) for (const f of m.floors) out.floors.set(f.level, storey(f));
   else { // 넓은 홀: 층마다 바깥(다리, 난간)과 건물 안을 따로 둔다. 계단은 층과 층을 잇는 진짜 높이로 세운다
     out.inner = new Map(); out.flights = new Map(); for (const f of m.floors) { out.floors.set(f.level, storey(f, (q) => !q.o, f.level > 1, false)); if (f.rooms.some((q) => q.o)) out.inner.set(f.level, storey(f, (q) => q.o)); }
     const Q = new Map(), c = hex(pal.stair), dark = hex('#33383c'); const at = (k) => Q.get(k) || (Q.set(k, { P: [], N: [], C: [], I: [] }), Q.get(k));

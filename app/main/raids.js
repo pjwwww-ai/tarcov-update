@@ -64,4 +64,7 @@ function readResult(text) {
 // 글 s 안에서 w 와 가장 비슷한 자리의 고침 횟수
 function near(s, w) { let p = new Array(s.length + 1).fill(0); for (let i = 1; i <= w.length; i++) { const q = [i]; for (let j = 1; j <= s.length; j++) q[j] = Math.min(p[j] + 1, q[j - 1] + 1, p[j - 1] + (s[j - 1] === w[i - 1] ? 0 : 1)); p = q; } return Math.min(...p); }
 
-module.exports = { RaidTracker, record, stats, readResult, near, ALIVE, DEAD };
+// 생존 기록 초기화: 지운 판들은 B.gone 에 치워 두었다가 되돌릴 수 있다. B.from 보다 먼저 끝난 판은 게임 기록에서 다시 읽어 오지 않는다
+function wipe(B, now) { if (B.list.length) B.gone = { t: now, from: B.from, list: B.list }; B.list = []; B.from = now; }
+function unwipe(B) { if (!B.gone) return false; const had = new Set(B.gone.list.map((r) => r.id + r.map)); B.list = [...B.gone.list, ...B.list.filter((r) => !had.has(r.id + r.map))].sort((a, b) => a.t0 - b.t0); B.from = B.gone.from; B.gone = null; return true; }
+module.exports = { RaidTracker, record, stats, readResult, near, wipe, unwipe, ALIVE, DEAD };

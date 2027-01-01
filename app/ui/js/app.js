@@ -37,7 +37,10 @@ const TABS = [['map', '지도', 'map'], ['quest', '퀘스트', 'quest'], ['frien
 const WATCH = { friend: ['settings', 'friends', 'raid', 'pos'], map: ['raid', 'plan', 'settings', 'pos', 'quest', 'D', 'game', 'peek', 'screens'], quest: ['quest', 'D', 'mode', 'data'], record: ['raids', 'scan', 'mode'], setup: ['settings', 'game', 'keys', 'lan', 'update', 'data', 'scan', 'fps', 'raids', 'gone', 'overlay'] };
 function tabs() { fill($('#tabs'), TABS.map(([k, n, i]) => h('button', { role: 'tab', 'aria-selected': String(ui.tab === k), onclick: () => { const side = $('#side'); if (phone && ui.tab === k) side.classList.toggle('shut'); else { side.classList.remove('shut'); go(k); } if (phone) setTimeout(size, 0); } }, icon(i, 19), n))); }
 export function go(k) { ui.tab = mem.tab = k; save(); tabs(); tab(); ui.el.scrollTop = 0; }
-function tab(keep) { const y = ui.el.scrollTop; ({ map: mapTab, quest: questTab, friend: friendTab, record: recordTab, setup: setupTab })[ui.tab](ui); if (keep) ui.el.scrollTop = y; }
+function tab(keep) { const y = ui.el.scrollTop; ({ map: mapTab, quest: questTab, friend: friendTab, record: recordTab, setup: setupTab })[ui.tab](ui); const n = news(); if (n) ui.el.prepend(n); if (keep) ui.el.scrollTop = y; }
+
+// 새 버전으로 바뀐 뒤 한 번: 무엇이 달라졌는지. 닫을 때까지 어느 탭에서나 맨 위에 있고, 레이드 중에는 숨는다
+const news = () => (phone || S.raid || !S.news?.open ? null : h('section.s.first.news', {}, h('h3', {}, `새 버전 ${S.ver}에서 달라진 점`, h('button.link', { onclick: () => act('news', { open: false }) }, '닫기')), h('ul', {}, S.news.notes.map((t) => h('li', {}, t)))));
 
 // 처음 준비: 게임과 같이 쓰려면 한 번 해 둘 것들. 다 되면 스스로 줄어든다
 function first() {
@@ -153,7 +156,7 @@ function patch(p) {
   if (p.map && (S.raid || !loaded)) openMap(p.map); if ('pos' in p) { if (p.pos && p.pos.map !== loaded) openMap(p.pos.map); else if (p.pos) { const first = !view.player; view.setPlayer(p.pos, first ? 0 : 900); trail(); if (first || view.follow) view.setFollow(true); anim = performance.now() + 4000; hud(); if (!phone && !S.settings.overlay.on) setTimeout(() => talk(S, guide.info), 500); } else { view.setPlayer(null); view.setTrail(null); hud(); } }
   if (p.friends || 'raid' in p) mates(true); if ('est' in p) { walk(); if (S.friends?.list?.length) mates(); } if ('raid' in p || p.game || p.update || p.link !== undefined || p.D) bar(); if (p.peek || ('raid' in p && !p.pos)) hud(); if (p.skip) skip(); if (p.key === 'zoom') { view.cycle(); mem.nav = view.navDist; save(); } if (p.key === 'all') view.follow ? view.fit() : view.setFollow(true); if (p.settings) quality();
   if (p.toast) { const r = (S.raids || []).find((x) => x.id === p.toast.raid); toast(p.toast.text, p.toast.kind, p.toast.ms, p.toast.kind === 'ask' && r && !phone ? [['살았음', () => act('raid', { id: r.id, result: 'survived' })], ['죽었음', () => act('raid', { id: r.id, result: 'dead' })]] : []); }
-  if (WATCH[ui.tab].some((k) => k in p) && !(['setup', 'friend'].includes(ui.tab) && ui.busy)) tab(true);
+  if ((p.news || WATCH[ui.tab].some((k) => k in p)) && !(['setup', 'friend'].includes(ui.tab) && ui.busy)) tab(true);
 }
 let qual; function quality() { const q = S.settings.quality; if (q === qual) return; qual = q; view.opt.dpr = { low: 1, mid: Math.min(1.5, devicePixelRatio), high: Math.min(2, devicePixelRatio) }[q] || 1; size(); }
 

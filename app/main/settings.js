@@ -12,6 +12,7 @@ const DEFAULTS = {
   friend: { on: false, code: '', id: '', name: '', color: '', show: true }, // 친구와 위치 나누기: 코드, 이 컴퓨터의 번호, 보일 이름과 색
   have: {}, // 탈출구에 필요한 것 가운데 갖춘 것
   start: true, told: { pos: false, test: false }, // 처음 준비 목록
+  ran: '', // 바뀐 점을 마지막으로 읽은 버전
 };
 const merge = (d, s) => { const o = { ...d }; for (const k in s || {}) o[k] = d[k] && typeof d[k] === 'object' && !Array.isArray(d[k]) && s[k] && typeof s[k] === 'object' ? merge(d[k], s[k]) : s[k]; return o; };
 function writeSafe(file, text) { fs.mkdirSync(path.dirname(file), { recursive: true }); const t = `${file}.${process.pid}.tmp`; const h = fs.openSync(t, 'w'); try { fs.writeSync(h, text); fs.fsyncSync(h); } finally { fs.closeSync(h); } for (let i = 0; ; i++) { try { fs.renameSync(t, file); return; } catch (e) { if (i > 4) { try { fs.unlinkSync(t); } catch {} throw e; } Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 40); } } }
@@ -21,5 +22,5 @@ class JsonFile {
   save() { clearTimeout(this.t); this.t = setTimeout(() => this.flush(), 400); }
   flush() { clearTimeout(this.t); this.t = null; const s = JSON.stringify(this.data); try { if (fs.existsSync(this.file)) fs.copyFileSync(this.file, this.file + '.bak'); } catch {} writeSafe(this.file, s); }
 }
-function settingsFile(dir) { const f = new JsonFile(path.join(dir, 'settings.json'), DEFAULTS); if (!f.data.lan.key) { f.data.lan.key = crypto.randomBytes(9).toString('base64url'); f.save(); } const v = f.data.v; if (v < 2) f.data.overlay.on = false; if (v < 3) { const o = f.data.overlay; if (o.opacity === 0.94) o.opacity = 1; o.corner = 'tl'; f.data.v = 3; f.save(); } return f; } // v2(1.1.0): 켜져 있던 작은 창을 한 번 끈다. v3(1.8.0): 귀퉁이를 고를 수 있게 됨, 처음에는 불투명하게
+function settingsFile(dir) { const file = path.join(dir, 'settings.json'), had = fs.existsSync(file), f = new JsonFile(file, DEFAULTS); if (had) f.data.ran ||= '0'; if (!f.data.lan.key) { f.data.lan.key = crypto.randomBytes(9).toString('base64url'); f.save(); } const v = f.data.v; if (v < 2) f.data.overlay.on = false; if (v < 3) { const o = f.data.overlay; if (o.opacity === 0.94) o.opacity = 1; o.corner = 'tl'; f.data.v = 3; f.save(); } return f; } // v2(1.1.0): 켜져 있던 작은 창을 한 번 끈다. v3(1.8.0): 귀퉁이를 고를 수 있게 됨, 처음에는 불투명하게
 module.exports = { DEFAULTS, merge, JsonFile, settingsFile, writeSafe };

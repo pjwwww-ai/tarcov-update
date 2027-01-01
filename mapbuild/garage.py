@@ -242,20 +242,21 @@ class Garage:
                     if ln.geom_type in ("LineString", "LinearRing") and ln.length > .2:
                         d.line([nf(*p) for p in ln.coords], fill=1, width=1)
             nav[np.asarray(im) > 0] = v
-        nav[raster([self.lobby.buffer(.5)], nw, nh, nf, scale=2) > 0] = 40
+        nav[(nav == 40) & (raster([self.body, self.lobby, self.porch, self.deck], nw, nh, nf, scale=2) > 0)] = 42       # 문 자리가 다 그려져 있으니 벽을 뚫고 안내하지 않는다
+        nav[raster([self.lobby.buffer(.5), self.porch], nw, nh, nf, scale=2) > 0] = 42
         nav[raster([self.all], nw, nh, nf, scale=1) > 0] = 5
         edge = self.all.boundary.difference(self.open.buffer(.01))
-        lines([polygons(self.all).boundary if edge.is_empty else edge, self.walls, self.glass], 40)
+        lines([edge, self.walls, self.glass], 42)
         for o in OPEN:                                                                                             # 입구: 벽 두께만큼 남은 칸까지 튼다
             m = raster([R(*o[:4])], nw, nh, nf, scale=1) > 0
-            nav[m & (nav == 40)] = 5
+            nav[m & (nav == 42)] = 5
         for r, (x0, y0, z0, x1, y1, z1, w) in zip(self.ramps, RAMP):
             nav[raster([r], nw, nh, nf, scale=1) > 0] = 2
             L = np.hypot(x1 - x0, z1 - z0)
             ux, uz = (x1 - x0) / L, (z1 - z0) / L
             h = w / 2
             c = [(x0 + uz * h, z0 - ux * h), (x1 + uz * h, z1 - ux * h), (x1 - uz * h, z1 + ux * h), (x0 - uz * h, z0 + ux * h)]
-            lines([LineString(c)], 40)
+            lines([LineString(c)], 42)
 
     def extra(self):
         return dict(ramps=[[round(v, 2) for v in r] for r in RAMP], tunnels=[[round(v, 2) for v in r] for r in TUNNEL])
