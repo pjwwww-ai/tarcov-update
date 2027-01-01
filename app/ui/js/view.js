@@ -317,7 +317,7 @@ function makePlayer(U) {
 // 화면에 겹쳐 놓는 HTML 이름표와 표시
 export class LabelLayer {
   constructor(el, view) { this.el = el; this.view = view; this.groups = new Map(); this.v = new T.Vector3(); this.max = 400; }
-  // items: {x,y,z,level,text,cls,max(보이는 최대 거리),min,pr(우선순위),html,force,click}
+  // items: {x,y,z,level,text,cls,max(보이는 최대 거리),min,pr(우선순위),html,force,click,dot(이보다 멀거나 다른 표시와 겹치면 숨기지 않고 작은 점으로)}
   set(items, group = 'base') {
     this.groups.get(group)?.forEach((i) => i.el.remove());
     for (const it of items) { const d = document.createElement('div'); d.className = 'lb ' + (it.cls || ''); if (it.html) { d.innerHTML = it.html; if (it.label) d.querySelector('span').textContent = it.label; } else d.textContent = it.text; if (it.click) { d.classList.add('hit'); d.addEventListener('click', it.click); } d.style.display = 'none'; this.el.append(d); it.el = d; it.on = false; it.bw = 0; }
@@ -330,13 +330,14 @@ export class LabelLayer {
       let on = n < this.max && !(it.max && D > it.max) && !(it.min && D < it.min), x = 0, y = 0;
       if (on && it.level !== undefined && !it.anyLevel) on = m.indoor ? V.exploded || (it.levels ? it.levels.includes(lv) : it.level === lv) : it.level == null || lv == null || it.level === lv || it.force;
       if (on) { this.v.set(it.x, it.y + (m.indoor ? V.lift(it.level ?? lv) : 0) + (it.up || 0), it.z).project(V.camera); on = this.v.z < 1 && Math.abs(this.v.x) < 1.02 && Math.abs(this.v.y) < 1.02; x = (this.v.x * 0.5 + 0.5) * W; y = (0.5 - this.v.y * 0.5) * H; }
-      if (on) {
+      let dot = on && it.dot > 0 && D > it.dot;
+      if (on && !dot) {
         if (!it.bw) { it.el.style.display = ''; it.bw = it.el.offsetWidth || 40; it.bh = it.el.offsetHeight || 18; }
         const px = it.pin ? 3 : 5, b = [x - it.bw / 2 - px, y - it.bh / 2 - 3, x + it.bw / 2 + px, y + it.bh / 2 + 3], hit = (o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1];
         if (it.force) for (let k = 0, up = 0; k < 4; k++) { const o = boxes.find((o) => o.f && hit(o)); if (!o) break; up ||= b[1] + b[3] < o[1] + o[3] ? -1 : 1; const d = up < 0 ? o[1] - b[3] : o[3] - b[1]; y += d; b[1] += d; b[3] += d; } // 꼭 보여야 하는 표시끼리 겹치면 위아래로 비켜 준다
-        if (!it.force && boxes.some(hit)) on = false; else { b.f = it.force; boxes.push(b); n++; }
+        if (!it.force && boxes.some(hit)) { if (it.dot) dot = true; else on = false; } else { b.f = it.force; boxes.push(b); n++; }
       }
-      if (on !== it.on || !on) { it.el.style.display = on ? '' : 'none'; it.on = on; }
+      if (on && dot !== !!it.far) { it.el.classList.toggle('far', dot); it.far = dot; } if (on !== it.on || !on) { it.el.style.display = on ? '' : 'none'; it.on = on; }
       if (on) it.el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%)`;
     }
   }

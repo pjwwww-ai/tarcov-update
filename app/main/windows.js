@@ -19,7 +19,7 @@ function makeWindows({ ROOT, cfg, S, saveCfg, note, onClose, quit, toggle, hidde
   W.layout = (d) => {
     disp = d || disp || screen.getPrimaryDisplay(); const a = disp.bounds; let b;
     if (S.overlay.big) { const h = Math.round(a.height * 0.84), w = Math.round(Math.min(a.width * 0.86, h * 1.5)); b = { width: w, height: h, x: a.x + Math.round((a.width - w) / 2), y: a.y + Math.round((a.height - h) / 2) }; }
-    else { const w = Math.round(Math.min(o().w, a.width)), h = Math.round(Math.min(o().h, a.height)), m = 18; const x = o().x ?? (/r/.test(o().corner) ? a.width - w - m : m), y = o().y ?? (/b/.test(o().corner) ? a.height - h - m : Math.min(a.height - h - m, Math.round(a.height * 0.46))); b = { width: w, height: h, x: a.x + Math.round(Math.max(0, Math.min(a.width - w, x))), y: a.y + Math.round(Math.max(0, Math.min(a.height - h, y))) }; }
+    else { const w = Math.round(Math.min(o().w, a.width)), h = Math.round(Math.min(o().h, a.height)), m = 18; const x = o().x ?? (/r/.test(o().corner) ? a.width - w - m : m), y = o().y ?? (/b/.test(o().corner) ? a.height - h - m : m); b = { width: w, height: h, x: a.x + Math.round(Math.max(0, Math.min(a.width - w, x))), y: a.y + Math.round(Math.max(0, Math.min(a.height - h, y))) }; }
     if (S.peek?.on && !S.overlay.big && !S.overlay.edit && b.x + b.width > a.x + a.width * 0.55 && b.y < a.y + a.height * 0.42) b.y = a.y + Math.min(a.height - b.height, Math.round(a.height * 0.46)); // 읽는 동안에는 탈출구 목록을 가리지 않게 비켜 있는다
     const c = ov.getBounds(); if (c.x !== b.x || c.y !== b.y || c.width !== b.width || c.height !== b.height) ov.setBounds(b);
   };

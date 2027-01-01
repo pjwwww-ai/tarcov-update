@@ -1,13 +1,14 @@
 'use strict';
 // 퀘스트, 탈출구 등의 자료. tarkov.dev(커뮤니티 공개 자료)에서 하루 한 번 받아 저장하고, 못 받으면 함께 넣어 둔 것을 쓴다.
 const fs = require('fs'); const path = require('path'); const zlib = require('zlib'); const { mapKey } = require('./maps'); const { writeSafe } = require('./settings'); const { dress } = require('./exits');
-const BASE = 'https://json.tarkov.dev', DAY = 864e5, SV = 3; // SV: 저장하는 모양이 바뀌면 올린다. 옛 모양이면 하루가 안 지났어도 새로 받는다
+const BASE = 'https://json.tarkov.dev', DAY = 864e5, SV = 4; // SV: 저장하는 모양이 바뀌면 올린다. 옛 모양이면 하루가 안 지났어도 새로 받는다
 const vals = (o) => (Array.isArray(o) ? o : o && typeof o === 'object' ? Object.values(o) : []);
 const r1 = (v) => Math.round(v * 10) / 10; const pt = (p) => (p && isFinite(p.x) && isFinite(p.z) ? { x: r1(p.x), y: r1(p.y || 0), z: r1(p.z) } : null);
 // 번역표에 있는 글은 한국어로 바꾼다
 function translate(o, dict) { if (typeof o === 'string') return dict[o] ?? o; if (Array.isArray(o)) { for (let i = 0; i < o.length; i++) o[i] = translate(o[i], dict); return o; } if (o && typeof o === 'object') { for (const k in o) if (k !== 'id' && k !== 'normalizedName' && k !== 'nameId') o[k] = translate(o[k], dict); } return o; }
 const CASH = { '5449016a4bdc2d6f028b456f': 'rub', '5696686a4bdc2da3298b456a': 'usd', '569668774bdc2da2298b4568': 'eur' }, fee = (t) => { const c = CASH[t?.item?.id || t?.item]; return c && t.count ? { n: t.count, c } : undefined; };
 const WRONG = { 'ground-zero': ['Exit_E10_coop', 'East Gate'] }; // 다른 맵의 탈출구가 잘못 들어 있는 것
+const STASH = { '5d6d2bb386f774785b07a77a': 'b', '5d6d2b5486f774785c2ba8ea': 'g' }; // 장독대: 땅에 묻힌 통(b)과 상자(g)
 const FACTION = { pmc: 'pmc', scav: 'scav', shared: 'shared', all: 'shared' };
 
 function normMaps(raw, ids) {
@@ -23,6 +24,7 @@ function normMaps(raw, ids) {
       boss: vals(m.bosses).map((b) => ({ name: name(b.name || b.boss?.name), ch: b.spawnChance ?? null, at: vals(b.spawnLocations).map((l) => ({ name: name(l.name), ch: l.chance ?? null, pts: vals(l.positions || l.spawnPoints).map(pt).filter(Boolean) })) })),
       lock: vals(m.locks).map((l) => ({ kind: name(l.lockType), key: name(l.key?.name || l.keyName || ''), kid: l.key?.id || (typeof l.key === 'string' ? l.key : null), power: !!l.needsPower, ...pt(l.position) })).filter((l) => l.x != null),
       sw: vals(m.switches).map((s) => ({ name: name(s.name), ...pt(s.position) })).filter((s) => s.x != null), haz: vals(m.hazards).map(zone).filter((h) => h.x != null),
+      st: vals(m.lootContainers).map((c) => ({ k: STASH[c.lootContainer?.id || c.lootContainer], ...pt(c.position) })).filter((c) => c.k && c.x != null),
       gun: vals(m.stationaryWeapons).map((s) => ({ name: name(s.stationaryWeapon?.name || s.name), ...pt(s.position) })).filter((s) => s.x != null), btr: vals(m.btrStops).map((s) => ({ name: name(s.name), ...pt(s) })).filter((s) => s.x != null),
     };
   }

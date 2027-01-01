@@ -12,11 +12,13 @@ if (!app.requestSingleInstanceLock()) { app.exit(0); return; }
 const { settingsFile, merge, JsonFile } = require('./settings'); const { findLogs, shotDirs } = require('./paths'); const { LogWatcher, history, sessions } = require('./logwatch'); const { RaidTracker, record, readResult, stats } = require('./raids');
 const { ShotWatcher } = require('./shots'); const { Updater } = require('./updater'); const { Data } = require('./data'); const { Wiki } = require('./wiki'); const { Book } = require('./quests'); const { startSide, sideName } = require('./exits'); const { ListReader } = require('./exitlist'); const { Follow } = require('./follow'); const { Views } = require('./views'); const { Pace } = require('./pace'); const { Friends, COLORS, newCode, okCode } = require('./friends'); const SPAWN = require('./spawns.json'); const { Sight } = require('./sight'); const { Lan } = require('./lan'); const front = require('./front'); const { mapName, mapKey } = require('./maps'); const { makeWindows } = require('./windows');
 
-const cfg = settingsFile(DATA), quests = new JsonFile(path.join(DATA, 'quests.json'), { modes: {}, scanned: 0 }), book = new JsonFile(path.join(DATA, 'raids.json'), { list: [], scanned: 0 });
+const cfg = settingsFile(DATA), quests = new JsonFile(path.join(DATA, 'quests.json'), { modes: {}, scanned: 0 }), book = new JsonFile(path.join(DATA, 'raids.json'), { list: [], scanned: 0, from: 0, gone: null }); // from: 기록을 초기화한 때. 그 전에 끝난 판은 다시 읽어 오지 않는다. gone: 초기화하며 치워 둔 판들
+if (book.data.gone && Date.now() - book.data.gone.t > 7 * 864e5) { book.data.gone = null; book.save(); }
 const qs = (m = S.mode) => (quests.data.modes[m] ||= { status: {}, objs: {}, picks: [] });
 
 const S = { ver: VERSION, now: Date.now(), settings: cfg.data, mode: 'regular', game: { logs: null, shots: null, session: null, live: false, fs: null, shotKey: null }, map: null, pos: null, est: null, trail: [], raid: null, plan: { visited: [], shut: [], extra: [], end: 'auto' }, quest: null, raids: null, update: { step: 'idle' }, keys: {}, lan: { on: false, clients: 0 }, overlay: { big: false, edit: false }, peek: { on: false }, friends: { step: 'none', list: [], colors: COLORS }, screens: { n: 1, apart: false }, blind: null, toast: null, data: { at: 0, busy: false }, scan: null };
-S.quest = qs(); S.raids = book.data.list;
+const gone = () => (book.data.gone ? { n: book.data.gone.list.length, t: book.data.gone.t } : null), past = (c, end) => (c.t1 || end) < book.data.from;
+S.quest = qs(); S.raids = book.data.list; S.gone = gone();
 let win = null; const lan = new Lan({ serve, state: () => pub(S), act: (t, d) => (['map', 'pick', 'visit', 'end', 'shut', 'obj', 'target', 'skip'].includes(t) ? act(t, d) : null) });
 const pub = (s) => { const o = { ...s }; if (o.settings) o.settings = { ...o.settings, lan: { ...o.settings.lan, key: undefined }, friend: undefined }; return o; }; // 휴대폰에는 열쇠와 친구 코드를 보내지 않는다
 function set(p) { Object.assign(S, p); win?.send('patch', { ...p, now: Date.now() }); lan.send({ ...pub(p), now: Date.now() }); }
@@ -45,7 +47,7 @@ function setMode(m) { if (S.mode === m) return; set({ mode: m, quest: qs(m), dat
 
 // ── 레이드 ─────────────────────────────────────────
 const tracker = new RaidTracker(); let quiet = true;
-function keep(c) { const r = record(c), L = book.data.list, i = L.findIndex((x) => x.id === r.id && x.map === r.map && Math.abs((x.t0 || 0) - (r.t0 || 0)) < 6e4); if (i >= 0) { if (L[i].by === 'user') { r.result = L[i].result; r.by = 'user'; r.side = L[i].side; } L[i] = { ...L[i], ...r }; } else if (r.t0) { L.push(r); L.sort((a, b) => a.t0 - b.t0); } book.save(); set({ raids: L }); }
+function keep(c) { const r = record(c), L = book.data.list, i = L.findIndex((x) => x.id === r.id && x.map === r.map && Math.abs((x.t0 || 0) - (r.t0 || 0)) < 6e4); if (i >= 0) { if (L[i].by === 'user') { r.result = L[i].result; r.by = 'user'; r.side = L[i].side; } L[i] = { ...L[i], ...r }; } else if (r.t0 && !past(r, Date.now())) { L.push(r); L.sort((a, b) => a.t0 - b.t0); } book.save(); set({ raids: L }); }
 let from = null; // 출발한 쪽. 쪽마다 열리는 탈출구가 다르다
 const raidView = (c) => (c && !c.done ? { from, fromKo: sideName(c.map, from), id: c.id, map: c.map, loc: c.loc, side: c.side, t: c.t, t0: c.t0, state: c.state, group: c.group, online: c.online, open: c.open } : null);
 tracker.on('mode', (m) => setMode(m)); tracker.on('hint', (k) => { if (!quiet) goMap(k); });
@@ -101,7 +103,7 @@ function watch() {
 // 탈출구 목록 읽기: 레이드가 시작되고 몇 분 동안만 화면 오른쪽 위를 1초에 한 번 본다. 읽고 나면 그만둔다.
 const list = new ListReader(); const mine = (map, side) => (data.load(S.mode).maps[map]?.ex || []).filter((e) => e.f === 'shared' || e.f === (side === 'scav' ? 'scav' : 'pmc'));
 function peek(ms) { const c = tracker.cur; if (!cfg.data.exits || !c || c.done || c.over || !c.t0) return false; return list.start(c.id, mine(c.map, c.side), ms); }
-list.on('look', (J) => { const on = !!J; if (on !== S.peek.on || on) { set({ peek: on ? { on, until: J.until } : { on } }); win.layout(gameDisplay()); } sight.set({ list: J && cfg.data.exits ? { x: 0.55, y: 0, w: 0.45, h: 0.45 } : null }); });
+list.on('look', (J) => { const on = !!J; if (on !== S.peek.on || on) { set({ peek: on ? { on, until: J.until } : { on } }); win.layout(gameDisplay()); if (cfg.data.overlay.on) watch(); } sight.set({ list: J && cfg.data.exits ? { x: 0.55, y: 0, w: 0.45, h: 0.45 } : null }); });
 list.on('open', (o) => { const c = tracker.cur; if (!c) return; const first = !c.open; c.open = o; set({ raid: { ...S.raid, open: o } }); note('탈출구 목록', `${o.ids.length}/${o.rows}`, o.sure ? '다 읽음' : ''); if (o.sure || (first && o.ids.length >= o.rows)) toast(S.pos ? `이번 판 탈출구 ${o.ids.length}곳을 읽었습니다. 가장 가까운 곳으로 안내합니다.` : `이번 판 탈출구 ${o.ids.length}곳을 읽었습니다.`, 'good', 5000); });
 sight.on('list', ({ list: o }) => win.overlay.webContents.send('list', { ...o, both: o.sure || !!list.job?.L.some((e) => /^[^a-z]*$/i.test(e.name)) })); // 한글 이름이 있는 맵은 한국어로도 읽는다
 ipcMain.on('seen', (_, r) => { sight.tell({ next: true }); if (r?.error) { note('화면 보기', r.error); return; } const R = list.seen(r); if (R && ENV.NAVI_DEBUG) note('목록 글자', JSON.stringify({ ...r, ...R }).slice(0, 600)); });
@@ -139,7 +141,8 @@ const DO = {
   big: () => { if (!cfg.data.overlay.on && !S.overlay.big) return win.send('patch', { key: 'all' }); set({ overlay: { ...S.overlay, big: !S.overlay.big } }); win.layout(gameDisplay()); tick(); }, edit: () => edit(!S.overlay.edit), next: () => act('skip'),
 };
 // 레이드에 들어가지 않고도 게임 위에 뜨는지 15초 동안 보여 준다
-let testT; function tryOverlay(map, ms = 15e3) { clearTimeout(testT); if (!S.map && map) set({ map }); set({ overlay: { ...S.overlay, test: Date.now() + ms } }); saveCfg({ overlay: { on: true }, told: { test: true } }); tick(); testT = setTimeout(() => { set({ overlay: { ...S.overlay, test: 0 } }); tick(); }, ms + 100); }
+let testT; function showFor(ms) { clearTimeout(testT); set({ overlay: { ...S.overlay, test: Math.max(S.overlay.test || 0, Date.now() + ms) } }); tick(); testT = setTimeout(() => { set({ overlay: { ...S.overlay, test: 0 } }); tick(); }, S.overlay.test - Date.now() + 100); }
+function tryOverlay(map, ms = 15e3) { if (!S.map && map) set({ map }); saveCfg({ overlay: { on: true }, told: { test: true } }); showFor(ms); }
 function edit(on) { set({ overlay: { ...S.overlay, edit: on } }); win.setEdit(on); tick(); if (!on && lastGame && front.ready) front.activate(lastGame.h); }
 // 단축키는 게임이나 이 프로그램이 앞에 있을 때만 잡는다. 다른 프로그램에서 F7, F9 같은 키를 쓰는 데 걸리지 않게
 let bound = false; function bindKeys() { globalShortcut.unregisterAll(); const K = {}; for (const [id, key] of Object.entries(cfg.data.keys)) { let ok = false; if (key) try { ok = globalShortcut.register(key, DO[id]); } catch {} K[id] = { key, ok: !key || ok }; } bound = true; if (JSON.stringify(K) !== JSON.stringify(S.keys)) set({ keys: K }); }
@@ -149,7 +152,7 @@ function holdKeys(on) { if (on === bound) return; if (on) bindKeys(); else { glo
 async function act(type, d = {}) {
   switch (type) {
     case 'ready': BOOT.confirm?.(); return true;
-    case 'settings': { const k = d.keys; saveCfg(d); if (k) bindKeys(); if (d.overlay) { win.layout(gameDisplay()); tick(); watch(); } if (d.exits === false) list.stop(); if (d.follow && 'on' in d.follow) { pace.reset(); d.follow.on ? chaseOn(tracker.cur, false) : chase.stop(); } if (d.follow && 'film' in d.follow) { if (!d.follow.film) win.overlay.webContents.send('film', null); watch(); } if ('logs' in d || 'shots' in d) await locate(); if ('autostart' in d) autostart(); return cfg.data; }
+    case 'settings': { const k = d.keys; saveCfg(d); if (k) bindKeys(); if (d.overlay) { win.layout(gameDisplay()); tick(); watch(); if (cfg.data.overlay.on && ['on', 'corner', 'opacity', 'w', 'north'].some((k) => k in d.overlay)) showFor(6000) /* 바꾼 모습을 잠깐 미리 보여 준다 */; } if (d.exits === false) list.stop(); if (d.follow && 'on' in d.follow) { pace.reset(); d.follow.on ? chaseOn(tracker.cur, false) : chase.stop(); } if (d.follow && 'film' in d.follow) { if (!d.follow.film) win.overlay.webContents.send('film', null); watch(); } if ('logs' in d || 'shots' in d) await locate(); if ('autostart' in d) autostart(); return cfg.data; }
     case 'friend': return friendAct(d);
     case 'map': goMap(d.key); if (d.key) set({ map: d.key }); return true;
     case 'pick': { const q = qs(), i = q.picks.indexOf(d.quest); if (d.only) q.picks = [d.quest]; else if (d.on === false || (d.on == null && i >= 0)) q.picks = q.picks.filter((x) => x !== d.quest); else if (i < 0) q.picks.push(d.quest); if (d.clear) q.picks = []; quests.save(); set({ quest: q, plan: { ...S.plan, visited: S.raid ? S.plan.visited : [] } }); return true; }
@@ -162,7 +165,12 @@ async function act(type, d = {}) {
     case 'target': { let L = S.plan.extra; if (d.remove) L = L.filter((x) => x.id !== d.remove); else if (d.clear) L = []; else L = [...L.filter((x) => x.id !== d.id), d].slice(-20); set({ plan: { ...S.plan, extra: L, visited: S.plan.visited.filter((x) => x !== d.id) } }); return true; }
     case 'raid': { const r = book.data.list.find((x) => x.id === d.id && (!d.t0 || x.t0 === d.t0)); if (!r) return false; if (d.remove) book.data.list = book.data.list.filter((x) => x !== r); else { if ('result' in d) { r.result = d.result; r.by = 'user'; } if ('side' in d) { r.side = d.side; r.by ||= 'user'; } if (tracker.cur?.id === r.id) { tracker.cur.result = r.result; tracker.cur.by = 'user'; } } book.save(); set({ raids: book.data.list }); return true; }
     case 'raidAdd': book.data.list.push({ id: 'u' + Date.now(), map: d.map, mode: S.mode, side: d.side || 'pmc', t0: d.t0 || Date.now(), t1: d.t0 || Date.now(), result: d.result, by: 'user' }); book.data.list.sort((a, b) => a.t0 - b.t0); book.save(); set({ raids: book.data.list }); return true;
-    case 'scan': scan(true); return true;
+    case 'raids': { // 생존 기록 초기화와 되돌리기
+      const B = book.data; if (d.cmd === 'clear') { if (B.list.length) B.gone = { t: Date.now(), from: B.from, list: B.list }; B.list = []; B.from = Date.now(); }
+      else if (d.cmd === 'undo' && B.gone) { const had = new Set(B.gone.list.map((r) => r.id + r.map)); B.list = [...B.gone.list, ...B.list.filter((r) => !had.has(r.id + r.map))].sort((a, b) => a.t0 - b.t0); B.from = B.gone.from; B.gone = null; } else return false;
+      book.save(); set({ raids: B.list, gone: gone() }); return true;
+    }
+    case 'scan': book.data.from = 0; scan(true); return true;
     case 'overlay': if (d.cmd === 'test') tryOverlay(d.map, d.ms); else if (DO[d.cmd]) DO[d.cmd](); else if (d.cmd === 'done') edit(false); else if (d.cmd === 'size') win.resizeBy(d); else if (d.cmd === 'reset') { saveCfg({ overlay: { x: null, y: null, w: 330, h: 330 } }); win.layout(gameDisplay()); } return true;
     case 'update': if (d.cmd === 'restart') { quit(true); } else if (d.cmd === 'full') shell.openExternal(S.update.full?.url || 'https://github.com/pjwwww-ai/tarcov-update/releases/latest'); else if (d.cmd === 'install') updater.install(); else updater.check(false); return true;
     case 'exits': { const c = tracker.cur; if (!c?.t0 || c.over) return false; c.open = undefined; list.stop(); set({ raid: raidView(c) }); return peek(60e3); } // 탈출구 목록 다시 읽기
@@ -204,7 +212,7 @@ async function scan(deep) { // 예전 판과 퀘스트 불러오기
   } catch (e) { note('예전 기록', e); } finally { scanning = false; set({ scan: S.scan ? { ...S.scan, done: true } : null, quest: qs(), raids: book.data.list }); }
 }
 async function catchUp() { if (scanning || !logs) return; scanning = true; try { for await (const h of history(logs, { deep: true, after: book.data.scanned - 2 * 864e5 })) if (h.session.name !== watcher.cur) old(h); book.data.scanned = Date.now(); book.save(); set({ quest: qs(), raids: book.data.list }); } catch (e) { note('지난 기록', e); } finally { scanning = false; } }
-function old(h) { const R = new RaidTracker(), L = book.data.list, F = []; R.on('raid', (c) => F.push(c)); for (const e of h.events) { if (e.t === 'quest') { const q = qs(R.mode), w = q.status[e.quest]; if (!w || w.t < e.time) q.status[e.quest] = { s: { started: 'active', failed: 'failed', finished: 'done' }[e.status], t: e.time }; } else R.feed(e); } let n = 0; for (const c of F) { if (!c.t0) continue; const r = record(c), i = L.findIndex((x) => x.id === r.id && x.map === r.map); if (i < 0) { L.push(r); n++; } else if (!L[i].result && r.result) L[i] = { ...L[i], ...r }; } if (n) L.sort((a, b) => a.t0 - b.t0); return n; }
+function old(h) { const R = new RaidTracker(), L = book.data.list, F = []; R.on('raid', (c) => F.push(c)); for (const e of h.events) { if (e.t === 'quest') { const q = qs(R.mode), w = q.status[e.quest]; if (!w || w.t < e.time) q.status[e.quest] = { s: { started: 'active', failed: 'failed', finished: 'done' }[e.status], t: e.time }; } else R.feed(e); } let n = 0; for (const c of F) { if (!c.t0 || past(c, c.t0)) continue; const r = record(c), i = L.findIndex((x) => x.id === r.id && x.map === r.map); if (i < 0) { L.push(r); n++; } else if (!L[i].result && r.result) L[i] = { ...L[i], ...r }; } if (n) L.sort((a, b) => a.t0 - b.t0); return n; }
 
 // ── 업데이트, 휴대폰, 켜고 끄기 ──────────────────────
 const updater = new Updater({ version: VERSION, runtime: BOOT.runtime || 1, versions: BOOT.versions || path.join(HOME, 'versions'), fetch: (u, o) => net.fetch(u, o), feed: ENV.NAVI_FEED }); updater.feedLocal = !!ENV.NAVI_FEED;
