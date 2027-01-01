@@ -60,8 +60,8 @@ const lvl = (e) => (loaded && loaded === ui.map && layered(view.map) ? guide.spo
 function layerGuide(ex) {
   const m = view?.map; if (!layered(m) || loaded !== ui.map) return null; const base = view.labels.groups.get('base') || [];
   return h('section.s', {}, h('h3', {}, '층별 안내'), [...m.floors].sort((a, b) => b.level - a.level).map((f) => {
-    const out = ex.filter((e) => lvl(e) === f.level).map((e) => e.name), rooms = [...new Set(base.filter((b) => (b.levels?.length ? b.levels : [b.level]).includes(f.level)).map((b) => b.text))], t = short(m, f.level), rest = f.ko.replace(t, '').trim();
-    return h(`button.li.ext${view.level === f.level ? '.on' : ''}`, { onclick: () => floorTo(f.level) }, h('span.lv', {}, t), h('span.t', {}, view.player?.level === f.level || rest ? h('b', {}, [rest, view.player?.level === f.level ? '지금 있는 층' : null].filter(Boolean).join(' · ')) : null, out.length ? h('small.ex', {}, `탈출구 ${out.join(', ')}`) : null, rooms.length ? h('small', {}, rooms.join(', ')) : null)); }));
+    const out = ex.filter((e) => lvl(e) === f.level).map((e) => e.name), rooms = [...new Set(base.filter((b) => (b.levels?.length ? b.levels : [b.level]).includes(f.level)).map((b) => b.text))], t = short(m, f.level), rest = m.apart ? f.ko : f.ko.replace(t, '').trim();
+    return h(`button.li.ext${view.level === f.level ? '.on' : ''}`, { onclick: () => floorTo(f.level) }, h('span.lv', {}, t), h('span.t', {}, view.player?.level === f.level || rest ? h('b', {}, [rest, view.player?.level === f.level ? '지금 있는 층' : null].filter(Boolean).join(' · ')) : null, out.length ? h('small.ex', {}, `탈출구 ${out.join(', ')}`) : null, f.x ? h('small', {}, `${f.n}. 방 도면이 없어 넓이와 계단만 표시`) : rooms.length ? h('small', {}, rooms.join(', ')) : null)); }));
 }
 // 게임의 탈출구 목록을 읽었는지
 function listText() {
@@ -101,8 +101,8 @@ let trailAt = 0; function walk() {
 const trail = () => { if (loaded && S.pos?.map === loaded && S.trail?.length > 1) view.setTrail(S.trail.map((p) => [-p[0], p[1]])); };
 export function fly(p, d = 170) { const w = guide.spot(p), l = w.level; view.focus(w.x, w.z, view.map.indoor ? 60 : d, view.map.indoor || l != null ? l : undefined); }
 function floors() {
-  $('.fl')?.remove(); const m = view.map; if (!m || !m.floors.length) return; const H = view.house, p = view.player, hall = m.hall && !H, L = m.floors.filter((f) => (hall ? Math.abs(f.level) === 1 : !H || H.levels.includes(f.level))).sort((a, b) => b.level - a.level); const b = (lv, n) => h(`button${(hall ? view.level > 0 === lv > 0 : view.level === lv) ? '.on' : ''}`, { onclick: () => floorTo(lv) }, n);
-  $('#hud').append(h(`div.card.fl${H ? '.hs' : ''}`, {}, H ? h('b', {}, view.houses.name(H, view.follow ? p : null)) : hall ? null : b(null, m.indoor ? '모든 층' : '바깥'), L.map((f) => b(f.level, H ? short(m, f.level) : hall ? (f.level > 0 ? '지상층' : '지하층') : f.ko)), H ? h('button', { onclick: () => view.leave() }, '지도로') : null)); }
+  $('.fl')?.remove(); const m = view.map; if (!m || !m.floors.length) return; const H = view.house, p = view.player, hall = m.hall && !H, L = m.floors.filter((f) => (hall ? Math.abs(f.level) === 1 : !H || H.levels.includes(f.level))).sort((a, b) => b.level - a.level); const b = (lv, n, x) => h(`button${(hall ? view.level > 0 === lv > 0 : view.level === lv) ? '.on' : ''}${x ? '.x' : ''}`, { onclick: () => floorTo(lv), title: x ? '방 도면이 없는 층' : null }, n);
+  $('#hud').append(h(`div.card.fl${H ? '.hs' : ''}`, {}, H ? h('b', {}, view.houses.name(H, view.follow ? p : null)) : hall ? null : b(null, m.indoor ? '모든 층' : '바깥'), L.map((f) => b(f.level, H ? short(m, f.level) : hall ? (f.level > 0 ? '지상층' : '지하층') : f.ko, f.x)), H ? h('button', { onclick: () => view.leave() }, '지도로') : null)); }
 function floorTo(lv) { view.setFloor(lv); if (view.house && !view.follow) view.fly({ y: view.houses.y(view.house, lv) }, 300); else if (view.map.indoor && !view.follow) view.fit(); if (ui.tab === 'map' && layered(view.map)) tab(true); }
 const where = () => { const p = view.player, q = p?.in; return !q ? null : q.h ? `${view.houses.name(q.h, p)} ${short(view.map, q.level)}` : `건물 안${q.name ? ` · ${q.name}` : ''}`; };
 

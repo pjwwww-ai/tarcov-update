@@ -192,6 +192,9 @@ def load_svg(svgdir, cfg, mj):
 
 def build(key, svgdir, mapsjson, outdir):
     cfg = MAPS[key]
+    if cfg.get("maker") == "line":
+        import line
+        return line.build(key, cfg, None, svgdir, None, outdir)
     mj = load_maps_json(mapsjson)[key]
     if cfg.get("kind") == "indoor":
         import indoor

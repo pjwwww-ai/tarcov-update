@@ -62,18 +62,18 @@ export class MapView {
   sees(level) { const a = level ?? 1, b = this.level ?? 1; return this.exploded || a === b || (!!this.map.hall && !this.house && a > 0 === b > 0); }
   lift(level) {
     if (!this.exploded || level == null) return 0;
-    const L = this.map.floors.map((f) => f.level), gap = this.map.style === 'ship' ? 9 : Math.max(14, Math.min(this.map.w, this.map.d) * 0.2), i = L.indexOf(level);
+    if (this.map.apart) return this.map.floors.find((f) => f.level === level)?.dy || 0; const L = this.map.floors.map((f) => f.level), gap = this.map.style === 'ship' ? 9 : Math.max(14, Math.min(this.map.w, this.map.d) * 0.2), i = L.indexOf(level);
     return i < 0 ? 0 : (i - (L.length - 1) / 2) * gap;
   }
   setFloor(level) {
     const m = this.map; if (!m) return;
     this.level = level ??= this.rest; if (m.hall) { this.showHall(); this.laid(level); return; }
-    const at = m.floors.findIndex((f) => f.level === level);
+    const at = m.floors.findIndex((f) => f.level === level), base = m.floors[at]?.x ? m.floors.findLastIndex((f, i) => i < at && !f.x) : at - 1; // 도면이 없는 층에서는 도면이 있는 아래층을 비쳐 보인다
     m.floors.forEach((f, i) => {
       const g = this.built.floors.get(f.level);
       if (m.indoor) {
         const ex = level == null, below = at - i;
-        g.visible = ex || (below >= 0 && below <= (m.style === 'ship' ? 2 : 1));
+        g.visible = ex ? !f.x : !below || (m.style === 'ship' ? below > 0 && below < 3 : i === base && !f.x);
         g.position.y = this.lift(f.level);
         const dim = ex || !below ? 1 : 0.34; g.userData.mats.forEach((q) => (q.uniforms.uDim.value = dim));
         g.children[1].visible = ex || !below;
@@ -117,7 +117,7 @@ export class MapView {
   leave() { const h = this.house; if (!h) return; if (this.follow) { this.plain = true; this.setFollow(true); return; } this.setHouse(null); this.setFloor(null); if (!this.follow) this.fly({ x: h.x, z: h.z, y: this.gy(h.x, h.z), tilt: 54, dist: Math.max(this.cam.dist, 190), shift: 0 }, 600); }
   // 높이로 내가 있는 층 찾기. 건물 밖이면 null. 벽에 붙어 서거나 문턱을 넘는 중이면 한 걸음 옆의 방으로 본다
   levelAt(x, y, z, exact = false) {
-    let best = null, bd = 9; const m = this.map;
+    let best = null, bd = 9; const m = this.map; if (m.apart && y != null) { const q = Object.entries(m.extra.ranges).find(([, [a, b]]) => y >= a && y < b); if (q) return +q[0]; } // 층 사이가 멀리 떨어진 맵은 높이만으로 안다
     for (const any of m.hall ? [false, true] : [m.indoor]) for (const f of best == null ? m.floors : []) { // 홀에서는 그 자리에 바닥이 있는 층부터 본다
       const r = roomAt(f, x, z) || (any ? { y: f.y } : null); if (!r) continue;
       const d = y - r.y; const c = d >= -0.8 ? d : -d * 3; if (c < bd) { bd = c; best = f.level; }
@@ -133,12 +133,18 @@ export class MapView {
     for (const f of m.floors) { const r = roomAt(f, x, z); if (r && r.y > lo - 1 && r.y < hi && r.y < y) { y = r.y; best = f.level; } } return best ?? this.levelAt(x, lo + 1.5, z);
   }
 
+  // 화면에 담을 넓이: 맵 전체, 실내 맵에서 층을 골랐으면 그 층이 놓인 만큼
+  span() {
+    const m = this.map, f = m.indoor && !m.hall && this.level != null && m.floors.find((q) => q.level === this.level); if (!f || !f.rooms.length) return { x: m.x0 + m.w / 2, z: m.z0 + m.d / 2, w: m.w, d: m.d };
+    if (!f.box) { const q = [1e9, -1e9, 1e9, -1e9]; for (const r of f.rooms) for (let i = 0, p = r.r[0]; i < p.length; i += 2) { q[0] = Math.min(q[0], p[i]); q[1] = Math.max(q[1], p[i]); q[2] = Math.min(q[2], p[i + 1]); q[3] = Math.max(q[3], p[i + 1]); } f.box = { one: true, x: (q[0] + q[1]) / 20, z: (q[2] + q[3]) / 20, w: (q[1] - q[0]) / 10 + 14, d: (q[3] - q[2]) / 10 + 14 }; } return f.box;
+  }
   // ── 카메라 ───────────────────────────────
   fit(smooth = true) {
-    const m = this.map; if (!m) return; const a = this.camera.aspect, tilt = m.indoor ? 56 : 54;
-    const h = m.up * DEG, w = Math.abs(m.w * Math.cos(h)) + Math.abs(m.d * Math.sin(h)), d = Math.abs(m.w * Math.sin(h)) + Math.abs(m.d * Math.cos(h));
-    const dist = (Math.max(w / a, d * 0.86) / (2 * Math.tan((this.camera.fov * DEG) / 2))) * (this.exploded ? 1.25 : 1.0);
-    const x = m.x0 + m.w / 2, z = m.z0 + m.d / 2, y = m.indoor ? (this.level != null ? this.map.floors.find((f) => f.level === this.level).y : (m.floors[0].y + m.floors.at(-1).y) / 2) : this.gy(x, z);
+    const m = this.map; if (!m) return; const a = this.camera.aspect, tilt = m.indoor ? 56 : 54, b = this.span();
+    const h = m.up * DEG, w = Math.abs(b.w * Math.cos(h)) + Math.abs(b.d * Math.sin(h)), d = Math.abs(b.w * Math.sin(h)) + Math.abs(b.d * Math.cos(h));
+    const t = Math.tan((this.camera.fov * DEG) / 2), s = Math.sin(tilt * DEG), c = Math.cos(tilt * DEG); let dist = (Math.max(w / a, d * 0.86) / (2 * t)) * (this.exploded ? 1.25 : 1.0), o = 0;
+    if (b.one) { dist = Math.max((d * (s * s - t * t * c * c)) / (2 * s * t), (w * (s + t * c)) / (2 * a * t * s)); o = (Math.hypot(dist, c * d) - dist) / (2 * c); } // 층 하나: 가까운 쪽이 더 커 보이는 만큼 물러나고 내려 잡아 네 끝이 다 들어오게
+    const x = b.x - Math.sin(h) * o, z = b.z + Math.cos(h) * o, y = m.indoor ? (this.level != null ? this.map.floors.find((f) => f.level === this.level).y : (m.floors[0].y + m.floors.at(-1).y) / 2) : this.gy(x, z);
     this.follow = false; if (this.house) { this.setHouse(null); this.setFloor(null); } this.fly({ x, z, y, dist, tilt, heading: m.up, shift: 0 }, smooth ? 700 : 0);
   }
   fly(to, ms = 600, lin = false) {

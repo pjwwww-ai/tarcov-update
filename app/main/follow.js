@@ -11,7 +11,7 @@ class Follow extends EventEmitter {
   // 걷기 격자. 맵 파일에서 머리와 그 칸들만 꺼낸다
   async grid(map) {
     if (this.grids.has(map)) return this.grids.get(map); const b = await gunzip(await fs.promises.readFile(this.file(map))), n = b.readUInt32LE(4), m = JSON.parse(b.toString('utf8', 8, 8 + n)), [o, len] = m.buf.nav;
-    const G = new Grid(m, new Uint8Array(b.subarray(8 + n + o, 8 + n + o + len))); G.indoor = !!m.indoor; G.walls = m.indoor ? Walls.grid(G) : Walls.of(m); G.floors = (m.floors || []).map((f) => [f.level, f.y]).sort((p, q) => p[1] - q[1]); this.deck(G, m); this.grids.clear(); this.grids.set(map, G); return G;
+    const G = new Grid(m, new Uint8Array(b.subarray(8 + n + o, 8 + n + o + len))); G.indoor = !!m.indoor; G.walls = m.indoor ? Walls.grid(G) : Walls.of(m); G.floors = (m.floors || []).map((f) => [f.level, m.apart ? m.extra.ranges[f.level][0] + 0.6 : f.y]).sort((p, q) => p[1] - q[1]); this.deck(G, m); this.grids.clear(); this.grids.set(map, G); return G;
   }
   // 인터체인지: 땅과 이어진 지하 주차장 위에 매장이 있다. 매장을 걸을 때 지하의 벽에 막히지 않게, 몰 안을 트지도 막지도 않은 칸을 한 벌 더 둔다
   deck(G, m) { const u = (m.floors || []).find((f) => f.u); if (!u) return; const g = new Uint8Array(G.size * 2); g.set(G.g.subarray(0, G.size)); for (let i = 0; i < G.size; i++) g[G.size + i] = G.g[i] === 5 ? 40 : G.g[i]; G.g = g; G.levels = [1, 2]; G.top = u.y + 4.9; }

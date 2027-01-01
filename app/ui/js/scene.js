@@ -351,13 +351,13 @@ export function buildScene(m, U, opt = {}) {
   }
 
   // ── 실내 층 ─────────────────────────────
-  const FL = [pal.floor, '#9a7f4e', '#8a8068', '#66798f', '#8e3b38', '#5f7085', '#6a7278'].map(hex);
+  const FL = [pal.floor, '#9a7f4e', '#8a8068', '#66798f', '#8e3b38', '#5f7085', '#6a7278', '#3b4349', '#3f7f7c', '#94803c', '#614b8a', '#85443f', '#96643b', '#41774a', '#4169a3'].map(hex); // 7 은 도면이 없는 자리, 8부터는 '선로의 끝' 안내판의 구역 색
   const wallH = m.style === 'ship' ? 2.1 : m.indoor ? 2.6 : 2.4;
   const storey = (f, pick = () => true, peek = false, flat = true) => {
-    const S = { P: [], N: [], C: [], I: [] }, W = { P: [], N: [], C: [], I: [] }, G = { P: [], N: [], C: [], I: [] }, of = (k) => (f[k] || []).filter(pick);
+    const S = { P: [], N: [], C: [], I: [] }, W = { P: [], N: [], C: [], I: [] }, G = { P: [], N: [], C: [], I: [] }, X = { P: [], N: [], C: [], I: [] }, of = (k) => (f[k] || []).filter(pick);
     const cs = hex(pal.stair), cw = hex(pal.inwall), top = cw.clone().multiplyScalar(1.15), th = m.indoor ? 0.3 : 0.12;
     for (const o of of('solid')) flatPoly(S, o.r, f.y + 0.13, hex('#23282c'));
-    for (const r of of('rooms')) { if (r.t) continue; const c = FL[r.k] || FL[0]; flatPoly(S, r.r, r.y + 0.1, c); if (m.indoor) wallsTo(S, r.r, r.y + 0.1 - th, r.y + 0.1, c.clone().multiplyScalar(0.6)); }
+    for (const r of of('rooms')) { if (r.t) continue; const c = FL[r.k] || FL[0]; if (r.k === 7) { flatPoly(X, r.r, r.y + 0.1, c); continue; } flatPoly(S, r.r, r.y + 0.1, c); if (m.indoor) wallsTo(S, r.r, r.y + 0.1 - th, r.y + 0.1, c.clone().multiplyScalar(0.6)); }
     for (const o of of('walk')) flatPoly(S, o.r, o.y + 0.14, hex('#8f9698'));
     if (f.u) for (const t of m.tunnels || []) slopeTo(S, t, FL[6].clone().multiplyScalar(0.92), 0.1);
     if (flat) for (const r of of('stairs')) { if (r.t) continue; flatPoly(S, r.r, r.y + 0.16, cs); stairMarks(S, r.r, r.y, cs); }
@@ -367,12 +367,12 @@ export function buildScene(m, U, opt = {}) {
     for (const d of of('doors')) { const c = d.k ? hex('#d04a3c') : hex('#c08a5a'); flatPoly(S, d.r, d.y + 0.13, c); wallsTo(W, d.r, d.y + 2.1, d.y + wallH, c); flatPoly(W, d.r, d.y + wallH, c); }
     for (const o of of('objs')) { const c = hex('#6b7478'); wallsTo(W, o.r, o.y, o.y + o.h, c); flatPoly(W, o.r, o.y + o.h, c.clone().multiplyScalar(1.2)); }
     for (const o of of('pits')) flatPoly(S, o.r, o.y + 0.13, hex('#241c1e'));
-    for (const o of of('glass')) wallsTo(G, o.r, o.y, o.y + wallH, hex('#86c8dc'));
+    for (const o of of('glass')) wallsTo(G, o.r, o.y, o.y + wallH, hex('#86c8dc')); for (const o of of('marks')) { const c = hex('#a7afb3'); wallsTo(S, o.r, o.y, o.y + o.h, c.clone().multiplyScalar(0.7)); flatPoly(S, o.r, o.y + o.h, c); } // 바닥에 깔린 선로
     const g = new T.Group(); g.visible = false;
     const mats = [solid({ side: T.DoubleSide, peek }), solid({ side: T.DoubleSide, peek })];
     const slab = new T.Mesh(keep(toGeo(S)), mats[0]); if (!m.indoor && !f.u && f.level <= 1) { mats[0].depthTest = mats[0].depthWrite = false; slab.renderOrder = -1; } // 땅이 살짝 솟은 자리에서도 바닥이 가려지지 않게 땅 바로 다음에 그린다
     g.add(slab, new T.Mesh(keep(toGeo(W)), mats[1]));
-    if (G.P.length) { const gm = solid({ side: T.DoubleSide, alpha: 0.38, depthWrite: false }); g.add(new T.Mesh(keep(toGeo(G)), gm)); mats.push(gm); }
+    for (const [B, alpha] of [[G, 0.38], [X, 0.6]]) if (B.P.length) { const gm = solid({ side: T.DoubleSide, alpha, depthWrite: false }); g.add(new T.Mesh(keep(toGeo(B)), gm)); mats.push(gm); } // 유리, 도면이 없는 자리
     g.userData = { f, mats }; root.add(g); return g;
   };
   if (m.ramps) { // 마당에서 하역장으로 오르는 경사로와, 밖에서 볼 때의 하역장 난간

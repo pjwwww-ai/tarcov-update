@@ -95,7 +95,7 @@ MAPS = {
         "lab_Elevator_Cargo": X(2, "지하 G1 방에서 전원을 켜야 함. 한 번만 쓸 수 있음", "Cargo Elevator", old="lab_Elevator_Cargo"), "lab_Under_Storage_Collector": X(2, "지하 B1 방 왼쪽 스위치로 물을 빼야 함. 80초쯤 걸림", "Sewage Conduit", old="lab_Under_Storage_Collector"), "lab_Vent": nobag("Ventilation Shaft", old="lab_Vent")}),
     "the-labyrinth": ("labyrinth", {"labir_exit": X(0, "", "The Way Up", old="labir_exit", at=15), "labyrinth_secret_tagilla_key": note("Ariadne symbol key", "Ariadne's Path")}),
     "icebreaker": (None, {"Heli": flare("Helicopter")}),
-    "end-of-the-line": (None, {"eol_water_exit": nobag("Flooded Basement", t=2, how="기차역 관제실에서 물을 빼야 함"), "secret_note_povod": note("Povodyr's map", "Povodyr's Path")}),
+    "end-of-the-line": (None, {"eol_water_exit": nobag("Flooded Basement", t=2, how="초록 유조차 옆 계단 위 관제실에서 왼쪽 배전반으로 물을 빼야 함"), "secret_note_povod": note("Povodyr's map", "Povodyr's Path")}),
 }
 UP = {0: 180, 90: 270, 180: 0, 270: 90}  # view.js 와 같다
 norm = lambda s: re.sub(r"[^0-9a-z가-힣]", "", re.sub(r"\(.*?\)|\[.*?\]", "", s.lower()))
