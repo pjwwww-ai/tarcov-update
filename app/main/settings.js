@@ -4,7 +4,7 @@ const fs = require('fs'); const path = require('path'); const crypto = require('
 const DEFAULTS = {
   v: 0, logs: '', shots: '', cleanShots: false, quality: 'mid', me: 'arrow', voice: false, autostart: false, tray: true, seen: 0,
   overlay: { on: false, when: 'raid', // 게임 화면 위에는 스스로 아무것도 띄우지 않는다. 켠 사람에게만, 고른 귀퉁이(tl tr bl br)에 띄운다
-    w: 330, h: 330, x: null, y: null, corner: 'tl', opacity: 1, zoom: 110, north: false, hud: true, display: null },
+    w: 330, h: 330, x: null, y: null, corner: 'tl', opacity: 1, zoom: 80, north: false, live: true, hud: true, display: null },
   keys: { overlay: 'F6', zoom: 'F7', big: 'F8', edit: 'F9', next: 'F10' },
   route: { mode: 'fast', end: true }, layers: { extract: true, transit: true, quest: true, stash: true, boss: false, lock: false, switch: false, hazard: true, btr: false, gun: false },
   lan: { on: false, port: 31137, key: '' }, ocr: true, exits: true, faction: 'pmc', lang: 'ko', window: null,
@@ -22,5 +22,5 @@ class JsonFile {
   save() { clearTimeout(this.t); this.t = setTimeout(() => this.flush(), 400); }
   flush() { clearTimeout(this.t); this.t = null; const s = JSON.stringify(this.data); try { if (fs.existsSync(this.file)) fs.copyFileSync(this.file, this.file + '.bak'); } catch {} writeSafe(this.file, s); }
 }
-function settingsFile(dir) { const file = path.join(dir, 'settings.json'), had = fs.existsSync(file), f = new JsonFile(file, DEFAULTS); if (had) f.data.ran ||= '0'; if (!f.data.lan.key) { f.data.lan.key = crypto.randomBytes(9).toString('base64url'); f.save(); } const v = f.data.v; if (v < 2) f.data.overlay.on = false; if (v < 3) { const o = f.data.overlay; if (o.opacity === 0.94) o.opacity = 1; o.corner = 'tl'; f.data.v = 3; f.save(); } return f; } // v2(1.1.0): 켜져 있던 작은 창을 한 번 끈다. v3(1.8.0): 귀퉁이를 고를 수 있게 됨, 처음에는 불투명하게
+function settingsFile(dir) { const file = path.join(dir, 'settings.json'), had = fs.existsSync(file), f = new JsonFile(file, DEFAULTS); if (had) f.data.ran ||= '0'; if (!f.data.lan.key) { f.data.lan.key = crypto.randomBytes(9).toString('base64url'); f.save(); } const v = f.data.v; if (v < 2) f.data.overlay.on = false; if (v < 3) { const o = f.data.overlay; if (o.opacity === 0.94) o.opacity = 1; o.corner = 'tl'; f.data.v = 3; f.save(); } if (f.data.v < 4) { const o = f.data.overlay; if (had && o.zoom > 80) o.zoom = 80; f.data.v = 4; f.save(); } return f; } // v2(1.1.0): 켜져 있던 작은 창을 한 번 끈다. v3(1.8.0): 귀퉁이를 고를 수 있게 됨, 처음에는 불투명하게
 module.exports = { DEFAULTS, merge, JsonFile, settingsFile, writeSafe };

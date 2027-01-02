@@ -2,7 +2,7 @@
 import * as T from '../vendor/three.js';
 import { loadMap, groundAt } from './tnm.js';
 import { buildScene, sharedUniforms, ribbonGeo, ribbonMat, pathGeo, pathMat, slopeAt, hex, PALETTE } from './scene.js';
-import { Glide, damp } from './glide.js';
+import { Glide, spin } from './glide.js';
 import { Flow } from './flow.js';
 import { Houses } from './inside.js';
 
@@ -16,6 +16,7 @@ export const toWorld = (p) => ({ x: -p.x, y: p.y, z: p.z });
 export const yawToHeading = (yaw) => (((yaw + 180) % 360) + 360) % 360;
 export const UP = { 180: 0, 90: 270, 270: 90, 0: 180 };
 
+const FAST = 270; // 작은 창의 지도가 도는 가장 빠른 빠르기(1초에 몇 도). 시점을 홱 돌려도 지도는 눈으로 따라갈 수 있게 돈다
 export class MapView {
   constructor(canvas, opt = {}) {
     this.canvas = canvas; this.opt = opt;
@@ -122,6 +123,11 @@ export class MapView {
   // 밝게 남길 네모. 지하 주차장은 밖의 길까지 이어져 보이게 둘레 24 m 를 더 남긴다
   lit() { const h = this.house, e = this.gar && this.level === this.gar.level ? 24 : 0.6; if (h) this.U.uBox.value.set(h.x, h.z, h.long / 2 + e, h.short / 2 + e); }
   // 내가 없어도 건물 안을 들여다보기
+  // 시점을 고정해 두고 보기: 밖에서는 맵 전체, 큰 건물 안에서는 그 건물 전체를 위에서. 내가 돌거나 걸어도 화면은 그대로이고 화살표만 움직인다
+  board(ms = 700) {
+    const p = this.player, m = this.map; if (!p) return this.fit(ms > 0); const h = p.in?.h || null, to = h || m.indoor || (m.deep && p.level < 1) ? p.level : null, was = this.follow; this.follow = false; this.setHouse(h); if ((to ?? this.rest) !== this.level) this.setFloor(to);
+    if (h) { this.whole = false; this.fly(this.houseCam(h, null), ms); } else this.fit(ms > 0); if (was) this.onFollow?.(false);
+  }
   enter(h, level = h.levels.findLast((l) => this.map.deep && l < 0) ?? h.levels.find((l) => l > 0 && l !== this.gar?.level) ?? h.levels.at(-1)) { this.touched = performance.now(); this.follow = this.whole = false; this.onFollow?.(false); this.setHouse(h); this.setFloor(level); this.fly(this.houseCam(h, null), 700); }
   leave() { const h = this.house; if (!h) return; if (this.follow) { this.plain = true; this.setFollow(true); return; } this.setHouse(null); this.setFloor(null); if (!this.follow) this.fly({ x: h.x, z: h.z, y: this.gy(h.x, h.z), tilt: 54, dist: Math.max(this.cam.dist, 190), shift: 0 }, 600); }
   // 높이로 내가 있는 층 찾기. 건물 밖이면 null. 벽에 붙어 서거나 문턱을 넘는 중이면 한 걸음 옆의 방으로 본다
@@ -174,27 +180,27 @@ export class MapView {
   // 건물이 화면에 꽉 차게. 건물의 네 방향 가운데 보던 쪽에 가까운 쪽을 위로 둔다. 아주 큰 건물은 내 둘레만
   houseCam(h = this.house, p = this.player && (this.shown || this.player)) {
     const a = this.camera.aspect, up = p && !this.northUp ? p.heading : this.map.up, now = (this.anim?.to || this.cam).heading, off = (k) => Math.abs(angDiff(up, h.head + k * 90)) - (this.follow && Math.abs(angDiff(now, h.head + k * 90)) < 2 ? 14 : 0), /* 비스듬히 볼 때 건물이 이쪽저쪽으로 뒤집히지 않게 보던 쪽을 조금 더 친다 */ K = p ? [0, 1, 2, 3] : a > 1 === h.long > h.short ? [1, 3] : [0, 2], k = K.reduce((x, y) => (off(y) < off(x) ? y : x)), head = h.head + k * 90, t = head * DEG;
-    const W = k % 2 ? h.long : h.short, D = k % 2 ? h.short : h.long, cap = this.opt.span || 1e9, w = Math.min(W, cap) / this.houseZoom, d = Math.min(D, cap) / this.houseZoom, [top, low] = this.opt.pad || [0.07, 0.07], tilt = 70;
+    const W = k % 2 ? h.long : h.short, D = k % 2 ? h.short : h.long, cap = this.opt.span || 1e9, w = Math.min(W, cap) / this.houseZoom, d = Math.min(D, cap) / this.houseZoom, [top, low] = this.opt.pad || [0.07, 0.07], tilt = p ? 70 : 80;
     const q = p || h, dx = q.x - h.x, dz = q.z - h.z, hold = (v, m) => clamp(v, -Math.max(0, m), Math.max(0, m)), r = hold(dx * Math.cos(t) + dz * Math.sin(t), (W - w) / 2), u = hold(dx * Math.sin(t) - dz * Math.cos(t), (D - d) / 2);
     const dist = (Math.max((w + 3) / a, ((d + 3) * Math.sin(tilt * DEG)) / (1 - top - low)) / (2 * Math.tan((this.camera.fov * DEG) / 2))) * 1.1;
     return { x: h.x + Math.cos(t) * r + Math.sin(t) * u, z: h.z + Math.sin(t) * r - Math.cos(t) * u, y: p ? p.gy : this.houses.y(h, this.level), dist, tilt, heading: ((head % 360) + 360) % 360, shift: top - low };
   }
   navCam() {
-    if (this.house) return this.houseCam(); const p = this.shown || this.player; const tall = clamp(this.camera.aspect, 0.6, 1.8);
-    return { x: p.x, z: p.z, y: p.gy + this.lift(this.level), dist: this.navDist, tilt: clamp(33 + (this.navDist - 60) * 0.055, 33, 62), heading: this.northUp ? this.map.up : p.heading, shift: this.northUp ? 0 : 0.42 / Math.max(1, tall * 0.8) };
+    const near = this.opt.near && this.house; if (this.house && !near) return this.houseCam(); const p = this.shown || this.player; const tall = clamp(this.camera.aspect, 0.6, 1.8);
+    return { x: p.x, z: p.z, y: p.gy + this.lift(this.level), dist: near ? clamp(this.navDist * 0.9, 36, 400) : this.navDist, tilt: near ? 66 : clamp(33 + (this.navDist - 60) * 0.055, 33, 62), heading: this.northUp ? this.map.up : p.heading, shift: this.northUp ? 0 : 0.42 / Math.max(1, tall * 0.8) };
   }
   setFollow(on, ms = 700) { this.follow = on && !!this.player; if (this.follow) { this.whole = false; const p = this.player; this.setHouse((!this.plain && p.in?.h) || null); if (p.level !== this.level) this.setFloor(p.level); } if (this.follow) this.chase(ms); this.onFollow?.(this.follow); }
   // 따라가는 자리로 날아간다. 가는 동안에도 내가 움직이면 갈 곳이 함께 움직인다
   chase(ms) { this.fly(this.navCam(), ms); if (this.anim) this.anim.follow = true; this.camV = {}; }
   // 따라가는 동안: 자리는 이미 다듬은 것(shown)이라 그대로 붙고, 도는 것과 높이만 한 번 더 부드럽게. 아직 움직이는 중이면 true
   hold(dt) {
-    const c = this.cam, to = this.navCam(), V = this.camV, soft = !!this.house; let more = false; for (const k of ['x', 'z', 'y', 'dist', 'tilt', 'shift', 'heading']) {
-      if (!soft && (k === 'x' || k === 'z' || k === 'y')) { c[k] = to[k]; V[k] = 0; continue; } const d = k === 'heading' ? angDiff(to[k], c[k]) : c[k] - to[k], e = k === 'heading' ? 0.05 : k === 'shift' ? 1e-4 : 0.01, [x, v] = damp(d, 0, V[k] || 0, soft ? 0.34 : 0.26, dt); if (Math.abs(x) < e && Math.abs(v) < e * 6) { c[k] = to[k]; V[k] = 0; } else { c[k] = to[k] + x; V[k] = v; more = true; }
+    const c = this.cam, to = this.navCam(), V = this.camV, near = !!this.opt.near, soft = !!this.house && !near; let more = false; for (const k of ['x', 'z', 'y', 'dist', 'tilt', 'shift', 'heading']) {
+      if (!soft && (k === 'x' || k === 'z' || k === 'y')) { c[k] = to[k]; V[k] = 0; continue; } const d = k === 'heading' ? angDiff(to[k], c[k]) : c[k] - to[k], e = k === 'heading' ? 0.05 : k === 'shift' ? 1e-4 : 0.01, [x, v] = spin(d, V[k] || 0, soft ? 0.34 : near && k === 'heading' ? 0.18 : 0.26, dt, near && k === 'heading' ? FAST : 1e9); if (Math.abs(x) < e && Math.abs(v) < e * 6) { c[k] = to[k]; V[k] = 0; } else { c[k] = to[k] + x; V[k] = v; more = true; }
     } return more;
   }
   // 가까이·멀리 키. 큰 건물 안에서는 지도로 넘어가고, 한 바퀴 돌면 건물 보기로 돌아온다
   cycle() { const Z = [60, 110, 200, 360], z = Z.find((q) => q > this.navDist + 1) ?? Z[0]; if (this.player?.in?.h) this.plain = this.house ? true : z > 60 && this.plain; this.navDist = z; this.setFollow(true); }
-  setNavDist(d) { if (this.house && this.follow) this.houseZoom = clamp((this.houseZoom * this.navDist) / d, 0.5, 6); else this.navDist = clamp(d, 35, 700); if (this.follow) this.chase(300); }
+  setNavDist(d) { if (this.house && this.follow && !this.opt.near) this.houseZoom = clamp((this.houseZoom * this.navDist) / d, 0.5, 6); else this.navDist = clamp(d, 35, 700); if (this.follow) this.chase(300); }
 
   // ── 내 위치 ─────────────────────────────
   // 화면을 보고 짐작한 자리에는 높이가 없다. 밖에서는 땅 위에 놓고, 건물에 들어서면 들어가기 바로 앞의 땅 높이(안에서 찍었으면 그 높이)로 몇 층인지 안다

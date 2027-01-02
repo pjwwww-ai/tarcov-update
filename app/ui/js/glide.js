@@ -5,6 +5,9 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), turn = (a, b) => ((((b -
 // 넘치지 않는 용수철 한 걸음. x 지금, to 갈 곳, v 빠르기, T 굼뜸(초), dt 지난 시간(초) -> [자리, 빠르기]. 몇 초 만에 불러도 터지지 않는다
 export function damp(x, to, v, T, dt) { const w = 2 / T, e = Math.exp(-w * dt), d = x - to, q = (v + w * d) * dt; return [to + (d + q) * e, (v - w * q) * e]; }
 
+// 남은 만큼 d 를 0 으로 줄이되 1초에 most 보다 빨리는 줄이지 않는다 -> [남은 만큼, 빠르기]
+export function spin(d, v, T, dt, most) { const [x, w] = damp(d, 0, v, T, dt), m = most * dt; return Math.abs(x - d) > m ? [d + Math.sign(x - d) * m, Math.sign(x - d) * most] : [x, w]; }
+
 export class Glide {
   constructor() { this.clear(); }
   clear() { this.now = this.goal = this.from = null; this.v = {}; this.t0 = this.last = 0; this.ms = 120; this.still = true; }

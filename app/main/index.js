@@ -58,7 +58,7 @@ tracker.on('raid', (c) => { list.stop(); chase.stop(); team(); from = null; goMa
 tracker.on('change', (c) => { set({ raid: raidView(c) }); if (!quiet && c.state === 'countdown' && cfg.data.exits) win.overlay.webContents.send('list', null); }); // 시작 셈을 하는 동안 글자 읽기를 미리 불러 둔다
 tracker.on('start', (c) => { set({ raid: raidView(c) }); if (!quiet) { note('레이드 시작', c.map, c.side || '', S.game.front ? '게임이 앞에 있음' : '다른 창이 앞에 있음', S.game.shots ? '' : '스크린샷 폴더 없음'); keep(c); peek(180e3); chaseOn(c, true); } });
 tracker.on('pos', (p) => position({ ...p, yaw: null, src: 'log' }));
-tracker.on('end', (c) => { list.stop(); chase.stop(); team(); set({ raid: raidView(c) }); keep(c); if (!quiet) note('레이드 끝', c.map, c.t0 ? `${Math.round((c.t1 - c.t0) / 6e3) / 10}분` : '', `찍은 위치 ${shotN}번`); shotN = 0; }); tracker.on('result', (c) => { keep(c); if (!quiet) toast(`${mapName(c.map)} · ${RES[c.result]}${c.by === 'ocr' ? ' (화면 글자로 확인)' : ''}`, ['survived', 'transit', 'run'].includes(c.result) ? 'good' : 'bad', 9000, { raid: c.id }); stopEyes(); });
+tracker.on('end', (c) => { list.stop(); chase.stop(); team(); set({ raid: raidView(c) }); keep(c); if (!quiet) note('레이드 끝', c.map, c.t0 ? `${Math.round((c.t1 - c.t0) / 6e3) / 10}분` : '', `찍은 위치 ${shotN}번`); shotN = 0; if (taken.size) sweep(2e4); }); tracker.on('result', (c) => { keep(c); if (!quiet) toast(`${mapName(c.map)} · ${RES[c.result]}${c.by === 'ocr' ? ' (화면 글자로 확인)' : ''}`, ['survived', 'transit', 'run'].includes(c.result) ? 'good' : 'bad', 9000, { raid: c.id }); stopEyes(); });
 tracker.on('done', (c) => { keep(c); stopEyes(); chase.stop(); team(); set({ raid: null }); pay(); if (!quiet && !c.result && c.t0 && !c.drill) toast(`${mapName(c.map)} · 살았는지 확인하지 못했습니다. 프로그램에서 눌러 주세요.`, 'ask', 15000, { raid: c.id }); });
 tracker.on('drop', () => { list.stop(); chase.stop(); team(); set({ raid: null }); pay(); }); tracker.on('watch', (c, why) => { if (!quiet && !c.drill) eyes(c, why); });
 tracker.on('unknown', (id) => note('모르는 맵', id));
@@ -203,13 +203,17 @@ watcher.on('event', (e, old) => {
 });
 watcher.on('caught', () => { quiet = Date.now() - (watcher.last || 0) > 6e5; const c = tracker.cur; if (c && !c.done && Date.now() - c.t > 4 * 36e5) tracker.drop(c); quiet = false; const s = tracker.soon; if (!tracker.cur && s && Date.now() - s.time < 6e5) coming(s.map); if (tracker.cur) note('레이드 도중에 켜짐', tracker.cur.map, tracker.cur.state); peek(60e3); chaseOn(tracker.cur, false); team(); if (book.data.scanned < 1) scan(false); else catchUp(); });
 watcher.on('fail', (e) => note('기록 읽기', e)); const goMenu = () => {};
-let shotN = 0; shots.on('dir', (d) => { note('스크린샷 폴더', d); set({ game: { ...S.game, shots: d } }); }); shots.on('plain', () => toast('이 스크린샷에는 위치가 없습니다. 레이드 안에서 찍어야 합니다.', 'info', 4000));
-shots.on('shot', (p) => { last = p; if (!shotN++) note('위치를 찍음', S.raid ? `시작하고 ${S.raid.t0 ? Math.round((p.t - S.raid.t0) / 1000) : '?'}초` : '레이드로 보지 않는 때'); position(p); if (!tracker.cur?.open?.sure) peek(20e3); set({ game: { ...S.game, shotAt: Date.now() } }); if (cfg.data.cleanShots) setTimeout(() => shell.trashItem(p.file).catch((e) => note('정리', e)), 4000); });
+let shotN = 0; shots.on('dir', (d) => { note('스크린샷 폴더', d); set({ game: { ...S.game, shots: d } }); }); shots.on('plain', (n) => { if (S.game.auto?.length) return take(path.join(S.game.shots, n)); toast('이 스크린샷에는 위치가 없습니다. 레이드 안에서 찍어야 합니다.', 'info', 4000); });
+// 게임의 '스크린샷' 키를 걷는 키와 겹쳐 둔 사람은 사진이 저절로 많이 쌓인다. 고른 사람만, 이 프로그램이 이번에 읽은 그 파일들만 지운다(레이드가 끝난 뒤, 레이드 밖이면 조금 뒤)
+const taken = new Set(); let wipeT = 0; const take = (f) => { if (cfg.data.cleanShots !== 'end') return; taken.add(f); sweep(S.raid ? 3e5 : 2e4); };
+function sweep(ms) { if (wipeT && ms > 2e4) return; clearTimeout(wipeT); wipeT = setTimeout(async () => { wipeT = 0; const all = [...taken], L = S.raid && S.raid.state !== 'ending' ? all.slice(0, Math.max(0, all.length - 300)) : all; let n = 0; for (const f of L) { taken.delete(f); await fs.promises.unlink(f).then(() => n++, () => {}); } if (n) note('찍힌 사진 지움', `${n}장`); if (taken.size) sweep(3e5); }, ms); }
+let peekAt = 0; shots.on('shot', (p) => { if (S.game.auto?.length && !S.raid) { last = p; return take(p.file); } last = p; if (!shotN++) note('위치를 찍음', S.raid ? `시작하고 ${S.raid.t0 ? Math.round((p.t - S.raid.t0) / 1000) : '?'}초` : '레이드로 보지 않는 때'); position(p); if (!tracker.cur?.open?.sure && Date.now() - peekAt > 6e4) { peekAt = Date.now(); peek(20e3); } set({ game: { ...S.game, shotAt: Date.now() } }); take(p.file); if (cfg.data.cleanShots === true) setTimeout(() => shell.trashItem(p.file).catch((e) => note('정리', e)), 4000); });
 function questEvent(mode, e) { const q = qs(mode), was = q.status[e.quest]; if (was && was.t >= e.time) return; q.status[e.quest] = { s: { started: 'active', failed: 'failed', finished: 'done' }[e.status], t: e.time }; if (e.status !== 'started') q.picks = q.picks.filter((x) => x !== e.quest); quests.save(); if (mode === S.mode) set({ quest: q }); }
+const keysOf = (L) => (L || []).map((v) => (v?.keyCode || []).join('+')).filter(Boolean);
 function gameSettings(e) {
   if (e.what === 'graphics') { const m = e.data.FullScreenMode ?? e.data.DisplaySettings?.FullScreenMode; if (m != null) set({ game: { ...S.game, fs: m } }); }
   if (e.what === 'game') { const f = +e.data.FieldOfView; if (f >= 40 && f <= 90) set({ game: { ...S.game, fov: f } }); }
-  if (e.what === 'control') { const b = (e.data.keyBindings || e.data.KeyBindings || []).find((k) => /screenshot/i.test(k.keyName)); if (b) set({ game: { ...S.game, shotKey: (b.variants || []).map((v) => (v.keyCode || []).join('+')).filter(Boolean) } }); }
+  if (e.what === 'control') { const b = (e.data.keyBindings || e.data.KeyBindings || []).find((k) => /screenshot/i.test(k.keyName)); if (b) { const mine = keysOf(b.variants), all = new Set([...(e.data.keyBindings || e.data.KeyBindings || []).filter((k) => k !== b).flatMap((k) => keysOf(k.variants)), ...(e.data.axisBindings || e.data.AxisBindings || []).flatMap((a) => (a.pairs || []).flatMap((q) => keysOf([q.positive, q.negative])))]); set({ game: { ...S.game, shotKey: mine, auto: mine.filter((k) => all.has(k)) } }); } }
 }
 let scanning = false;
 async function scan(deep) { // 예전 판과 퀘스트 불러오기
@@ -225,7 +229,8 @@ function old(h) { const R = new RaidTracker(), L = book.data.list, F = []; R.on(
 // ── 업데이트, 휴대폰, 켜고 끄기 ──────────────────────
 const updater = new Updater({ version: VERSION, runtime: BOOT.runtime || 1, versions: BOOT.versions || path.join(HOME, 'versions'), fetch: (u, o) => net.fetch(u, o), feed: ENV.NAVI_FEED }); updater.feedLocal = !!ENV.NAVI_FEED;
 let retry = null, tried = 0; // 받다가 끊기면 세 시간을 기다리지 않고 2분, 10분, 30분 뒤에 다시 받는다
-updater.on('state', (s) => { const { feed, ...x } = s; set({ update: x }); if (s.step === 'error') { clearTimeout(retry); retry = setTimeout(() => updater.check(true), [2, 10, 30][Math.min(2, tried++)] * 6e4); } else if (['ready', 'latest'].includes(s.step)) tried = 0; if (s.step === 'found' && !s.full && !S.raid && BOOT.versions) updater.install(); });
+let stepWas = ''; updater.on('state', (s) => { const { feed, ...x } = s; set({ update: x }); if (s.step !== stepWas && !['check', 'latest'].includes(s.step)) note('업데이트', s.step, s.version || '', s.message || ''); stepWas = s.step; if (s.step === 'error') { clearTimeout(retry); retry = setTimeout(() => updater.check(true), [2, 10, 30][Math.min(2, tried++)] * 6e4); } else if (['ready', 'latest'].includes(s.step)) tried = 0; fetchNew(); });
+const fetchNew = () => { const s = updater.state; if (s.step === 'found' && !s.full && !S.raid && BOOT.versions) updater.install(); }; setInterval(fetchNew, 3e4); // 레이드 중에 알게 된 새 버전은 끝난 뒤에 받는다
 async function phone(on) { if (on) { try { const r = await lan.start(cfg.data.lan.port, cfg.data.lan.key); set({ lan: { on: true, urls: r.urls, clients: 0 } }); } catch (e) { set({ lan: { on: false, error: String(e.message || e) } }); } } else { await lan.stop(); set({ lan: { on: false } }); } saveCfg({ lan: { on: !!on } }); }
 lan.on('clients', (n) => set({ lan: { ...S.lan, clients: n } }));
 const autostart = () => { if (process.platform === 'win32' && app.isPackaged) app.setLoginItemSettings({ openAtLogin: cfg.data.autostart, args: ['--hidden'] }); };
@@ -241,6 +246,6 @@ app.whenReady().then(async () => {
   win = makeWindows({ ROOT, cfg, S, saveCfg, note, onClose: () => { if (!cfg.data.tray) quit(); else if (!cfg.data.trayTold) { saveCfg({ trayTold: true }); win.tray?.displayBalloon?.({ title: '타르코프 내비', content: '창을 닫아도 계속 켜져 있습니다. 끄려면 오른쪽 아래 아이콘을 눌러 주세요.' }); } }, quit: () => quit(), toggle: () => DO.overlay(), hidden: process.argv.includes('--hidden') });
   S.data = { at: data.load(S.mode).at, mode: S.mode, busy: false, v: 1 }; bindKeys(); friends.set(cfg.data.friend); screen.on('display-metrics-changed', () => win.layout(gameDisplay()));
   await locate(); shots.start(); watcher.start(); set({ looks: views.size }); setInterval(tick, 400); setInterval(calm, 30e3); setTimeout(calm, 4000);
-  setTimeout(() => { refresh(); updater.check(true); }, ENV.NAVI_FEED ? 1500 : 6000); setInterval(() => { updater.check(true); refresh(); }, 36e5); if (cfg.data.lan.on) phone(true); autostart();
+  setTimeout(() => { refresh(); updater.check(true); }, ENV.NAVI_FEED ? 1500 : 2500); setInterval(() => { updater.check(true); refresh(); }, 36e5); if (cfg.data.lan.on) phone(true); autostart();
   note('시작', VERSION, `런타임 ${BOOT.runtime || '-'}`, `앞창 확인 ${front.ready}`, `기록 ${logs}`);
 });

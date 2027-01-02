@@ -2,12 +2,12 @@
 import { S, D, act } from './store.js';
 import { h, fill, icon, day, ago, zoomAt, zoomBar, zoomText } from './util.js';
 import { mapName } from './ko.js';
-import { shotKey, snipped } from './guide.js';
+import { shotKey, snipped, keyName } from './guide.js';
 import { SOURCE } from './source.js';
 import { ME, meSvg } from './view.js';
 import qrcode from '../vendor/qrcode.js';
 // 작은 창을 켠 사람에게는 작은 창의 키, 아니면 이 창의 키
-const FN = (small) => ({ zoom: ['가까이·멀리', '누를 때마다 60 · 110 · 200 · 360 m'], big: small ? ['큰 지도', '한 번 더 누르면 닫힘'] : ['맵 전체 보기', '한 번 더 누르면 내 위치로'], next: ['다음 목표로', '지금 목표는 다녀온 것으로 함. 닫힌 탈출구면 다른 탈출구로'], overlay: ['게임 위 작은 창 켜기/끄기', small ? '' : '지금은 꺼져 있음'], ...(small ? { edit: ['작은 창 옮기기', '게임에서 마우스를 빼 와 창을 끌 수 있음'] } : {}) });
+const FN = (small) => ({ zoom: ['가까이·멀리', '누를 때마다 60 · 110 · 200 · 360 m'], big: small ? ['큰 지도', '한 번 더 누르면 닫힘'] : ['나를 따라가기', '한 번 더 누르면 전체를 고정해서 보기'], next: ['다음 목표로', '지금 목표는 다녀온 것으로 함. 닫힌 탈출구면 다른 탈출구로'], overlay: ['게임 위 작은 창 켜기/끄기', small ? '' : '지금은 꺼져 있음'], ...(small ? { edit: ['작은 창 옮기기', '게임에서 마우스를 빼 와 창을 끌 수 있음'] } : {}) });
 const CORNER = { tl: '왼쪽 위', tr: '오른쪽 위', bl: '왼쪽 아래', br: '오른쪽 아래' }, clear = (v) => `${Math.round(v * 100)}%${v < 0.01 ? ' (불투명)' : ''}`;
 // 내비가 게임 화면을 제대로 보고 있는지 눈으로 확인하는 한 장. 1분 뒤에 지운다
 let slid = 0, seen = null; const clean = (ui, v) => setTimeout(() => { if (seen === v) { seen = null; if (ui.tab === 'setup') ui.again(); } }, 60e3);
@@ -31,24 +31,24 @@ export function setupTab(ui) {
     h('section.s', {}, h('h3', {}, '타르코프와 연결'),
       row(g.logs ? h('span.ok', {}, '게임 기록을 읽고 있습니다') : h('span.no', {}, '게임 폴더를 찾지 못했습니다'), g.logs ? h('span.path', {}, g.logs) : '타르코프가 깔린 폴더를 골라 주세요. 레이드 시작과 끝, 맵을 여기서 읽습니다.', h('button.btn.sm', { onclick: () => act('folder', { what: 'logs' }) }, g.logs ? '바꾸기' : '고르기')),
       row(g.shots ? h('span.ok', {}, '스크린샷 폴더를 보고 있습니다') : '스크린샷 폴더가 아직 없습니다', g.shots ? h('span.path', {}, g.shots) : `게임에서 ${shot}을 처음 누르면 저절로 생기고, 그때부터 위치가 찍힙니다.`, h('button.btn.sm', { onclick: () => act('folder', { what: 'shots' }) }, '바꾸기')),
-      row(only ? h('span.no', {}, `위치 찍는 키: ${shot}`) : `위치 찍는 키: ${shot}`, only ? 'PrtScn은 윈도우 캡처 도구가 먼저 가져가서 눌러도 안 찍힐 수 있습니다. 게임 설정 > 조작에서 ‘스크린샷’을 키패드 *나 마우스 옆 버튼처럼 누르기 쉬운 키로 바꿔 주세요.' : '게임 설정 > 조작의 ‘스크린샷’에서 바꿀 수 있습니다.'),
+      row(only ? h('span.no', {}, `위치 찍는 키: ${shot}`) : `위치 찍는 키: ${shot}`, only ? 'PrtScn은 윈도우 캡처 도구가 먼저 가져가서 눌러도 안 찍힐 수 있습니다. 게임 설정 > 조작에서 ‘스크린샷’을 키패드 *나 마우스 옆 버튼처럼 누르기 쉬운 키로 바꿔 주세요.' : g.auto?.length ? `${g.auto.map(keyName).join(', ')} 키는 다른 동작과 함께 써서, 그 키를 누를 때마다 위치가 저절로 찍힙니다.` : '게임 설정 > 조작의 ‘스크린샷’에서 바꿀 수 있습니다.', only || g.auto?.length ? null : h('button.btn.sm', { onclick: () => { put({ told: { handy: false } }); ui.go('map'); } }, '안 누르고 쓰기')),
       g.fs != null ? row(g.fs === 0 ? h('span.no', {}, '게임이 전체 화면입니다') : h('span.ok', {}, g.fs === 1 ? '게임이 테두리 없는 창입니다' : '게임이 창 모드입니다'), g.fs === 0 ? '게임 설정 > 그래픽에서 ‘테두리 없음’으로 바꿔 주세요. 전체 화면이면 화면의 탈출구 목록을 읽지 못할 수 있습니다.' : '화면의 탈출구 목록을 읽을 수 있습니다.') : null, ...sightRow(ui, row, g),
       row('화면을 보고 위치 따라가기', '레이드 중 게임이 앞에 있을 때만, 게임 화면을 아주 작은 흑백 그림(세로 180칸)으로 1초에 20번 봅니다(시점을 빠르게 돌릴 때만 60번까지). 그림이 돌고 땅이 지나간 정도로 스크린샷과 스크린샷 사이의 내 자리를 짐작해 화살표를 옮기고, 그림은 보자마자 버립니다. 메모리와 키보드는 읽지 않습니다. 게임이 버벅이면 꺼 보세요.', tog(s.follow.on, (v) => put({ follow: { on: v } }))), s.follow.on ? cost(row) : null, S.blind ? row('지금 게임 화면을 받지 못하고 있습니다', `윈도우가 알려 준 까닭: ${S.blind}. 게임을 테두리 없는 전체 화면으로 두고 프로그램을 다시 켜 보세요.`) : null,
       s.follow.on ? row('시작 화면 기억하기', h('span', {}, '레이드가 시작되고 스크린샷 키로 자리를 찍으면 그때 보인 화면을 36×16칸 무늬로 줄여 이 컴퓨터에 남깁니다. 다음에 같은 자리에서 시작하면 키를 누르지 않아도 위치를 잡습니다. 무늬로는 그림을 되살릴 수 없습니다.', S.looks ? h('span', {}, ` 지금 ${S.looks}장. `, h('button.link', { onclick: () => act('looks', { clear: true }) }, '지우기')) : null), tog(s.follow.first !== false, (v) => put({ follow: { first: v } }))) : null,
       s.follow.on ? row('다음 한 판을 작게 녹화해 두기', '화살표가 자꾸 어긋날 때 까닭을 찾는 데만 씁니다. 위의 작은 흑백 그림을 15분까지 이 컴퓨터에만 남기고, 한 판이 끝나면 저절로 꺼집니다.', tog(s.follow.film, (v) => put({ follow: { film: v } }))) : null,
       row('탈출구 목록 읽기', '레이드가 시작되면 3분까지 화면 오른쪽 위만 1초에 한 번 보고, O 키를 두 번 눌러 나온 목록의 글자를 이 컴퓨터 안에서만 읽습니다. 다 읽으면 바로 그만두고, 사진은 남기지 않습니다.', tog(s.exits, (v) => put({ exits: v }))),
-      row('찍은 스크린샷 치우기', '위치를 읽은 뒤 그 사진을 휴지통으로 보냅니다.', tog(s.cleanShots, (v) => put({ cleanShots: v }))), row('결과 화면 읽기', '레이드가 끝난 화면의 글자를 이 컴퓨터 안에서만 읽어 생사를 가려냅니다. 사진은 남기지 않습니다.', tog(s.ocr, (v) => put({ ocr: v })))),
+      row('찍은 스크린샷 치우기', { end: '레이드가 끝나면 내비가 읽은 사진만 지웁니다. 휴지통에도 남지 않습니다.', true: '위치를 읽은 뒤 그 사진을 휴지통으로 보냅니다.' }[s.cleanShots] || '사진을 그대로 둡니다.', seg(s.cleanShots, [[false, '두기'], [true, '휴지통'], ['end', '끝나면 지우기']], (v) => put({ cleanShots: v }))), row('결과 화면 읽기', '레이드가 끝난 화면의 글자를 이 컴퓨터 안에서만 읽어 생사를 가려냅니다. 사진은 남기지 않습니다.', tog(s.ocr, (v) => put({ ocr: v })))),
     h('section#ov.s', {}, h('h3', {}, '게임 위 작은 창'),
-      row('작은 창 쓰기', o.on ? '스크린샷 키로 찍은 내 자리와 가는 길, 탈출구가 나옵니다. 마우스는 게임으로 그대로 지나갑니다.' : '켜면 게임 화면 귀퉁이에 작은 지도가 뜹니다. 꺼 두면 게임 화면 위에는 아무것도 띄우지 않습니다.', tog(o.on, (v) => put({ overlay: { on: v } }))),
+      row('작은 창 쓰기', o.on ? '내 자리와 가는 길, 탈출구가 나옵니다. 마우스는 게임으로 그대로 지나갑니다.' : '켜면 게임 화면 귀퉁이에 작은 지도가 뜹니다. 꺼 두면 게임 화면 위에는 아무것도 띄우지 않습니다.', tog(o.on, (v) => put({ overlay: { on: v } }))),
       ...(o.on ? [row('자리', o.x != null ? '지금은 직접 옮긴 자리입니다. 귀퉁이를 고르면 그쪽에 붙습니다.' : `게임 화면의 ${CORNER[o.corner] || '귀퉁이'}. 바꾸면 6초 동안 미리 보여 줍니다.`, h('div.corners', {}, Object.entries(CORNER).map(([k, n]) => h(`button.${k}${o.x == null && o.corner === k ? '.on' : ''}`, { title: n, 'aria-label': n, 'aria-pressed': String(o.x == null && o.corner === k), onclick: () => put({ overlay: { corner: k, x: null, y: null } }) })))),
         bar('o-size', '크기', '게임 화면에서 차지하는 너비입니다.', [200, 800, 10], o.w, (v) => `${v}픽셀`, (w) => put({ overlay: { w, h: Math.max(160, Math.min(900, Math.round((w * o.h) / o.w))) } })),
         bar('o-zoom', '확대 비율', `오른쪽으로 밀수록 내 둘레가 크게 보입니다. 게임 중에는 ${s.keys.zoom || '단축키'}로도 바꿉니다.`, [0, 100, 1], zoomBar(o.zoom), (v) => zoomText(zoomAt(v)), (v) => put({ overlay: { zoom: zoomAt(v) } })),
         bar('o-clear', '투명도', '0%면 뒤가 비치지 않습니다.', [0, 80, 5], Math.round((1 - o.opacity) * 100), (v) => clear(v / 100), (v) => put({ overlay: { opacity: Math.round(100 - v) / 100 } })),
         row('언제 보일까요', '‘게임 중’이면 메인 화면에서도 보입니다.', seg(o.when, [['raid', '레이드 중'], ['game', '게임 중'], ['always', '항상']], (k) => put({ overlay: { when: k } }))),
-        row('북쪽을 위로 고정', '끄면 내가 보는 쪽이 위로 옵니다.', tog(o.north, (v) => put({ overlay: { north: v } }))),
+        row('나를 따라 움직이기', '끄면 스크린샷이 찍힌 자리에만 머뭅니다.', tog(o.live !== false, (v) => put({ overlay: { live: v } }))), row('북쪽을 위로 고정', '끄면 내가 보는 쪽이 위로 옵니다.', tog(o.north, (v) => put({ overlay: { north: v } }))),
         row('직접 옮기기', '끌어서 옮기고, 오른쪽 아래 모서리로 크기를 바꿉니다.', h('div.acts', { style: { margin: 0 } }, h('button.btn.sm', { onclick: () => act('overlay', { cmd: 'edit' }) }, S.overlay?.edit ? '끝내기' : '옮기기'), h('button.btn.sm', { onclick: () => act('overlay', { cmd: 'reset' }) }, '처음대로'))),
         row('시험해 보기', '누르고 게임으로 돌아가면 15초 동안 떠 있습니다. 메인 화면에서도 됩니다.', h('button.btn.sm', { onclick: () => act('overlay', { cmd: 'test', map: ui.map }) }, '시험'))] : []),
-      h('p.fine', { style: { marginTop: '8px' } }, '작은 창의 내 위치는 스크린샷 키를 누를 때만 바뀝니다. 화면을 보고 계속 따라가는 위치와 친구 위치는 이 큰 창에만 나옵니다. 지도 도면의 사용 조건이 게임 화면 위의 레이더를 막고 있어서입니다. 게임을 만든 회사가 허락해 준 창은 아니니, 마음에 걸리면 꺼 두세요.')),
+      h('p.fine', { style: { marginTop: '8px' } }, '작은 창에는 내 위치만 나오고, 친구 위치는 이 큰 창에만 나옵니다. 게임을 만든 회사가 허락해 준 창은 아니니, 마음에 걸리면 꺼 두세요.')),
     h('section#look.s', {}, h('h3', {}, '지도 모양'), row('내 위치 아이콘', '큰 창과 작은 창, 휴대폰에서 함께 바뀝니다.'), h('div.mes', { role: 'radiogroup', 'aria-label': '내 위치 아이콘' }, Object.entries(ME).map(([k, m]) => h(`button${(ME[s.me] ? s.me : 'arrow') === k ? '.on' : ''}`, { role: 'radio', 'aria-checked': String((ME[s.me] ? s.me : 'arrow') === k), onclick: () => put({ me: k }) }, h('span', { html: meSvg(k) }), m.name))),
       row('그림 품질', '높일수록 또렷하고 부드럽습니다. 게임 중에는 1초에 낮음 20번, 보통 30번, 높음 60번까지 그립니다. 게임이 버벅이면 낮춰 주세요.', seg(s.quality, [['low', '낮음'], ['mid', '보통'], ['high', '높음']], (k) => put({ quality: k })))),
     h('section.s', {}, h('h3', {}, '단축키', h('span.r', {}, '게임이 앞에 있을 때 됩니다')), Object.entries(FN(o.on)).map(([id, [n, sub]]) => { const k = S.keys?.[id] || {}; return row(n, k.ok === false ? h('span.no', {}, '다른 프로그램이 쓰는 키입니다') : sub, h(`button.key${k.ok === false ? '.bad' : ''}`, { onclick: (e) => record(ui, e.currentTarget, id) }, s.keys[id] || '없음')); })),

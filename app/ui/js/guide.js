@@ -73,11 +73,11 @@ const voiceLine = (i) => (i ? `${i.name}까지 ${Math.round(i.len / 10) * 10 || 
 // 새 위치가 찍히면 다음 길을 말로. 작은 창을 켰으면 작은 창이, 아니면 큰 창이 말한다
 const voice = (t) => { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.lang = 'ko-KR'; u.rate = 1.1; speechSynthesis.speak(u); };
 let spoken = ''; export function talk(S, i) { if (!S.settings.voice || !i?.live) return; const t = voiceLine(i); if (t === spoken) return; spoken = t; voice(t); }
-let lostAt = -1e9; export function lost(S) { const t = performance.now(); if (!S.settings.voice || t - lostAt < 6e4) return; lostAt = t; voice('위치를 놓쳤습니다. 스크린샷 키를 한 번 눌러 주세요.'); }
+let lostAt = -1e9; export function lost(S) { const t = performance.now(); if (!S.settings.voice || S.game?.auto?.length || t - lostAt < 6e4) return; lostAt = t; voice('위치를 놓쳤습니다. 스크린샷 키를 한 번 눌러 주세요.'); }
 
 // 게임에서 위치를 찍는 키의 이름
 const KEY = { SysReq: 'PrtScn', Print: 'PrtScn', Mouse3: '마우스 옆 버튼', Mouse4: '마우스 옆 버튼 2', Mouse2: '휠 버튼', KeypadMultiply: '키패드 *', KeypadDivide: '키패드 /', KeypadPlus: '키패드 +', KeypadMinus: '키패드 -', KeypadPeriod: '키패드 .', KeypadEnter: '키패드 Enter', Asterisk: '*', BackQuote: '`', Backslash: '\\', Minus: '-', Equals: '=' };
-const keyName = (k) => k.split('+').map((x) => KEY[x] || x.replace(/^Keypad(\d)$/, '키패드 $1').replace(/^Alpha(\d)$/, '$1')).join('+');
+export const keyName = (k) => k.split('+').map((x) => KEY[x] || x.replace(/^Keypad(\d)$/, '키패드 $1').replace(/^Alpha(\d)$/, '$1')).join('+');
 export const shotKey = (S) => (S.game?.shotKey?.length ? S.game.shotKey.map(keyName).join(' 또는 ') : 'PrtScn');
 
 // 위치를 찍는 키가 PrtScn 하나뿐인데 윈도우 캡처 도구가 그 키를 먼저 가져갈 수 있는지
