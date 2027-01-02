@@ -93,7 +93,7 @@ async function openMap(k) {
   if (!k || k === loaded) return; if (FLAT.has(k)) { if (S.raid) toast(`${josa(mapName(k), '은', '는')} 아직 3D 지도가 없습니다. 레이드 기록만 남깁니다.`, '', 9000); return; } const n = ++loading; ui.map = mem.map = k; save(); bar(); $('.load')?.remove(); const ld = h('div.load', {}, `${mapName(k)} 여는 중`); $('#stage').append(ld);
   try { const m = await view.load(`/maps/${k}.tnm`); if (n !== loading) return; loaded = k; guide.open(m, k); view.labels.set((ui.names = baseLabels(m))); await view.built.ready; const p = here(k); if (p) { view.setPlayer(p, 0); view.setFollow(true, 0); } trail(); floors(); replan(); tab(); hud(); mates(true); dirty(); } catch (e) { ld.textContent = '맵을 열지 못했습니다.'; console.error(e); return; } finally { if (n === loading) ld.isConnected && ld.textContent !== '맵을 열지 못했습니다.' && ld.remove(); }
 }
-let planT, planAt = 0, planD = 0; function replan(ms = 0) { clearTimeout(planT); planT = setTimeout(async () => { if (!loaded) return; planAt = performance.now(); planD = S.est?.d ?? 0; await guide.plan(S, D); marks(); if (ui.tab === 'map') tab(true); }, ms); }
+let planT, planAt = 0, planD = 0; function replan(ms = 0) { clearTimeout(planT); planT = setTimeout(async () => { await calm(); if (!loaded) return; planAt = performance.now(); planD = S.est?.d ?? 0; await guide.plan(S, D); marks(); if (ui.tab === 'map') tab(true); }, ms); }
 function marks() { if (loaded) view.labels.set(pins(S, D, loaded, guide, { onPick: showPop }), 'pins'); }
 // 레이드 중에는 이 창을 만질 수 없으므로 지도가 알아서 나를 따라온다. 큰 건물에 들어서거나 층이 바뀌면 바로 그 층을, 위치를 찍으면 내 자리를 보여 준다.
 // 지도를 옮겨 놓고 20초 동안 만지지 않아도 내 자리로 돌아온다. 맵 전체를 보던 중이었으면 건물에서 나올 때 다시 맵 전체로
@@ -103,8 +103,11 @@ let spot = null, back = false; function lead(exact) {
 }
 // 화면을 보고 따라온 자리로 옮긴다. 길은 이미 찾아 둔 것 위에서 이어 가고, 벗어나거나 꽤 걸었을 때만 다시 찾는다
 let trailAt = 0; function walk() {
-  const p = loaded && here(loaded); if (!p || p.est == null) { if (loaded && view.ring) { view.setPlayer(p, 0); last(); if (S.est && !S.est.good && !phone) lost(S); } return; } const first = !view.player; view.setPlayer(p, first ? 0 : 240); if (first) view.setFollow(true); lead(false); const t = performance.now(); if (t - trailAt > 2000) { trailAt = t; trail(); }
-  if ((!guide.move(p) && t - planAt > 2500) || (Math.abs((S.est.d ?? 0) - planD) > 25 && t - planAt > 6000)) replan(); last(); dirty();
+  const p = loaded && here(loaded); if (!p || p.est == null) { if (loaded && view.ring) { view.setPlayer(p, 0); last(); if (S.est && !S.est.good && !phone) lost(S); } return; } const first = !view.player; view.setPlayer(p, first ? 0 : 240); if (first) view.setFollow(true); lead(false); const t = performance.now(); if (t - trailAt > 2000) { trailAt = t; trail(); } tellT ||= setTimeout(tell, first ? 0 : 200); dirty();
+}
+// 글로 적는 것(남은 거리, 돌 곳, 친구까지의 거리)은 1초에 다섯 번이면 된다
+let tellT = 0; function tell() {
+  tellT = 0; const p = loaded && here(loaded), t = performance.now(); if (!p || p.est == null) return; if ((!guide.move(p) && t - planAt > 2500) || (Math.abs((S.est.d ?? 0) - planD) > 25 && t - planAt > 6000)) replan(); if (S.friends?.list?.length) mates(); last(); dirty();
 }
 const trail = () => { if (loaded && S.pos?.map === loaded && S.trail?.length > 1) view.setTrail(S.trail.map((p) => [-p[0], p[1], view.map.deep ? p[3] ?? (p[2] ? view.levelAt(-p[0], p[2], p[1]) : null) : null])); };
 export function fly(p, d = 170) { const w = guide.spot(p), l = w.level; view.focus(w.x, w.z, view.map.indoor ? 60 : d, view.map.indoor || l != null ? l : undefined); }
@@ -153,12 +156,19 @@ function tap(px, py) {
 }
 
 // ── 그리기 ─────────────────────────────────────────
-// 게임을 하는 동안에는 1초에 열두 번까지만 그린다(지도를 직접 만질 때만 빼고). 게임의 프레임을 아끼려고. 게임 프레임이 많이 떨어지는 컴퓨터에서는 더 드물게(S.ease)
+// 게임을 하는 동안에는 1초에 서른 번까지만 그린다(그림 품질이 낮음이면 스무 번, 높음이면 예순 번. 지도를 직접 만질 때는 빼고). 게임 프레임이 많이 떨어지는 컴퓨터에서는 더 드물게(S.ease)
+// 서 있을 때는 무거운 지도는 그대로 두고, 길 위로 흐르는 작은 화살표만 그 위의 얇은 판에 그린다
 // S.pace: 게임 프레임을 재는 중. 1 이면 그대로 있어도 계속 그리고, 2 면 그리지 않는다
-let raf = 0, anim = 0, wait = 0, drawn = 0, busy = 0; const dirty = () => { if (!raf && !wait) raf = requestAnimationFrame(draw); };
+const RATE = { low: 50, mid: 33, high: 16 };
+let raf = 0, anim = 0, wait = 0, drawn = 0, busy = 0, woke = 0; const dirty = () => { if (!raf && !wait) raf = requestAnimationFrame(draw); };
 function draw(t) {
-  raf = 0; if (!view.map || document.hidden || (S.pace === 2 && !phone && t > busy)) return; const gap = S.game?.front && t > busy ? [80, 160, 330, 500][(!phone && S.ease) || 0] - (t - drawn) : 0; if (gap > 4) { wait = setTimeout(() => { wait = 0; dirty(); }, gap - 3); return; } drawn = t; const more = view.render(t); const n = $('#nd'); if (n) n.style.transform = `rotate(${view.map.up - view.cam.heading}deg)`; movePop(); if (more || t < anim || (S.pace === 1 && !phone)) dirty();
+  raf = 0; const own = t < busy, test = S.pace === 1 && !phone; if (!view.map || document.hidden || (S.pace === 2 && !phone && !own)) return;
+  const every = S.game?.front && !own ? [RATE[S.settings.quality] || 33, 80, 160, 330, 500][(!phone && S.ease) || 0] : own || document.hasFocus() ? 15 : 33, gap = every - (t - drawn); if (gap > 4) { wait = setTimeout(() => { wait = 0; dirty(); }, gap - 3); return; } drawn = t;
+  let more = t < anim || test; if (view.dirty || more) { if (view.render(t)) more = true; const n = $('#nd'); if (n) n.style.transform = `rotate(${view.map.up - view.cam.heading}deg)`; movePop(); woke = t; if (after) { setTimeout(after); after = null; } } if ((view.flow(t) && (S.raid || t - woke < 12e4)) || more) dirty(); // 레이드가 아니고 2분 동안 아무 일도 없으면 화살표도 쉰다
 }
+// 길 찾기처럼 잠깐 걸리는 일은 한 장을 막 그린 바로 뒤에 한다. 다음 장까지 틈이 있어 움직임이 덜 멈칫한다
+let after = null; const calm = () => new Promise((ok) => { if (!view.dirty || document.hidden) return ok(); after = ok; setTimeout(ok, 120); });
+document.addEventListener('visibilitychange', () => dirty());
 for (const e of ['pointerdown', 'pointermove', 'wheel']) $('#stage').addEventListener(e, () => { busy = performance.now() + 1500; if (wait) { clearTimeout(wait); wait = 0; dirty(); } }, { passive: true, capture: true });
 const size = () => { view.resize($('#stage').clientWidth, $('#stage').clientHeight); dirty(); };
 
@@ -167,15 +177,15 @@ let began = 0; function patch(p) {
   if (p.quest || p.plan || p.settings || p.D || p.raid !== undefined || p.pos !== undefined) replan(p.pos ? 0 : 30);
   if (p.soon?.map) openMap(p.soon.map); if (p.map && (S.raid || !loaded)) openMap(p.map); if (S.raid?.t0 && began !== S.raid.t0) { began = S.raid.t0; if (!phone && ui.tab !== 'map' && !ui.busy) go('map'); } // 레이드가 시작되면 지도 쪽으로 넘긴다
   if ('pos' in p) { if (p.pos && p.pos.map !== loaded) openMap(p.pos.map); else if (p.pos) { const first = !view.player; view.setPlayer(p.pos, first ? 0 : 900); trail(); if (first || view.follow) view.setFollow(true); lead(true); anim = performance.now() + 4000; hud(); if (!phone && !S.settings.overlay.on) setTimeout(() => talk(S, guide.info), 500); } else { view.setPlayer(null); view.setTrail(null); hud(); } }
-  if (p.friends || 'raid' in p) mates(true); if ('est' in p) { walk(); if (S.friends?.list?.length) mates(); } if ('raid' in p || 'soon' in p || p.game || p.update || p.link !== undefined || p.D) bar(); if (p.peek || ('raid' in p && !p.pos)) hud(); if (p.skip) skip(); if (p.key === 'zoom') { view.cycle(); mem.nav = view.navDist; save(); } if (p.key === 'all') view.follow ? view.fit() : view.setFollow(true); if (p.settings) quality();
+  if (p.friends || 'raid' in p) mates(true); if ('est' in p) walk(); if ('raid' in p || 'soon' in p || p.game || p.update || p.link !== undefined || p.D) bar(); if (p.peek || ('raid' in p && !p.pos)) hud(); if (p.skip) skip(); if (p.key === 'zoom') { view.cycle(); mem.nav = view.navDist; save(); } if (p.key === 'all') view.follow ? view.fit() : view.setFollow(true); if (p.settings) quality();
   if (p.toast) { const r = (S.raids || []).find((x) => x.id === p.toast.raid); toast(p.toast.text, p.toast.kind, p.toast.ms, p.toast.kind === 'ask' && r && !phone ? [['살았음', () => act('raid', { id: r.id, result: 'survived' })], ['죽었음', () => act('raid', { id: r.id, result: 'dead' })]] : []); }
   if (p.settings) $('#pip')?.classList.toggle('on', !!S.settings.overlay.on);
   if ((p.news || WATCH[ui.tab].some((k) => k in p)) && !(['setup', 'friend'].includes(ui.tab) && ui.busy)) tab(true);
 }
-let qual; function quality() { const q = S.settings.quality; if (q === qual) return; qual = q; view.opt.dpr = { low: 1, mid: Math.min(1.5, devicePixelRatio), high: Math.min(2, devicePixelRatio) }[q] || 1; size(); }
+let qual; function quality() { const q = S.settings.quality; if (view.meKind !== S.settings.me) view.setMe(S.settings.me); if (q === qual) return; qual = q; view.opt.dpr = { low: 1, mid: Math.min(1.5, devicePixelRatio), high: Math.min(2, devicePixelRatio) }[q] || 1; size(); }
 
 (async () => {
-  await start(); view = ui.view = new MapView($('#c'), { labels: $('#l'), fog: [2.2, 5], power: 'default' }); guide = ui.guide = new Guide(view, act); guide.here = here; guide.onInfo = (i) => { const s = S.est?.good ? sign(i) : ''; if (s && s === said) return; said = s; hud(); dirty(); };
+  await start(); view = ui.view = new MapView($('#c'), { labels: $('#l'), flow: $('#f'), fog: [2.2, 5], power: 'default' }); guide = ui.guide = new Guide(view, act); guide.here = here; guide.onInfo = (i) => { const s = S.est?.good ? sign(i) : ''; if (s && s === said) return; said = s; hud(); dirty(); };
   view.navDist = mem.nav || view.navDist; view.onDirty = dirty; view.onTap = tap; view.onFollow = () => $('#me')?.classList.toggle('on', view.follow); view.onFloor = () => { floors(); last(); }; view.onHouse = () => { floors(); last(); if (ui.tab === 'map') tab(true); }; view.controls(); new ResizeObserver(size).observe($('#stage'));
   ui.tab = TABS.some((t) => t[0] === mem.tab) ? mem.tab : 'map'; quality(); on(patch); bar(); tabs(); tab(); if (phone) $('#side').classList.add('shut'); await openMap(S.raid?.map || S.pos?.map || S.map || mem.map || (S.raids || []).at(-1)?.map || 'customs'); let beat = 0; setInterval(() => { if (document.hidden) return; bar(); last(); mates(); if (ui.tab === 'friend' && !ui.busy && S.friends?.list?.length && beat % 5 === 0) tab(true); if (S.raid?.t0 && ++beat % 30 === 0) replan(); if (S.raid?.t0 && !S.pos && beat % 15 === 0) hud(); }, 1000); // 시간이 지나 열리고 닫히는 탈출구가 있다
   addEventListener('keydown', (e) => { if (e.key === 'Escape') closePop(); if (/INPUT/.test(e.target.tagName)) return; if (e.key === '+' || e.key === '=') zoom(0.8); if (e.key === '-') zoom(1.25); }); document.addEventListener('visibilitychange', dirty); act('ready'); window.app = { ui, S, view, guide };

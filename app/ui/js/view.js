@@ -1,7 +1,9 @@
 // 3D 맵 화면. 카메라, 층 보기, 이름표, 내 위치, 경로를 다룬다.
 import * as T from '../vendor/three.js';
 import { loadMap, groundAt } from './tnm.js';
-import { buildScene, sharedUniforms, ribbonGeo, ribbonMat, slopeAt, hex, PALETTE } from './scene.js';
+import { buildScene, sharedUniforms, ribbonGeo, ribbonMat, pathGeo, pathMat, slopeAt, hex, PALETTE } from './scene.js';
+import { Glide, damp } from './glide.js';
+import { Flow } from './flow.js';
 import { Houses } from './inside.js';
 
 const DEG = Math.PI / 180;
@@ -32,7 +34,7 @@ export class MapView {
     this.labels = opt.labels ? new LabelLayer(opt.labels, this) : null;
     this.touched = -1e9; this.whole = false; this.sy = this.pend = null; // 사람이 지도를 만진 때, 맵 전체를 보는 중인지, 마지막으로 밖에 있던(또는 찍은) 높이, 바뀌려는 건물
     this.follow = false; this.navDist = opt.navDist || 120; this.northUp = false; this.dirty = true; this.lastRender = 0;
-    this.playerObj = makePlayer(this.U); this.playerObj.visible = false; this.dyn.add(this.playerObj);
+    this.glide = new Glide(); this.camV = {}; this.pv = new T.Matrix4(); this.arrows = new Flow(opt.flow); this.ringObj = makeRing(); this.dyn.add(this.ringObj); this.setMe(opt.me);
     this.resize();
   }
 
@@ -93,7 +95,7 @@ export class MapView {
     this.lit(); this.show(); this.laid(level);
   }
   laid(level) {
-    if (this.player) this.placePlayer();
+    if (this.player) this.placePlayer(false);
     if (this.route) this.setRoute(this.route.src); if (this.map.deep && this.walked) this.setTrail(this.walked);
     this.touch(); this.onFloor?.(level);
   }
@@ -170,21 +172,29 @@ export class MapView {
     this.follow = this.whole = false; this.fly({ x, z, y: this.floorY(x, z, this.level), dist: Math.min(this.cam.dist, dist), shift: 0 }, 650);
   }
   // 건물이 화면에 꽉 차게. 건물의 네 방향 가운데 보던 쪽에 가까운 쪽을 위로 둔다. 아주 큰 건물은 내 둘레만
-  houseCam(h = this.house, p = this.player) {
-    const a = this.camera.aspect, up = p && !this.northUp ? p.heading : this.map.up, off = (k) => Math.abs(angDiff(up, h.head + k * 90)), K = p ? [0, 1, 2, 3] : a > 1 === h.long > h.short ? [1, 3] : [0, 2], k = K.reduce((x, y) => (off(y) < off(x) ? y : x)), head = h.head + k * 90, t = head * DEG;
+  houseCam(h = this.house, p = this.player && (this.shown || this.player)) {
+    const a = this.camera.aspect, up = p && !this.northUp ? p.heading : this.map.up, now = (this.anim?.to || this.cam).heading, off = (k) => Math.abs(angDiff(up, h.head + k * 90)) - (this.follow && Math.abs(angDiff(now, h.head + k * 90)) < 2 ? 14 : 0), /* 비스듬히 볼 때 건물이 이쪽저쪽으로 뒤집히지 않게 보던 쪽을 조금 더 친다 */ K = p ? [0, 1, 2, 3] : a > 1 === h.long > h.short ? [1, 3] : [0, 2], k = K.reduce((x, y) => (off(y) < off(x) ? y : x)), head = h.head + k * 90, t = head * DEG;
     const W = k % 2 ? h.long : h.short, D = k % 2 ? h.short : h.long, cap = this.opt.span || 1e9, w = Math.min(W, cap) / this.houseZoom, d = Math.min(D, cap) / this.houseZoom, [top, low] = this.opt.pad || [0.07, 0.07], tilt = 70;
     const q = p || h, dx = q.x - h.x, dz = q.z - h.z, hold = (v, m) => clamp(v, -Math.max(0, m), Math.max(0, m)), r = hold(dx * Math.cos(t) + dz * Math.sin(t), (W - w) / 2), u = hold(dx * Math.sin(t) - dz * Math.cos(t), (D - d) / 2);
     const dist = (Math.max((w + 3) / a, ((d + 3) * Math.sin(tilt * DEG)) / (1 - top - low)) / (2 * Math.tan((this.camera.fov * DEG) / 2))) * 1.1;
     return { x: h.x + Math.cos(t) * r + Math.sin(t) * u, z: h.z + Math.sin(t) * r - Math.cos(t) * u, y: p ? p.gy : this.houses.y(h, this.level), dist, tilt, heading: ((head % 360) + 360) % 360, shift: top - low };
   }
   navCam() {
-    if (this.house) return this.houseCam(); const p = this.player; const tall = clamp(this.camera.aspect, 0.6, 1.8);
+    if (this.house) return this.houseCam(); const p = this.shown || this.player; const tall = clamp(this.camera.aspect, 0.6, 1.8);
     return { x: p.x, z: p.z, y: p.gy + this.lift(this.level), dist: this.navDist, tilt: clamp(33 + (this.navDist - 60) * 0.055, 33, 62), heading: this.northUp ? this.map.up : p.heading, shift: this.northUp ? 0 : 0.42 / Math.max(1, tall * 0.8) };
   }
-  setFollow(on, ms = 700) { this.follow = on && !!this.player; if (this.follow) { this.whole = false; const p = this.player; this.setHouse((!this.plain && p.in?.h) || null); if (p.level !== this.level) this.setFloor(p.level); } if (this.follow) this.fly(this.navCam(), ms); this.onFollow?.(this.follow); }
+  setFollow(on, ms = 700) { this.follow = on && !!this.player; if (this.follow) { this.whole = false; const p = this.player; this.setHouse((!this.plain && p.in?.h) || null); if (p.level !== this.level) this.setFloor(p.level); } if (this.follow) this.chase(ms); this.onFollow?.(this.follow); }
+  // 따라가는 자리로 날아간다. 가는 동안에도 내가 움직이면 갈 곳이 함께 움직인다
+  chase(ms) { this.fly(this.navCam(), ms); if (this.anim) this.anim.follow = true; this.camV = {}; }
+  // 따라가는 동안: 자리는 이미 다듬은 것(shown)이라 그대로 붙고, 도는 것과 높이만 한 번 더 부드럽게. 아직 움직이는 중이면 true
+  hold(dt) {
+    const c = this.cam, to = this.navCam(), V = this.camV, soft = !!this.house; let more = false; for (const k of ['x', 'z', 'y', 'dist', 'tilt', 'shift', 'heading']) {
+      if (!soft && (k === 'x' || k === 'z' || k === 'y')) { c[k] = to[k]; V[k] = 0; continue; } const d = k === 'heading' ? angDiff(to[k], c[k]) : c[k] - to[k], e = k === 'heading' ? 0.05 : k === 'shift' ? 1e-4 : 0.01, [x, v] = damp(d, 0, V[k] || 0, soft ? 0.34 : 0.26, dt); if (Math.abs(x) < e && Math.abs(v) < e * 6) { c[k] = to[k]; V[k] = 0; } else { c[k] = to[k] + x; V[k] = v; more = true; }
+    } return more;
+  }
   // 가까이·멀리 키. 큰 건물 안에서는 지도로 넘어가고, 한 바퀴 돌면 건물 보기로 돌아온다
   cycle() { const Z = [60, 110, 200, 360], z = Z.find((q) => q > this.navDist + 1) ?? Z[0]; if (this.player?.in?.h) this.plain = this.house ? true : z > 60 && this.plain; this.navDist = z; this.setFollow(true); }
-  setNavDist(d) { if (this.house && this.follow) this.houseZoom = clamp((this.houseZoom * this.navDist) / d, 0.5, 6); else this.navDist = clamp(d, 35, 700); if (this.follow) this.fly(this.navCam(), 300); }
+  setNavDist(d) { if (this.house && this.follow) this.houseZoom = clamp((this.houseZoom * this.navDist) / d, 0.5, 6); else this.navDist = clamp(d, 35, 700); if (this.follow) this.chase(300); }
 
   // ── 내 위치 ─────────────────────────────
   // 화면을 보고 짐작한 자리에는 높이가 없다. 밖에서는 땅 위에 놓고, 건물에 들어서면 들어가기 바로 앞의 땅 높이(안에서 찍었으면 그 높이)로 몇 층인지 안다
@@ -193,13 +203,12 @@ export class MapView {
   roomy(x, z) { return this.map.floors.some((f) => roomAt(f, x, z)); }
   // p.est 가 있으면 짐작한 자리: 어긋날 수 있는 거리만큼 둥근 테를 두르고, 매끄럽게 이어 움직인다
   setPlayer(p, ms = 900) {
-    if (!p) { this.player = null; this.playerObj.visible = false; this.U.uPlayer.value.w = 0; this.follow = false; this.sy = this.pend = null; this.setRing(null); this.touch(); return; }
+    if (!p) { this.player = this.shown = null; this.glide.clear(); this.playerObj.visible = this.ringObj.visible = false; this.U.uPlayer.value.w = 0; this.follow = false; this.sy = this.pend = null; this.touch(); return; }
     const soft = p.est != null && this.map ? this.soft(p) : null, w = { x: -p.x, z: p.z, y: soft ? soft.y : p.y, heading: yawToHeading(p.yaw), t: p.t, est: p.est ?? null };
-    const lev = soft ? soft.level : this.levelAt(w.x, w.y, w.z), old = this.player;
+    const lev = soft ? soft.level : this.levelAt(w.x, w.y, w.z), old = this.player, was = [this.house, this.level];
     w.level = lev; w.in = this.houses.of(w); if (w.in?.off) w.level = w.in.level; if (!soft || !this.roomy(w.x, w.z)) this.sy = w.y; if (soft && old?.est != null) this.steady(w, old); else this.pend = null; if (!w.in?.h) this.plain = false; this.player = w; if (this.follow || !old) { this.setHouse((!this.plain && w.in?.h) || null); if (w.level !== this.level) this.setFloor(w.level); }
-    this.placePlayer(); this.playerObj.visible = true; this.setRing(p.est > 4 ? w : null, p.est);
-    if (old && ms && Math.hypot(old.x - w.x, old.z - w.z) < 400) this.move = { from: this.shown && soft ? this.shown : old, t0: performance.now(), ms, lin: !!soft }; else this.move = null;
-    if (this.follow) this.fly(this.navCam(), old ? ms : 0, !!soft);
+    this.placePlayer(!(old && ms && Math.hypot(old.x - w.x, old.z - w.z) < 400)); this.playerObj.visible = true;
+    if (this.follow && !old) this.chase(0); else if (this.follow && (was[0] !== this.house || was[1] !== this.level)) this.chase(650); // 건물이나 층이 바뀌면 그쪽으로 날아가고, 그 밖에는 그릴 때마다 조금씩 따라간다
     this.touch();
   }
   // ── 친구들 ─────────────────────────────
@@ -217,41 +226,43 @@ export class MapView {
     let more = false; for (const m of this.mates?.values() || []) { const k = clamp((t - m.t0) / 1000, 0, 1), a = m.from, b = m.to, o = m.obj, s = clamp(Math.min(this.cam.dist * 0.028, 4.4 + this.cam.dist * 0.0098) * (this.house ? 0.62 : 1), 1.2, 23), off = this.map.indoor && !this.sees(m.level); if (k < 1 && (a.x !== b.x || a.z !== b.z || a.h !== b.h)) more = true; const n = (m.now = { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k, h: a.h + angDiff(a.h, b.h) * k });
       o.position.set(n.x, n.y + this.lift(m.level) + 0.3, n.z); o.rotation.y = -n.h * DEG; o.scale.setScalar(s); if (m.off !== off) { m.off = off; o.children.forEach((c) => { c.userData.a ??= c.material.opacity; c.material.opacity = c.userData.a * (off ? 0.35 : 1); }); } Object.assign(m.label, { x: n.x, y: n.y + s * 1.1 + (this.map.indoor ? 0.4 : 1.2), z: n.z, level: m.level }); } return more;
   }
-  setRing(w, r) {
-    if (this.ring) { this.dyn.remove(this.ring); this.ring.geometry.dispose(); this.ring.material.dispose(); this.ring = null; } if (!w || !this.map) return; const L = []; for (let i = 0; i <= 40; i++) { const a = (i / 40) * Math.PI * 2; L.push([w.x + Math.cos(a) * r, w.z + Math.sin(a) * r]); }
-    const up = this.map.indoor || w.level != null, y = (x, z) => (up ? this.floorY(x, z, w.level) + 0.2 : this.gy(x, z)), wd = clamp(this.cam.dist * 0.006, 0.35, 5); const o = new T.Mesh(ribbonGeo([L], wd, y, Math.max(1.5, r / 5), 0.3), ribbonMat(this.U, 'c=vec3(.36,.68,1.); a=.75*(1.-smoothstep(.6,1.,abs(vU.y)/uWd*2.));', { uWd: { value: wd } }, { depthTest: false })); o.renderOrder = 17; o.frustumCulled = false; this.dyn.add(o); this.ring = o;
-  }
+  get ring() { return this.ringObj.visible; } // 짐작한 자리를 보이는 중인지
+  // 내 위치의 모양을 바꾼다
+  setMe(kind) { const o = this.playerObj, n = makePlayer(kind); this.meKind = kind; if (o) { n.position.copy(o.position); n.rotation.copy(o.rotation); n.visible = o.visible; this.dyn.remove(o); o.traverse((q) => { q.geometry?.dispose(); q.material?.dispose(); }); } else n.visible = false; this.playerObj = n; this.dyn.add(n); this.touch(); }
   // 짐작한 자리가 문턱에서 안팎으로 오락가락할 때 지도가 깜빡이지 않게, 건물이나 층은 1초 가까이 이어서 달라야 바꾼다
   steady(w, old) { const k = (p) => `${p.in?.h?.i ?? ''}/${p.level}`, a = k(w), t = performance.now(); if (a === k(old)) { this.pend = null; return; } if (this.pend?.k !== a) this.pend = { k: a, t }; if (t - this.pend.t < 900) { w.in = old.in; w.level = old.level; } else this.pend = null; }
-  placePlayer() {
+  placePlayer(snap = true) {
     const p = this.player, tall = this.map.deep && p.level != null && roomAt(this.map.floors.find((f) => f.level === p.level), p.x, p.z)?.h; p.gy = tall ? p.y - 1.6 : p.level != null ? this.floorY(p.x, p.z, p.level) - this.lift(p.level) : Math.max(this.gy(p.x, p.z), p.y - 1.7);
-    this.putPlayer(p.x, p.gy + this.lift(p.level), p.z, p.heading);
+    const t = performance.now(), q = { x: p.x, z: p.z, gy: p.gy, heading: p.heading, r: p.est > 4 ? p.est : 0 }; snap ? this.glide.snap(q, t) : this.glide.to(q, t); this.putPlayer(this.glide.now);
   }
-  putPlayer(x, y, z, h) { this.shown = { x, y, z, heading: h, gy: y - this.lift(this.player?.level) }; const o = this.playerObj; o.position.set(x, y + 0.35, z); o.rotation.y = -h * DEG; this.U.uPlayer.value.set(x, y, z, 1); }
+  putPlayer(g) {
+    const y = g.gy + this.lift(this.player?.level), o = this.playerObj, R = this.ringObj; this.shown = { x: g.x, y, z: g.z, heading: g.heading, gy: g.gy }; o.position.set(g.x, y + 0.35, g.z); o.rotation.y = -g.heading * DEG; this.U.uPlayer.value.set(g.x, y, g.z, 1);
+    R.visible = g.r > 0.5; if (R.visible) { R.position.set(g.x, y + 0.3, g.z); R.scale.set(g.r, 1, g.r); }
+  }
 
   // ── 경로 ───────────────────────────────
   // src: [{pts:[[x,z,level?]...], kind}] 월드 좌표
+  // 지도에 붙은 가는 선 하나(가려진 곳은 옅게)와, 그 위로 목적지까지 흘러가는 작은 화살표들(Flow)
   setRoute(src) {
-    if (this.route) { this.route.objs.forEach((o) => { this.dyn.remove(o); o.geometry.dispose(); o.material.dispose(); }); this.route = null; }
+    for (const o of this.route?.objs || []) { this.dyn.remove(o); o.material.dispose(); o.geometry.dispose(); } this.route = null; this.arrows.set([]);
     if (!src?.length || !this.map) { this.touch(); return; }
-    this.route = { src, objs: [], width: 0 }; this.buildRoute(); this.touch();
-  }
-  buildRoute() {
-    const R = this.route; const wd = clamp(this.cam.dist * 0.011, 0.9, 11); if (Math.abs(wd / (R.width || 1e-3) - 1) < 0.22) return; R.width = wd;
-    R.objs.forEach((o) => { this.dyn.remove(o); o.geometry.dispose(); o.material.dispose(); }); R.objs = [];
-    R.src.forEach((s, i) => {
-      if (s.pts.length < 2) return; const lines = splitLevels(s.pts);
-      for (const ln of lines) {
-        const lev = ln[0][2], up = this.map.indoor || (lev != null && lev !== 1); const off = !this.sees(lev) && (this.map.indoor || !!this.house || up);
-        const gy = up ? (x, z) => this.floorY(x, z, lev) + 0.25 : this.map.deep ? (x, z) => this.walkY(x, z) : (x, z) => this.gy(x, z);
-        const g = ribbonGeo(ln.map((p) => [p[0], p[1]]), wd, gy, up ? 1.5 : this.map.cell * 0.4, 0.3, true);
-        const base = { uC: { value: hex(s.kind === 'next' || i === 0 ? '#2f9bff' : '#5b83b5') }, uWd: { value: wd }, uFade: { value: off ? 0.3 : 1 } };
-        const core = 'float e=abs(vU.y)/uWd*2.; float ar=step(fract((vU.x-uTime*uWd*1.4)/(uWd*2.6)+abs(vU.y)/uWd*.9),.16)*step(e,.62); c=mix(uC,vec3(1.),step(.74,e)*.92+ar*.85*(1.-step(.74,e))); a=(1.-smoothstep(.94,1.,e))*uFade;';
-        const o = new T.Mesh(g, ribbonMat(this.U, core, base, {}, true)); o.renderOrder = 20; o.frustumCulled = false;
-        const thru = new T.Mesh(g.clone(), ribbonMat(this.U, core + 'a*=.34;', base, { depthTest: false, polygonOffset: false }, true)); thru.renderOrder = 19; thru.frustumCulled = false;
-        this.dyn.add(thru, o); R.objs.push(thru, o);
+    const R = (this.route = { src, objs: [], first: null }), L = [];
+    src.forEach((s, i) => {
+      if (s.pts.length < 2) return; const later = s.kind !== 'next' && i > 0, lines = splitLevels(s.pts), from = { value: 1e9 }; let far = 0, past = null; if (!i) R.first = { pts: lines.flat(), from };
+      for (const ln of lines.reverse()) { // 끝에서부터: 남은 거리를 쌓아 간다
+        const len = ln.reduce((a, p, k) => (k ? a + Math.hypot(p[0] - ln[k - 1][0], p[1] - ln[k - 1][1]) : 0), 0), end = ln.at(-1); if (past) far += Math.hypot(past[0] - end[0], past[1] - end[1]); const rest = far; far += len; past = ln[0]; const lev = ln[0][2], up = this.map.indoor || (lev != null && lev !== 1); const off = !this.sees(lev) && (this.map.indoor || !!this.house || up);
+        const gy = up ? (x, z) => this.floorY(x, z, lev) : this.map.deep ? (x, z) => this.walkY(x, z) : (x, z) => this.gy(x, z), q = pathGeo(ln, gy, up ? 1.5 : this.map.cell * 0.4, rest); if (!q) continue;
+        const uni = (fade) => ({ uC: { value: hex(later ? '#5b83b5' : '#2f9bff') }, uFade: { value: (off ? 0.3 : 1) * fade }, uPx: { value: later ? 5 : 6 }, uFrom: from });
+        const o = new T.Mesh(q.g, pathMat(this.U, uni(1))), thru = new T.Mesh(q.g, pathMat(this.U, uni(0.38), { depthTest: false, polygonOffset: false })); o.renderOrder = 20; thru.renderOrder = 19; o.frustumCulled = thru.frustumCulled = false; this.dyn.add(thru, o); R.objs.push(thru, o);
+        L.push({ P: q.P, D: q.D, a: (off ? 0.3 : 1) * (later ? 0.5 : 1), last: rest < 0.01, get from() { return from.value; } });
       }
     });
+    this.arrows.set(L); this.trim(); this.touch();
+  }
+  // 걸어온 만큼 길의 앞쪽을 지운다: 내 자리에서 가장 가까운 길 위의 점까지 남은 거리
+  trim() {
+    const F = this.route?.first, me = this.shown; if (!F || !me) return; const P = F.pts; let best = 1e9, at = null, left = 0; for (let i = P.length - 1; i > 0; i--) { const [ax, az] = P[i - 1], [bx, bz] = P[i], dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz); if (l < 1e-3) continue; const t = clamp(((me.x - ax) * dx + (me.z - az) * dz) / (l * l), 0, 1), d = left + l * (1 - t), far = Math.hypot(ax + dx * t - me.x, az + dz * t - me.z) + (F.at != null ? Math.min(6, Math.abs(d - F.at) * 0.05) : 0); if (far < best) { best = far; at = d; F.near = [ax + dx * t, az + dz * t]; } left += l; }
+    if (at != null) { F.at = at; F.from.value = at + 0.01; }
   }
   setTrail(pts) {
     if (this.trail) { this.dyn.remove(this.trail); this.trail.geometry.dispose(); this.trail.material.dispose(); this.trail = null; }
@@ -270,7 +281,7 @@ export class MapView {
 
   resize(w = this.canvas.clientWidth, h = this.canvas.clientHeight, dpr = (this.opt.dpr || Math.min(2, window.devicePixelRatio || 1)) * (this.quality || 1)) {
     if (!w || !h) return;
-    this.w = w; this.h = h; this.renderer.setPixelRatio(dpr); this.renderer.setSize(w, h, false);
+    this.w = w; this.h = h; this.renderer.setPixelRatio(dpr); this.renderer.setSize(w, h, false); this.U.uView.value.set(w, h); this.arrows.resize(w, h, Math.min(dpr, 1.5));
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); if (this.follow) Object.assign(this.cam, this.navCam()); this.touch();
   }
   touch() { this.dirty = true; this.onDirty?.(); }
@@ -284,7 +295,7 @@ export class MapView {
     if (!this.map?.indoor && this.map) { const g = this.gy(cam.position.x, cam.position.z) + 4; if (cam.position.y < g) cam.position.y = g; }
     cam.up.set(fx * Math.sin(t), Math.cos(t) + 1e-5, fz * Math.sin(t));
     cam.lookAt(tx, c.y, tz);
-    cam.near = Math.max(0.5, c.dist * 0.05); cam.far = c.dist * 6 + 3000; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+    cam.near = Math.max(0.5, c.dist * 0.05); cam.far = c.dist * 6 + 3000; cam.updateProjectionMatrix(); cam.updateMatrixWorld(); this.pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
     this.U.uEye.value.copy(cam.position); this.U.uFocus.value.set(tx, c.y, tz);
     const f = this.opt.fog; this.U.uFog.value.set(f && this.follow ? f[0] * c.dist : c.dist * 2.2 + 500, f && this.follow ? f[1] * c.dist : c.dist * 4.5 + 1600);
   }
@@ -292,21 +303,23 @@ export class MapView {
   // 한 번 그린다. 움직임이 남았으면 true
   render(now = performance.now()) {
     let more = false; this.U.uTime.value = (now / 1000) % 1000;
+    const dt = clamp((now - (this.lastRender || now)) / 1000, 0, 0.25);
+    if (this.player) { this.putPlayer(this.glide.step(now)); if (!this.glide.still) more = true; if (this.route) this.trim(); }
+    if (this.follow && !this.anim && this.hold(dt)) more = true;
     if (this.anim) {
-      const A = this.anim, t = clamp((now - A.t0) / A.ms, 0, 1), k = A.lin ? t : ease(t); for (const q of ['x', 'y', 'z', 'dist', 'tilt', 'heading', 'shift']) this.cam[q] = A.from[q] + (A.to[q] - A.from[q]) * k;
+      const A = this.anim; if (A.follow && this.follow) { const q = this.navCam(); Object.assign(A.to, q, { heading: A.from.heading + angDiff(A.from.heading, q.heading) }); } const t = clamp((now - A.t0) / A.ms, 0, 1), k = A.lin ? t : ease(t); for (const q of ['x', 'y', 'z', 'dist', 'tilt', 'heading', 'shift']) this.cam[q] = A.from[q] + (A.to[q] - A.from[q]) * k;
       if (A.jump > this.cam.dist * 1.4) this.cam.dist += Math.sin(Math.PI * k) * A.jump * 0.35; // 멀리 갈 때는 잠깐 높이 뜬다
       if (t >= 1) { this.anim = null; this.cam.heading = ((this.cam.heading % 360) + 360) % 360; } else more = true;
     }
-    if (this.move && this.player) {
-      const M = this.move, t = clamp((now - M.t0) / M.ms, 0, 1), k = M.lin ? t : ease(t), p = this.player, f = M.from, y0 = f.gy ?? p.gy;
-      this.putPlayer(f.x + (p.x - f.x) * k, y0 + (p.gy - y0) * k + this.lift(p.level), f.z + (p.z - f.z) * k, f.heading + angDiff(f.heading, p.heading) * k); if (t >= 1) this.move = null; else more = true;
-    }
     if (this.playerObj.visible) { const s = clamp(Math.min(this.cam.dist * 0.032, 5 + this.cam.dist * 0.011) * (this.house ? 0.62 : 1), 1.3, 26); this.playerObj.scale.setScalar(s); }
-    if (this.mates?.size && this.placeMates(now)) more = true; if (this.route) this.buildRoute();
+    if (this.mates?.size && this.placeMates(now)) more = true;
     if (this.beacon) { const s = clamp(this.cam.dist * 0.008, 0.7, 6); this.beacon.scale.set(s, clamp(this.cam.dist / 160, 0.7, 4), s); }
     this.placeCamera(); this.renderer.render(this.scene, this.camera); if (this.labels) this.labels.update();
-    this.dirty = false; this.lastRender = now; return more;
+    this.dirty = more; this.lastRender = now; return more;
   }
+  // 길 위의 화살표만 그린다. 지도는 건드리지 않는다. 흐르는 것이 화면에 있으면 true
+  flow(now = performance.now()) { const d = this.cam.dist, s = this.playerObj.visible ? this.playerObj.scale.x * 1.9 : 0, me = this.shown, q = this.route?.first?.near, off = me && q ? Math.hypot(q[0] - me.x, q[1] - me.z) : 0; // 길에서 몇 걸음 벗어나 있으면 내 자리와 길 사이도 잇는다
+    return this.arrows.draw(now, this.pv.elements, d, (2 * d * Math.tan((this.camera.fov * DEG) / 2)) / (this.h || 1), Math.max(0, s - off), off > s * 0.8 && off < 25 ? [me.x, me.y + 0.3, me.z, q[0], me.y + 0.3, q[1], s / off] : null); }
 
   // 화면 점 -> 땅 좌표
   pick(px, py) {
@@ -361,12 +374,21 @@ function makeMate(color, over, turned) {
   const g = new T.Group(), dot = (r, y, c, a, o) => { const m = new T.Mesh(new T.CircleGeometry(r, 28).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: hex(c), transparent: true, opacity: a, depthTest: false, depthWrite: false, side: T.DoubleSide })); m.position.y = y; m.renderOrder = o; m.frustumCulled = false; return m; };
   if (over || !turned) g.add(dot(0.95, 0, '#ffffff', over ? 0.4 : 1, 28), dot(0.7, 0.02, over ? '#7b8891' : color, over ? 0.8 : 1, 29)); else g.add(flat(arrow(1.22), 0, '#ffffff', 1, 28), flat(arrow(0.92), 0.02, color, 1, 29)); return g;
 }
-function makePlayer(U) {
-  const g = new T.Group();
-  const cone = new T.Mesh(new T.CircleGeometry(4.6, 24, Math.PI / 2 - 0.62, 1.24).rotateX(-Math.PI / 2), new T.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, side: T.DoubleSide, vertexShader: 'varying vec2 vP; void main(){ vP=position.xz; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: 'precision highp float; varying vec2 vP; void main(){ float d=length(vP)/4.6; gl_FragColor=vec4(.35,.72,1.,.42*(1.-d)*(1.-d*.4)); }' }));
-  cone.renderOrder = 30; cone.frustumCulled = false; g.add(cone);
-  const ring = new T.Mesh(new T.RingGeometry(1.5, 1.66, 40).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: hex('#ffffff'), transparent: true, opacity: 0.55, depthTest: false, side: T.DoubleSide })); ring.renderOrder = 31; ring.frustumCulled = false; g.add(ring);
-  g.add(flat(arrow(1.32), 0.0, '#ffffff', 1, 32), flat(arrow(1), 0.02, '#1f8bff', 1, 33)); return g;
+// 짐작한 자리가 어긋날 수 있는 만큼의 둥근 테. 반지름 1로 만들어 두고 늘려 쓴다. 두께는 어디서 보든 2px 쯤
+function makeRing() { const m = new T.Mesh(new T.PlaneGeometry(2.4, 2.4).rotateX(-Math.PI / 2), new T.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, side: T.DoubleSide, vertexShader: 'varying vec2 vP; void main(){ vP=position.xz; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: 'precision highp float; varying vec2 vP; void main(){ float d=length(vP), p=max(fwidth(d),1e-4), q=abs(d-1.)/p; gl_FragColor=vec4(.36,.68,1.,max(.75*(1.-smoothstep(.7,1.7,q)),.07*step(d,1.))); }' })); m.renderOrder = 17; m.frustumCulled = false; m.visible = false; return m; }
+// 내 위치의 네 가지 모양. fan: 보는 쪽으로 퍼지는 빛(반지름, 반각, 진하기), parts: 아래에서 위로 쌓는 것들(p 다각형, r 동그라미, o 가는 테). 설정 화면의 작은 그림(meSvg)도 이것으로 그린다
+const WH = '#ffffff', BL = '#1f8bff';
+export const ME = {
+  arrow: { name: '화살표', fan: [4.6, 0.62, 0.42], parts: [{ o: 1.58, c: WH }, { p: arrow(1.32), c: WH }, { p: arrow(1), c: BL }] },
+  dot: { name: '동그라미', fan: [4.6, 0.62, 0.42], parts: [{ p: [[0, -2.95], [1, -1.42], [-1, -1.42]], c: WH }, { r: 1.25, c: WH }, { p: [[0, -2.56], [0.6, -1.62], [-0.6, -1.62]], c: BL }, { r: 0.95, c: BL }] },
+  wing: { name: '꺾쇠', fan: [4.6, 0.62, 0.42], parts: [{ p: [[0, -1.82], [1.62, 1.16], [0.84, 1.6], [0, 0.08], [-0.84, 1.6], [-1.62, 1.16]], c: WH }, { p: [[0, -1.24], [1.2, 0.98], [0.96, 1.12], [0, -0.58], [-0.96, 1.12], [-1.2, 0.98]], c: BL }] },
+  eye: { name: '점과 시야', fan: [7, 0.5, 0.75], parts: [{ r: 1, c: WH }, { r: 0.72, c: BL }] },
+};
+export const meSvg = (k) => { const m = ME[k], [, half, a] = m.fan, R = 4, f = [-1, -0.5, 0, 0.5, 1].map((q) => `${(Math.sin(half * q) * R).toFixed(2)},${(-Math.cos(half * q) * R).toFixed(2)}`).join(' '); return `<svg viewBox="-3.2 -4.1 6.4 6.4" width="40" height="40"><polygon points="0,0 ${f}" fill="#5ab8ff" opacity="${(a * 0.6).toFixed(2)}"/>${m.parts.map((q) => (q.p ? `<polygon points="${q.p.map((v) => v.join()).join(' ')}" fill="${q.c}"/>` : q.r ? `<circle r="${q.r}" fill="${q.c}"/>` : `<circle r="${q.o}" fill="none" stroke="${q.c}" stroke-width=".16" opacity=".55"/>`)).join('')}</svg>`; };
+function makePlayer(kind) {
+  const g = new T.Group(), { fan: [r, half, a], parts } = ME[kind] || ME.arrow, put = (geo, mat, y, o) => { const m = new T.Mesh(geo.rotateX(-Math.PI / 2), mat); m.position.y = y; m.renderOrder = o; m.frustumCulled = false; g.add(m); };
+  put(new T.CircleGeometry(r, 24, Math.PI / 2 - half, half * 2), new T.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, side: T.DoubleSide, vertexShader: 'varying vec2 vP; void main(){ vP=position.xz; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: `precision highp float; varying vec2 vP; void main(){ float d=length(vP)/${r.toFixed(2)}; gl_FragColor=vec4(.35,.72,1.,${a}*(1.-d)*(1.-d*.4)); }` }), 0, 30);
+  parts.forEach((q, i) => { const o = 31 + i, y = 0.01 * i; if (q.p) { const m = flat(q.p, 0, q.c, 1, o); m.position.y = y; g.add(m); } else put(q.r ? new T.CircleGeometry(q.r, 36) : new T.RingGeometry(q.o - 0.08, q.o + 0.08, 40), new T.MeshBasicMaterial({ color: hex(q.c), transparent: true, opacity: q.r ? 1 : 0.55, depthTest: false, depthWrite: false, side: T.DoubleSide }), y, o); }); return g;
 }
 
 // 화면에 겹쳐 놓는 HTML 이름표와 표시

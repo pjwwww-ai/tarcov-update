@@ -35,17 +35,21 @@ function where() { const p = view.player, q = p?.in; if (!q) return null; return
 function foot() { const p = S.pos?.map === loaded ? S.pos : null, r = S.raid, dur = duration(r), left = r?.t0 && dur && r.side !== 'scav' ? dur * 6e4 - (now() - r.t0) : null, a = p ? now() - p.t : 0, w = p && where(); fill($('#foot'), p ? h(`span${a > 9e4 ? '.old' : ''}`, {}, `위치 ${ago(p.t, now())}`) : h('span', { style: { visibility: 'hidden' } }), w ? h('span.in', {}, w) : null, r?.t0 ? h(`span${left != null && left < 6e5 ? '.low' : ''}`, {}, left != null ? `${clock(left)} 남음` : clock(now() - r.t0)) : null); }
 function note(t) { const n = $('#note'); n.className = `on ${t.kind || ''}`; n.textContent = t.text; clearTimeout(noteT); noteT = setTimeout(() => (n.className = ''), t.ms || 6000); }
 
-const dirty = () => { if (!raf) raf = requestAnimationFrame(draw); };
-function draw(t) { raf = 0; if (!view.map || (!shown && !G.test) || (S.pace === 2 && !G.test)) return; if (t - prev < [31, 60, 120, 200][S.ease || 0]) return dirty(); prev = t; if (view.render(t) || t < anim || S.pace === 1) dirty(); }
+let hold = 0, moving = false; const dirty = () => { if (!raf && !hold) raf = requestAnimationFrame(draw); };
+// 게임 화면 위이므로 움직일 때 1초에 서른 번, 길 위의 화살표만 흐를 때 스무 번까지만
+function draw(t) {
+  raf = 0; if (!view.map || (!shown && !G.test) || (S.pace === 2 && !G.test)) return; const gap = [moving ? 33 : 50, 60, 90, 140, 250][S.ease || 0] - (t - prev); if (gap > 4) { hold = setTimeout(() => { hold = 0; dirty(); }, gap - 3); return; } prev = t;
+  moving = t < anim || S.pace === 1; if (view.dirty || moving) { if (view.render(t)) moving = true; } if (view.flow(t) || moving) dirty();
+}
 const size = () => { view.resize(innerWidth, innerHeight, { low: 1, mid: Math.min(1.25, devicePixelRatio), high: Math.min(2, devicePixelRatio) }[S.settings.quality] || 1); frame(); dirty(); };
 function patch(p) {
   if ('shown' in p) shown = p.shown; if (!view) { if (!need()) return; make(); return; } if ('pace' in p) dirty(); if ('shown' in p) { dirty(); return; } const k = want(); if (k && k !== loaded) { open(k); return; } if ('pos' in p) { me(); if (p.pos) { if (!S.overlay.big) view.setFollow(true); setTimeout(() => S.settings.overlay.on && talk(S, guide.info), 500); } else frame(); hud(); }
-  if (p.quest || p.plan || p.D || p.raid !== undefined || 'pos' in p || p.settings) replan(p.pos ? 0 : 40); if (p.overlay || p.settings) { if (p.settings) turn(); p.settings ? size() : frame(); hud(); } if ('raid' in p || p.peek) hud(); if (p.toast) note(p.toast); if (p.skip) { const i = guide.info; if (i) act(i.exit ? 'shut' : 'visit', { id: i.id }); }
+  if (p.quest || p.plan || p.D || p.raid !== undefined || 'pos' in p || p.settings) replan(p.pos ? 0 : 40); if (p.overlay || p.settings) { if (p.settings) turn(); if (p.settings && view.meKind !== S.settings.me) view.setMe(S.settings.me); p.settings ? size() : frame(); hud(); } if ('raid' in p || p.peek) hud(); if (p.toast) note(p.toast); if (p.skip) { const i = guide.info; if (i) act(i.exit ? 'shut' : 'visit', { id: i.id }); }
 }
 // 큰 건물 안에서 가까이·멀리 키: 건물 보기에서 지도로 넘어가고, 한 바퀴 돌면 건물 보기로 돌아온다
 function turn() { const z = S.settings.overlay.zoom, was = G.zoom; G.zoom = z; if (was === z || !view.player?.in?.h) return; view.plain = view.house ? true : z > 60 && view.plain; }
 function make() {
-  view = new MapView($('#c'), { labels: $('#l'), alpha: false, fog: [2.2, 5], power: 'low-power', maxTrees: 5000, pad: [0.24, 0.12], span: 100 }); guide = new Guide(view, act); guide.onInfo = () => { hud(); dirty(); }; view.onDirty = dirty; G.zoom = S.settings.overlay.zoom; view.onHouse = view.onFloor = () => { if (guide.nav) { floor(); foot(); } }; view.controls(); G.test = !!window.acts;
+  view = new MapView($('#c'), { flow: $('#f'), me: S.settings.me, labels: $('#l'), alpha: false, fog: [2.2, 5], power: 'low-power', maxTrees: 5000, pad: [0.24, 0.12], span: 100 }); guide = new Guide(view, act); guide.onInfo = () => { hud(); dirty(); }; view.onDirty = dirty; G.zoom = S.settings.overlay.zoom; view.onHouse = view.onFloor = () => { if (guide.nav) { floor(); foot(); } }; view.controls(); G.test = !!window.acts;
   addEventListener('resize', size); size(); let beat = 0; setInterval(() => { if (!shown && !G.test) return; foot(); if (S.raid?.t0 && ++beat % 30 === 0) replan(); }, 1000); const k = want(); if (k) open(k); else app.ready = true;
 }
 // 화면을 보는 쪽이 잘라 준 탈출구 목록 그림을 읽어 글만 돌려준다. 그림이 없으면 미리 불러만 둔다

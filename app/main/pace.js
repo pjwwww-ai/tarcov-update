@@ -3,7 +3,7 @@
 // 레이드 중 가만히 서 있는 동안 1초 남짓씩 번갈아 '하던 대로'와 '거의 쉬기'를 하고, 그때마다 게임이 화면에 내보낸 장수를 견준다. 장수는 화면 복제를 쓰는 동안 윈도우가 세어 주는 것이라 따로 드는 힘이 없다.
 const { EventEmitter } = require('events');
 // 화면을 보는 사이, 지도를 그리는 사이(ms). 뒤로 갈수록 가볍다. 드물게 보면 고개를 휙 돌릴 때 방향을 놓치기 쉬우므로 그리는 것부터 줄인다
-const LEVELS = [{ step: 50, draw: 80 }, { step: 50, draw: 160 }, { step: 50, draw: 330 }, { step: 75, draw: 500 }];
+const LEVELS = [{ step: 50, draw: 33 }, { step: 50, draw: 80 }, { step: 50, draw: 160 }, { step: 50, draw: 330 }, { step: 75, draw: 500 }];
 const REST = 300, EDGE = 200, SPAN = 1000, FIRST = 60e3, GAP = 8000, DROP = 5; // 쉴 때 보는 사이, 바꾼 뒤 버리는 앞부분, 한 번 재는 길이, 판이 시작하고 기다리는 시간, 잰 뒤 쉬는 시간(ms), 이만큼 넘게 떨어지면 가볍게(프레임)
 const r1 = (v) => Math.round(v * 10) / 10;
 

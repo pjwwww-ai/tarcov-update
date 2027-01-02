@@ -17,6 +17,7 @@ export function sharedUniforms() {
   return {
     uSky: { value: hex(p.sky) },
     uFocus: { value: new T.Vector3() },       // 보는 중심
+    uView: { value: new T.Vector2(1, 1) },    // 화면 크기(px)
     uFog: { value: new T.Vector2(1e5, 2e5) }, // 중심에서 흐려지는 거리
     uSun: { value: new T.Vector3(-0.52, 0.66, 0.54).normalize() },
     uTime: { value: 0 },
@@ -494,5 +495,17 @@ export function ribbonMat(U, frag, uni = {}, o = {}, bright = false) {
   return new T.ShaderMaterial({ transparent: true, depthWrite: false, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8, ...o, uniforms: { ...U, ...uni },
     vertexShader: `attribute vec2 aUv; varying vec2 vU; varying vec3 vW; void main(){ vU=aUv; vW=position; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }`,
     fragmentShader: `precision highp float; uniform float uTime; ${Object.entries(uni).map(([k, v]) => `uniform ${v.value.isColor || v.value.isVector3 ? 'vec3' : 'float'} ${k};`).join('')} varying vec2 vU; varying vec3 vW; ${FOG} void main(){ float px=max(fwidth(vU.x),fwidth(vU.y)); vec3 c=vec3(1.); float a=1.; ${frag} gl_FragColor=vec4(fogged${bright ? '0' : ''}(c,vW),a); }` });
+}
+// 길: 어디서 보든 굵기가 같은 가는 선. pts [[x,z]..], far: 이 선이 끝난 뒤 그 구간에 남은 거리. 잘게 나눈 점(P)과 점마다 남은 거리(D)도 돌려주어 그 위로 화살표를 흘린다
+export function pathGeo(pts, gy, step, far = 0, lift = 0.3) {
+  const C = []; for (let i = 0; i + 1 < pts.length; i++) { const [ax, az] = pts[i], [bx, bz] = pts[i + 1], L = Math.hypot(bx - ax, bz - az); if (L < 1e-3) continue; const n = Math.max(1, Math.ceil(L / step)); for (let k = 0; k < n; k++) C.push([ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n]); } C.push(pts.at(-1).slice(0, 2)); if (C.length < 2) return null;
+  const N = C.length, P = new Float32Array(N * 3), D = new Float32Array(N), pos = new Float32Array(N * 6), dir = new Float32Array(N * 4), uv = new Float32Array(N * 4), I = []; let d = far; for (let i = N - 1; i >= 0; i--) { if (i < N - 1) d += Math.hypot(C[i + 1][0] - C[i][0], C[i + 1][1] - C[i][1]); D[i] = d; }
+  for (let i = 0; i < N; i++) { const [x, z] = C[i], a = C[Math.max(0, i - 1)], b = C[Math.min(N - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, y = gy(x, z) + lift; P.set([x, y, z], i * 3); pos.set([x, y, z, x, y, z], i * 6); dir.set([(b[0] - a[0]) / l, (b[1] - a[1]) / l, (b[0] - a[0]) / l, (b[1] - a[1]) / l], i * 4); uv.set([D[i], -1, D[i], 1], i * 4); if (i) { const k = i * 2; I.push(k - 2, k - 1, k, k, k - 1, k + 1); } }
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(pos, 3)); g.setAttribute('aDir', new T.BufferAttribute(dir, 2)); g.setAttribute('aUv', new T.BufferAttribute(uv, 2)); g.setIndex(I); return { g, P, D };
+}
+// uPx: 테두리까지 합친 굵기(px), uFrom: 남은 거리가 이보다 먼 곳(이미 지나온 길)은 그리지 않는다
+export function pathMat(U, uni, o = {}) {
+  const m = ribbonMat(U, 'if(vU.x>uFrom) discard; float e=abs(vU.y)*uPx*.5, core=1.-smoothstep(1.1,1.9,e), edge=1.-smoothstep(1.9,3.,e); c=mix(vec3(.03,.08,.15),uC,core); a=max(core,edge*.5)*uFade;', uni, o, true);
+  m.vertexShader = 'uniform vec2 uView; uniform float uPx; attribute vec2 aDir, aUv; varying vec2 vU; varying vec3 vW; void main(){ vU=aUv; vW=position; mat4 m=projectionMatrix*viewMatrix; vec4 c=m*vec4(position,1.), d=m*vec4(aDir.x,0.,aDir.y,0.); vec2 s=normalize((d.xy*c.w-c.xy*d.w)*uView+vec2(1e-7,0.)); c.xy+=vec2(-s.y,s.x)*aUv.y*uPx/uView*c.w; gl_Position=c; }'; return m;
 }
 export { hex };

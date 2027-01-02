@@ -41,13 +41,13 @@ class Follow extends EventEmitter {
   // 화면에서 온 숫자 한 토막
   see(r) {
     const c = this.cur; if (!c?.T) return; const T = c.T, q = { ...r, v: (r.v || 0) * EYE }; this.step(T, q); if (c.past && c.past.push(q) > PAST) c.past = c.next = null; const now = this.now(); c.turn += (r.dyaw || 0) + (r.fix || 0); if ((r.see || r.half) && r.dir != null) c.len += Math.min(6, r.fq > 0.12 && r.v > 0 ? q.v : (r.v || 1.5) * EYE * 1.3) * r.dt; if (c.first) this.live(c, r); if (!T.on) { this.line(c, r, null, now); return; }
-    c.n = (c.n || 0) + 1; const e = c.n % 2 ? c.e : (c.e = T.get()); if (e) { c.H.push({ t: now, x: e.x, z: e.z, turn: T.turn }); if (c.H.length > 60) c.H.shift(); } this.line(c, r, c.n % 2 ? null : e, now); if (now - c.sent >= 190) this.tell(c);
+    c.n = (c.n || 0) + 1; const e = c.n % 2 ? c.e : (c.e = T.get()); if (e) { c.H.push({ t: now, x: e.x, z: e.z, turn: T.turn }); if (c.H.length > 60) c.H.shift(); } this.line(c, r, c.n % 2 ? null : e, now); if (now - c.sent >= 90) this.tell(c);
   }
   tell(c, force) {
     const T = c.T, e = (c.e = T.get()); if (!e) return; const now = this.now(), r = Math.round((c.fixed ? 2 : 4) + 1.7 * e.r); c.sent = now;
-    const lv = e.level ?? 1; if (c.lv == null || force || lv === c.lv) { c.lv = lv; c.ln = 0; } else if (++c.ln > 3) { c.lv = lv; c.ln = 0; } // 층은 1초 가까이 이어서 다를 때만 바꾼다. 계단 어귀에서 화면이 오락가락하지 않게
+    const lv = e.level ?? 1; if (c.lv == null || force || lv === c.lv) { c.lv = lv; c.ln = 0; } else if (++c.ln > 8) { c.lv = lv; c.ln = 0; } // 층은 1초 가까이 이어서 다를 때만 바꾼다. 계단 어귀에서 화면이 오락가락하지 않게
     const good = c.fixed || c.known ? e.p > 0.5 && r < 80 : e.p > 0.75 && r < 45 && T.sinceFix > 80;
-    this.emit('est', { map: c.map, x: r1(e.x), z: r1(e.z), yaw: Math.round(e.yaw), r, p: +e.p.toFixed(2), level: c.lv, y: c.y, d: Math.round(T.sinceFix), t: now, from: c.fixed || c.known, seen: !c.fixed && !!c.known, pal: c.fixed ? undefined : c.pal?.name, good }, force);
+    const E = { map: c.map, x: +e.x.toFixed(2), z: +e.z.toFixed(2), yaw: r1(e.yaw), r, p: +e.p.toFixed(2), level: c.lv, y: c.y, d: Math.round(T.sinceFix), t: now, from: c.fixed || c.known, seen: !c.fixed && !!c.known, pal: c.fixed ? undefined : c.pal?.name, good }, s = [E.x, E.z, E.yaw, r, c.lv, good, c.y].join(); if (!force && s === c.said && now - c.saidAt < 1000) return; c.said = s; c.saidAt = now; this.emit('est', E, force); // 서 있을 때는 같은 말을 되풀이하지 않는다
   }
   // 화면이 확 바뀌면 토막을 나눈다(시작하기 앞의 화면, 소지품 창). 고개를 돌리거나 걷는 대로 그림이 따라 움직인 토막만 풍경으로 치고 기억한다
   cut(c) { c.seg = { lo: c.turn, hi: c.turn, len: c.len, ok: false }; }
