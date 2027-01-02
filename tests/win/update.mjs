@@ -12,7 +12,7 @@ try {
   spawn(exe, ['--hidden', '--remote-debugging-port=9444', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'], { env, stdio: 'ignore', detached: true }).unref();
   ok('켜짐', await until(() => S('ver'), 60000), await S('ver')); let u, tick = 0;
   await until(async () => { u = await S('update'); if (['ready', 'latest'].includes(u?.step) && u.version === want) return true; if (tick++ % 50 === 49 || u?.step === 'error') { say('지금', JSON.stringify(u)); await wait(3000); await evalIn("navi.act('update', { cmd: 'check' })"); } return false; }, 420000);
-  say('업데이트 상태', JSON.stringify(u)); ok('새 버전을 알아챔', u?.version === want, want);
+  say('업데이트 상태', JSON.stringify(u)); ok('새 버전을 받음', ['ready', 'latest'].includes(u?.step) && u.version === want, `${want} ${u?.step} ${u?.message || ''}`);
   if (u?.step === 'ready') { await evalIn("navi.act('update', { cmd: 'restart' })").catch(() => {}); await wait(3000); ok('다시 시작한 뒤 새 버전', await until(async () => (await S('ver')) === want, 60000), await S('ver').catch(() => '-')); await wait(16000); const st = JSON.parse(fs.readFileSync(path.join(dir, 'versions', 'state.json'), 'utf8')); ok('정상 시작으로 표시됨', !st.trying && !Object.keys(st.bad || {}).length, JSON.stringify(st)); ok('달라진 점을 알려 줌', (await S('news.open')) === true && /달라진 점/.test(await evalIn("document.querySelector('.news')?.innerText || ''")), `${(await S('news.notes'))?.length}가지`); ok('맵도 열림', await until(() => evalIn('!!window.app.view.map'), 20000)); }
 } catch (e) { bad++; say('멈춤', e.stack); }
 try { execFileSync('taskkill', ['/F', '/T', '/IM', 'TarkovNavi.exe'], { stdio: 'ignore' }); } catch {} say(bad ? `실패 ${bad}개` : '모두 통과'); process.exit(bad ? 1 : 0);

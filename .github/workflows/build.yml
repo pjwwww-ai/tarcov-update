@@ -85,11 +85,13 @@ jobs:
           v=$(node -p "require('./setup/info.json').version")
           if gh release view "v$v" >/dev/null 2>&1; then echo "v$v 는 이미 있음"; exit 0; fi
           gh release create "v$v" setup/tarkov-navi-setup.exe "setup/app-$v.asar.gz" --target "$GITHUB_SHA" --title "타르코프 내비 $v" --notes "설치 파일: tarkov-navi-setup.exe"
-      - name: 두 번째 내려받기 자리 (files 가지에 마지막 묶음 하나만 둔다)
+      - name: 두 번째 내려받기 자리 (files 가지에 이번 것과 바로 앞 것만 둔다)
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           v=$(node -p "require('./setup/info.json').version"); f="app-$v.asar.gz"
           if curl -sfIL -o /dev/null "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/files/$f"; then echo "이미 있음"; exit 0; fi
-          mkdir /tmp/files && cp "setup/$f" /tmp/files/ && cd /tmp/files && git init -q -b files && git add "$f"
+          r="https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git"; mkdir /tmp/files
+          if git clone -q --depth 1 -b files "$r" /tmp/before; then old=$(ls /tmp/before | grep '^app-.*gz$' | sort -V | tail -1); [ -n "$old" ] && cp "/tmp/before/$old" /tmp/files/; fi
+          cp "setup/$f" /tmp/files/ && cd /tmp/files && git init -q -b files && git add .
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "$f [skip ci]"
-          git push -q -f "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" files:files
+          git push -q -f "$r" files:files
