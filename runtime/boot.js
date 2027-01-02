@@ -14,6 +14,7 @@ else {
   if (!v) { app.whenReady().then(() => { dialog.showErrorBox('타르코프 내비', '프로그램 파일이 없습니다. 설치 파일을 다시 받아 설치해 주세요.\nhttps://github.com/pjwwww-ai/tarcov-update'); app.exit(1); }); } else {
     st.tries = st.trying === v ? (st.tries || 0) + 1 : 1; st.trying = v; keep();
     global.naviBoot = { runtime: RUNTIME, home, versions, version: v, confirm() { if (!st.trying) return; st.trying = null; st.tries = 0; keep(); for (const o of all.filter((x) => cmp(x, v) < 0).slice(1)) { try { fs.unlinkSync(path.join(versions, o + '.asar')); } catch {} } } };
-    try { require(path.join(versions, v + '.asar', 'main', 'index.js')); } catch (e) { st.bad[v] = Date.now(); st.trying = null; keep(); const more = all.filter((x) => !st.bad[x]).length; app.whenReady().then(() => { if (more) app.relaunch(); else dialog.showErrorBox('타르코프 내비', '프로그램을 열지 못했습니다. 설치 파일을 다시 받아 설치해 주세요.\n\n' + String(e && e.message)); app.exit(1); }); }
+    try { require(path.join(versions, v + '.asar', 'main', 'index.js')); } catch (e) { // 막 받은 파일을 백신이 붙들고 있어 한 번 못 열었을 수도 있다. 세 번까지는 같은 버전을 다시 열어 본다
+      try { fs.appendFileSync(path.join(home, 'data', 'log.txt'), `${new Date().toISOString()} ${v} 을 열지 못함 ${st.tries}번째 ${String((e && e.stack) || e).slice(0, 500)}\n`); } catch {} if (st.tries >= 3) { st.bad[v] = Date.now(); st.trying = null; } keep(); const more = all.filter((x) => !st.bad[x]).length; if (more) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500); app.whenReady().then(() => { if (more) app.relaunch(); else dialog.showErrorBox('타르코프 내비', '프로그램을 열지 못했습니다. 설치 파일을 다시 받아 설치해 주세요.\n\n' + String(e && e.message)); app.exit(1); }); }
   }
 }

@@ -45,7 +45,7 @@ export function setupTab(ui) {
         bar('o-zoom', '확대 비율', `오른쪽으로 밀수록 내 둘레가 크게 보입니다. 게임 중에는 ${s.keys.zoom || '단축키'}로도 바꿉니다.`, [0, 100, 1], zoomBar(o.zoom), (v) => zoomText(zoomAt(v)), (v) => put({ overlay: { zoom: zoomAt(v) } })),
         bar('o-clear', '투명도', '0%면 뒤가 비치지 않습니다.', [0, 80, 5], Math.round((1 - o.opacity) * 100), (v) => clear(v / 100), (v) => put({ overlay: { opacity: Math.round(100 - v) / 100 } })),
         row('언제 보일까요', '‘게임 중’이면 메인 화면에서도 보입니다.', seg(o.when, [['raid', '레이드 중'], ['game', '게임 중'], ['always', '항상']], (k) => put({ overlay: { when: k } }))),
-        row('나를 따라 움직이기', '끄면 스크린샷이 찍힌 자리에만 머뭅니다.', tog(o.live !== false, (v) => put({ overlay: { live: v } }))), row('북쪽을 위로 고정', '끄면 내가 보는 쪽이 위로 옵니다.', tog(o.north, (v) => put({ overlay: { north: v } }))),
+        row('나를 따라 움직이기', '켜면 사진이 찍히는 사이에도 내 위치가 움직입니다. 지도 도면의 조건이 "게임 위 레이더"에 쓰는 것을 금지하는데, 내 위치만 나오는 창도 해당하는지 글이 분명하지 않아 직접 켜게 해 두었습니다.', tog(!!o.live, (v) => put({ overlay: { live: v } }))), row('북쪽을 위로 고정', '끄면 내가 보는 쪽이 위로 옵니다.', tog(o.north, (v) => put({ overlay: { north: v } }))),
         row('직접 옮기기', '끌어서 옮기고, 오른쪽 아래 모서리로 크기를 바꿉니다.', h('div.acts', { style: { margin: 0 } }, h('button.btn.sm', { onclick: () => act('overlay', { cmd: 'edit' }) }, S.overlay?.edit ? '끝내기' : '옮기기'), h('button.btn.sm', { onclick: () => act('overlay', { cmd: 'reset' }) }, '처음대로'))),
         row('시험해 보기', '누르고 게임으로 돌아가면 15초 동안 떠 있습니다. 메인 화면에서도 됩니다.', h('button.btn.sm', { onclick: () => act('overlay', { cmd: 'test', map: ui.map }) }, '시험'))] : []),
       h('p.fine', { style: { marginTop: '8px' } }, '작은 창에는 내 위치만 나오고, 친구 위치는 이 큰 창에만 나옵니다. 게임을 만든 회사가 허락해 준 창은 아니니, 마음에 걸리면 꺼 두세요.')),

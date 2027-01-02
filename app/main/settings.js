@@ -4,7 +4,7 @@ const fs = require('fs'); const path = require('path'); const crypto = require('
 const DEFAULTS = {
   v: 0, logs: '', shots: '', cleanShots: false, quality: 'mid', me: 'arrow', voice: false, autostart: false, tray: true, seen: 0,
   overlay: { on: false, when: 'raid', // 게임 화면 위에는 스스로 아무것도 띄우지 않는다. 켠 사람에게만, 고른 귀퉁이(tl tr bl br)에 띄운다
-    w: 330, h: 330, x: null, y: null, corner: 'tl', opacity: 1, zoom: 80, north: false, live: true, hud: true, display: null },
+    w: 330, h: 330, x: null, y: null, corner: 'tl', opacity: 1, zoom: 80, north: false, live: false, hud: true, display: null },
   keys: { overlay: 'F6', zoom: 'F7', big: 'F8', edit: 'F9', next: 'F10' },
   route: { mode: 'fast', end: true }, layers: { extract: true, transit: true, quest: true, stash: true, boss: false, lock: false, switch: false, hazard: true, btr: false, gun: false },
   lan: { on: false, port: 31137, key: '' }, ocr: true, exits: true, faction: 'pmc', lang: 'ko', window: null,

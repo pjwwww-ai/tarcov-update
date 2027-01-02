@@ -19,3 +19,8 @@ test('길 위의 화살표: 내 자리 앞쪽에만, 목적지 쪽을 보고, �
   const look = (t) => { S.length = 0; assert.ok(F.draw(t, m, 100, 0.125, 2)); return S.map((q) => q[0][0]).sort((a, b) => a - b); }, a = look(95), b = look(195), X = (x) => (0.5 + x / 100) * 800; assert.ok(a.length > 4, String(a.length)); assert.ok(a[0] > X(-20) && a.at(-1) < X(41), `${a[0]} ${a.at(-1)}`); for (const q of S) assert.ok(q[0][0] > q[1][0] && Math.abs(q[0][1] - 300) < 1); assert.ok(b[2] > a[2] && b[2] - a[2] < 12, `${a[2]} ${b[2]}`); // 세모 끝이 가는 쪽을 본다
   F.set([]); assert.equal(F.draw(300, m, 100, 0.125), false);
 });
+
+test('작은 창의 지도는 홱 돌아도 정한 빠르기를 넘지 않고, 넘치지 않게 선다', async () => {
+  const { spin } = await import('../app/ui/js/glide.js'); let d = 180, v = 0, fast = 0, t = 0; while (Math.abs(d) > 0.5 && t < 3) { const [x, w] = spin(d, v, 0.18, 0.033, 270); fast = Math.max(fast, Math.abs(x - d) / 0.033); assert.ok(x > -1, '넘침'); d = x; v = w; t += 0.033; }
+  assert.ok(fast < 271, String(fast)); assert.ok(t > 0.6 && t < 1.4, `180도에 ${t.toFixed(2)}초`); d = -20; v = 0; for (let i = 0; i < 15; i++) [d, v] = spin(d, v, 0.18, 0.033, 270); assert.ok(Math.abs(d) < 1.2, `작은 돌림은 0.5초 안에 (${d.toFixed(2)})`);
+});

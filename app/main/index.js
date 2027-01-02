@@ -179,7 +179,7 @@ async function act(type, d = {}) {
     case 'scan': book.data.from = 0; scan(true); return true;
     case 'overlay': if (d.cmd === 'test') tryOverlay(d.map, d.ms); else if (DO[d.cmd]) DO[d.cmd](); else if (d.cmd === 'done') edit(false); else if (d.cmd === 'size') win.resizeBy(d); else if (d.cmd === 'reset') { saveCfg({ overlay: { x: null, y: null, w: 330, h: 330 } }); win.layout(gameDisplay()); } return true;
     case 'news': saveCfg({ ran: VERSION }); set({ news: { ...S.news, open: !!d.open } }); return true; // 바뀐 점 닫기, 다시 보기
-    case 'update': if (d.cmd === 'restart') { quit(true); } else if (d.cmd === 'full') shell.openExternal(S.update.full?.url || 'https://github.com/pjwwww-ai/tarcov-update/releases/latest'); else if (d.cmd === 'install') updater.install(); else updater.check(false); return true;
+    case 'update': if (d.cmd === 'restart') { saveCfg({ want: S.update.version || '' }); quit(true); } else if (d.cmd === 'full') shell.openExternal(S.update.full?.url || 'https://github.com/pjwwww-ai/tarcov-update/releases/latest'); else if (d.cmd === 'install') updater.install(); else updater.check(false); return true;
     case 'exits': { const c = tracker.cur; if (!c?.t0 || c.over) return false; c.open = undefined; list.stop(); set({ raid: raidView(c) }); return peek(60e3); } // 탈출구 목록 다시 읽기
     case 'lan': await phone(d.on); return S.lan;
     case 'data': refresh(true); return true; case 'looks': if (d.clear) views.clear(); set({ looks: views.size }); return true;
@@ -228,8 +228,9 @@ function old(h) { const R = new RaidTracker(), L = book.data.list, F = []; R.on(
 
 // ── 업데이트, 휴대폰, 켜고 끄기 ──────────────────────
 const updater = new Updater({ version: VERSION, runtime: BOOT.runtime || 1, versions: BOOT.versions || path.join(HOME, 'versions'), fetch: (u, o) => net.fetch(u, o), feed: ENV.NAVI_FEED }); updater.feedLocal = !!ENV.NAVI_FEED;
+if (cfg.data.want) { if (cmp(VERSION, cfg.data.want) < 0) { updater.stuck = true; let st = ''; try { st = fs.readFileSync(path.join(BOOT.versions, 'state.json'), 'utf8').slice(0, 300); } catch {} note('다시 시작했는데도 새 버전이 아님', cfg.data.want, st); } saveCfg({ want: '' }); } // 받아서 다시 켰는데 그대로면, 다음에는 설치 파일로 바꾸게 안내한다
 let retry = null, tried = 0; // 받다가 끊기면 세 시간을 기다리지 않고 2분, 10분, 30분 뒤에 다시 받는다
-let stepWas = ''; updater.on('state', (s) => { const { feed, ...x } = s; set({ update: x }); if (s.step !== stepWas && !['check', 'latest'].includes(s.step)) note('업데이트', s.step, s.version || '', s.message || ''); stepWas = s.step; if (s.step === 'error') { clearTimeout(retry); retry = setTimeout(() => updater.check(true), [2, 10, 30][Math.min(2, tried++)] * 6e4); } else if (['ready', 'latest'].includes(s.step)) tried = 0; fetchNew(); });
+let stepWas = ''; updater.on('state', (s) => { const { feed, ...x } = s; set({ update: x }); if (s.step !== stepWas && !['check', 'latest'].includes(s.step)) note('업데이트', s.step, s.version || '', s.why || s.message || ''); stepWas = s.step; if (s.step === 'error') { clearTimeout(retry); retry = setTimeout(() => updater.check(true), [1, 2, 5, 15][Math.min(3, tried++)] * 6e4); } else if (['ready', 'latest'].includes(s.step)) tried = 0; fetchNew(); });
 const fetchNew = () => { const s = updater.state; if (s.step === 'found' && !s.full && !S.raid && BOOT.versions) updater.install(); }; setInterval(fetchNew, 3e4); // 레이드 중에 알게 된 새 버전은 끝난 뒤에 받는다
 async function phone(on) { if (on) { try { const r = await lan.start(cfg.data.lan.port, cfg.data.lan.key); set({ lan: { on: true, urls: r.urls, clients: 0 } }); } catch (e) { set({ lan: { on: false, error: String(e.message || e) } }); } } else { await lan.stop(); set({ lan: { on: false } }); } saveCfg({ lan: { on: !!on } }); }
 lan.on('clients', (n) => set({ lan: { ...S.lan, clients: n } }));

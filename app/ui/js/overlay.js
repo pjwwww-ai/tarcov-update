@@ -19,7 +19,7 @@ async function open(k) {
 }
 const replan = (ms = 0) => { clearTimeout(planT); planT = setTimeout(async () => { if (!guide.nav) return; planAt = performance.now(); planD = S.est?.d ?? 0; await guide.plan(S, D); view.labels.set(pins(S, D, loaded, guide, {}), 'pins'); dirty(); }, ms); };
 // 내 자리. 화면을 보고 따라온 자리까지 쓰거나(실시간), 마지막으로 찍힌 자리만 쓴다. 친구의 자리는 어느 쪽이든 이 창에 그리지 않는다
-const mine = (k = loaded) => (S.settings.overlay.live !== false ? here(k) : S.pos?.map === k ? S.pos : null);
+const mine = (k = loaded) => (S.settings.overlay.live ? here(k) : S.pos?.map === k ? S.pos : null);
 let planAt = 0, planD = 0, trailAt = 0, tellT = 0; function walk() {
   const p = loaded && mine(); if (!p) { if (view.player) me(0), hud(); return; } const first = !view.player; view.setPlayer(p, first ? 0 : 240); if (first) { frame(); hud(); } const t = performance.now(); if (t - trailAt > 2000) { trailAt = t; if (S.trail.length > 1) view.setTrail(S.trail.map((q) => [-q[0], q[1]])); } tellT ||= setTimeout(tell, 250); dirty();
 }
@@ -50,7 +50,7 @@ function draw(t) {
 }
 const size = () => { view.resize(innerWidth, innerHeight, { low: 1, mid: Math.min(1.25, devicePixelRatio), high: Math.min(2, devicePixelRatio) }[S.settings.quality] || 1); frame(); dirty(); };
 function patch(p) {
-  if ('shown' in p) shown = p.shown; if (!view) { if (!need()) return; make(); return; } if ('pace' in p) dirty(); if ('shown' in p) { dirty(); return; } const k = want(); if (k && k !== loaded) { open(k); return; } if ('est' in p && !('pos' in p) && S.settings.overlay.live !== false) walk(); if ('pos' in p) { me(); if (p.pos) { if (!S.overlay.big) view.setFollow(true); setTimeout(() => S.settings.overlay.on && talk(S, guide.info), 500); } else frame(); hud(); }
+  if ('shown' in p) shown = p.shown; if (!view) { if (!need()) return; make(); return; } if ('pace' in p) dirty(); if ('shown' in p) { dirty(); return; } const k = want(); if (k && k !== loaded) { open(k); return; } if ('est' in p && !('pos' in p) && S.settings.overlay.live) walk(); if ('pos' in p) { me(); if (p.pos) { if (!S.overlay.big) view.setFollow(true); setTimeout(() => S.settings.overlay.on && talk(S, guide.info), 500); } else frame(); hud(); }
   if (p.quest || p.plan || p.D || p.raid !== undefined || 'pos' in p || p.settings) replan(p.pos ? Math.max(0, 2000 - (performance.now() - planAt)) : 40); if (p.overlay || p.settings) { if (p.settings) turn(); if (p.settings && view.meKind !== S.settings.me) view.setMe(S.settings.me); p.settings ? size() : frame(); hud(); } if ('raid' in p || p.peek) hud(); if (p.toast) note(p.toast); if (p.skip) { const i = guide.info; if (i) act(i.exit ? 'shut' : 'visit', { id: i.id }); }
 }
 // 큰 건물 안에서 가까이·멀리 키: 건물 보기에서 지도로 넘어가고, 한 바퀴 돌면 건물 보기로 돌아온다

@@ -37,6 +37,7 @@ jobs:
         run: |
           (sudo apt-get update -qq && sudo apt-get install -y -qq nsis >/dev/null) &
           (cd build && npm ci --no-audit --no-fund) &
+          (python3 -m venv /tmp/py && /tmp/py/bin/pip install -q ziglang==0.17.1 fonttools==4.69.1 brotli==1.2.1) &
           curl -sSfL -o /tmp/e.zip "https://github.com/electron/electron/releases/download/v$ELECTRON/electron-v$ELECTRON-win32-x64.zip"
           echo "$ELECTRON_SHA  /tmp/e.zip" | sha256sum -c
           unzip -q /tmp/e.zip -d /tmp/electron
@@ -48,7 +49,8 @@ jobs:
       - name: 묶기
         run: |
           node build/pack.mjs /tmp/electron /tmp/koffi/package/win32_x64/koffi.node /tmp/out
-          cd build && makensis -V2 -INPUTCHARSET UTF8 ${{ github.ref != 'refs/heads/main' && '-DFAST' || '' }} -DOUT=/tmp/out installer.nsi
+          /tmp/py/bin/python build/setupui/make.py /tmp/plug
+          cd build && makensis -V2 -INPUTCHARSET UTF8 -DPLUGIN=/tmp/plug ${{ github.ref != 'refs/heads/main' && '-DFAST' || '' }} -DOUT=/tmp/out installer.nsi
           ls -la /tmp/out
       - uses: actions/upload-artifact@v4
         with: { name: setup, path: "/tmp/out/*.*", compression-level: 0, retention-days: 3 }
@@ -83,3 +85,11 @@ jobs:
           v=$(node -p "require('./setup/info.json').version")
           if gh release view "v$v" >/dev/null 2>&1; then echo "v$v 는 이미 있음"; exit 0; fi
           gh release create "v$v" setup/tarkov-navi-setup.exe "setup/app-$v.asar.gz" --target "$GITHUB_SHA" --title "타르코프 내비 $v" --notes "설치 파일: tarkov-navi-setup.exe"
+      - name: 두 번째 내려받기 자리 (files 가지에 마지막 묶음 하나만 둔다)
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          v=$(node -p "require('./setup/info.json').version"); f="app-$v.asar.gz"
+          if curl -sfIL -o /dev/null "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/files/$f"; then echo "이미 있음"; exit 0; fi
+          mkdir /tmp/files && cp "setup/$f" /tmp/files/ && cd /tmp/files && git init -q -b files && git add "$f"
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "$f [skip ci]"
+          git push -q -f "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" files:files
