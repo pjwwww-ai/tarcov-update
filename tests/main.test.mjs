@@ -93,7 +93,7 @@ test('생존 기록 초기화: 비우고, 그 뒤에 한 판은 남긴 채 되�
 });
 test('1.7.0 에서 올라오면 작은 창은 왼쪽 위에 불투명하게, 직접 고른 투명도는 그대로', () => {
   const { settingsFile } = M('settings'), make = (o) => { const d = tmp(); fs.writeFileSync(path.join(d, 'settings.json'), JSON.stringify({ v: 2, overlay: o, lan: { key: 'k' } })); return settingsFile(d).data; };
-  let o = make({ on: true, opacity: 0.94 }); assert.deepEqual([o.v, o.overlay.on, o.overlay.opacity, o.overlay.corner, o.layers.stash], [4, true, 1, 'tl', true]); o = make({ on: false, opacity: 0.6, w: 420 }); assert.deepEqual([o.overlay.on, o.overlay.opacity, o.overlay.w], [false, 0.6, 420]);
+  let o = make({ on: true, opacity: 0.94 }); assert.deepEqual([o.v, o.overlay.on, o.overlay.opacity, o.overlay.corner, o.layers.stash], [5, true, 1, 'tl', true]); o = make({ on: false, opacity: 0.6, w: 420 }); assert.deepEqual([o.overlay.on, o.overlay.opacity, o.overlay.w], [false, 0.6, 420]);
 });
 test('밤 팩토리와 21레벨 판에만 나오는 적은 그렇다고 달아 둔다', async () => {
   const { normMaps } = M('data'), { foes } = await import('../app/ui/js/guide.js'), b = (name, ch) => ({ name, spawnChance: ch, spawnLocations: [{ name: 'Z', chance: 1, positions: [{ x: 1, y: 0, z: 1 }] }] });

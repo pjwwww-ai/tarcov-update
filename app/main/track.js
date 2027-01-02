@@ -71,11 +71,11 @@ class Tracker {
     const P = spots.map((s) => s.p ?? 1), sum = P.reduce((a, b) => a + b, 0); this.turn = 0; this.moved = 0; this.sinceFix = 0; this.pose = 'stand'; this.slow = false; this.level = 1; this.aim = false; this.off0 = null; this.dir = null; this.on = spots.length > 0; this.at = null; let j = 0, c = P[0]; const u0 = rnd();
     for (let i = 0; i < this.n; i++) { const u = ((i + u0) / this.n) * sum; while (u > c && j < spots.length - 1) c += P[++j]; const s = spots[j]; this.x[i] = s.x + gauss() * (s.r ?? 0.5); this.z[i] = s.z + gauss() * (s.r ?? 0.5); this.off[i] = s.yaw == null ? rnd() * 360 : s.yaw + gauss() * (s.dy ?? 5); this.lv[i] = this.G.lay(s.level ?? 1); this.src[i] = j < 255 ? j : 255; this.w[i] = 1 / this.n; this.prior(i); }
   }
-  // 정확한 위치. yaw 를 모르면 null
+  // 정확한 위치. yaw 를 모르면 null. r: 지도에서 손으로 짚은 자리처럼 그만큼(m) 어긋날 수 있음
   fix(p) {
-    const s = Math.max(3, this.sinceFix * 0.03), had = this.on && this.moved > 0, was = had ? this.get() : null; let sum = 0; if (had) for (let i = 0; i < this.n; i++) { const d2 = (this.x[i] - p.x) ** 2 + (this.z[i] - p.z) ** 2, dy = p.yaw == null ? 0 : wrap(this.off[i] + this.turn * this.gain[i] - p.yaw); sum += this.w[i] *= Math.exp(-d2 / (2 * s * s) - (dy * dy) / 72); } // was: 찍기 바로 전의 짐작
-    const good = had && sum > 1e-9; if (good) { for (let i = 0; i < this.n; i++) this.w[i] /= sum; this.learn(); this.draw(); } else for (let i = 0; i < this.n; i++) this.prior(i);
-    for (let i = 0; i < this.n; i++) { this.x[i] = p.x + gauss() * 0.3; this.z[i] = p.z + gauss() * 0.3; this.off[i] = p.yaw == null ? (good ? this.off[i] : rnd() * 360) : p.yaw - this.turn * this.gain[i] + gauss() * 0.7; this.w[i] = 1 / this.n; this.lv[i] = this.G.lay(p.level ?? 1); this.src[i] = 0; }
+    const R = p.r || 0.3, s = Math.max(3, this.sinceFix * 0.03, (p.r || 0) * 1.5), had = this.on && this.moved > 0, was = had ? this.get() : null; let sum = 0; if (had) for (let i = 0; i < this.n; i++) { const d2 = (this.x[i] - p.x) ** 2 + (this.z[i] - p.z) ** 2, dy = p.yaw == null ? 0 : wrap(this.off[i] + this.turn * this.gain[i] - p.yaw); sum += this.w[i] *= Math.exp(-d2 / (2 * s * s) - (dy * dy) / 72); } // was: 찍기 바로 전의 짐작
+    const good = had && sum > 1e-9; if (good) { for (let i = 0; i < this.n; i++) this.w[i] /= sum; if (!p.r) this.learn(); this.draw(); } else for (let i = 0; i < this.n; i++) this.prior(i);
+    for (let i = 0; i < this.n; i++) { this.x[i] = p.x + gauss() * R; this.z[i] = p.z + gauss() * R; this.off[i] = p.yaw == null ? (good ? this.off[i] : rnd() * 360) : p.yaw - this.turn * this.gain[i] + gauss() * 0.7; this.w[i] = 1 / this.n; this.lv[i] = this.G.lay(p.level ?? 1); this.src[i] = 0; }
     this.on = true; this.off0 = null; this.sinceFix = 0; this.moved = 0; return { good, was };
   }
   learn() { // 살아남은 입자들의 평균으로 걸음과 감도를 배운다

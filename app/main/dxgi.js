@@ -34,16 +34,16 @@ class Dup {
   }
   drop() { if (this.now) { this.C.free(this.now); this.now = null; } if (this.held) { this.held = false; this.G.let(); } }
   tex(w, h, levels, usage, bind, cpu, misc) { const q = cell(); need(this.G.tex(u32(w, h, levels, 1, BGRA, 1, 0, usage, bind, cpu, misc), null, q), '그림 자리'); return at(q); }
-  // 꺼낼 자리. g: 모니터 왼쪽 위에서 잰 자리, half: 가로세로를 반으로 줄이는 횟수
-  slot(g, half = 0) { const s = { w: Math.max(1, g.w >> half), h: Math.max(1, g.h >> half), half, box: u32(g.x, g.y, 0, g.x + g.w, g.y + g.h, 1) }; try { s.out = this.tex(s.w, s.h, 1, 3, 0, 0x20000, 0); s.work = this.tex(g.w, g.h, half + 1, 0, half ? 0x28 : 0, 0, half ? 1 : 0); if (half) { const q = cell(); need(this.G.view(s.work, null, q), '보기'); s.view = at(q); } } catch (e) { this.toss(s); throw e; } return s; }
-  toss(s) { for (const k of ['view', 'work', 'out']) if (s?.[k]) { this.C.free(s[k]); s[k] = null; } }
+  // 꺼낼 자리. g: 모니터 왼쪽 위에서 잰 자리, half: 가로세로를 반으로 줄이는 횟수, n: 꺼내기를 몇 장까지 겹쳐 둘지
+  slot(g, half = 0, n = 1) { const s = { w: Math.max(1, g.w >> half), h: Math.max(1, g.h >> half), half, box: u32(g.x, g.y, 0, g.x + g.w, g.y + g.h, 1) }; try { s.outs = []; for (let i = 0; i < n; i++) s.outs.push(this.tex(s.w, s.h, 1, 3, 0, 0x20000, 0)); s.work = this.tex(g.w, g.h, half + 1, 0, half ? 0x28 : 0, 0, half ? 1 : 0); if (half) { const q = cell(); need(this.G.view(s.work, null, q), '보기'); s.view = at(q); } } catch (e) { this.toss(s); throw e; } return s; }
+  toss(s) { for (const k of ['view', 'work']) if (s?.[k]) { this.C.free(s[k]); s[k] = null; } for (const o of s?.outs?.splice(0) || []) this.C.free(o); }
   // 지금 쥔 장에서 그 자리를 그래픽 카드 안에 베껴 둔다. 화면이 멈춰 있으면 새 장이 오지 않으므로 나중에 볼 것도 이렇게 해 둔다
   keep(s) { this.G.cut(s.work, 0, 0, 0, 0, this.now, 0, s.box); }
   // 베껴 둔 것을 줄여 꺼내기 시작한다. 그래픽 카드가 할 일만 적어 두고 바로 돌아온다
-  pull(s) { const G = this.G; if (s.half) G.mips(s.view); G.cut(s.out, 0, 0, 0, 0, s.work, s.half, null); G.flush(); }
+  pull(s, o = s.outs[0]) { const G = this.G; if (s.half) G.mips(s.view); G.cut(o, 0, 0, 0, 0, s.work, s.half, null); G.flush(); }
   // 다 됐으면 { data, step } (한 점에 네 칸: 파랑, 초록, 빨강), 아직이면 null
-  read(s) {
-    const G = this.G, hr = G.map(s.out, 0, 1, 0x100000, this.map); if (hr >>> 0 === BUSY) return null; need(hr, '꺼내기'); const step = this.map.readUInt32LE(8), n = step * (s.h - 1) + s.w * 4; if (!s.data || s.data.length < n) s.data = Buffer.alloc(n); this.copy(s.data, at(this.map), n); G.unmap(s.out, 0); return { data: s.data, step };
+  read(s, o = s.outs[0]) {
+    const G = this.G, hr = G.map(o, 0, 1, 0x100000, this.map); if (hr >>> 0 === BUSY) return null; need(hr, '꺼내기'); const step = this.map.readUInt32LE(8), n = step * (s.h - 1) + s.w * 4; if (!s.data || s.data.length < n) s.data = Buffer.alloc(n); this.copy(s.data, at(this.map), n); G.unmap(o, 0); return { data: s.data, step };
   }
   close() { if (this.G) try { this.drop(); } catch {} for (const o of this.kept.reverse()) try { this.C.free(o); } catch {} this.kept = []; this.G = null; this.now = null; this.held = false; }
 }

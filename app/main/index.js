@@ -20,7 +20,7 @@ if (!cfg.data.ran) { cfg.data.ran = VERSION; cfg.save(); } const NEWS = require(
 const S = { ver: VERSION, news: { open: cmp(VERSION, cfg.data.ran) > 0, notes: NEWS.notes }, now: Date.now(), settings: cfg.data, mode: 'regular', game: { logs: null, shots: null, session: null, live: false, fs: null, shotKey: null, snip: null, win: null }, map: null, soon: null, pos: null, est: null, trail: [], raid: null, plan: { visited: [], shut: [], extra: [], end: 'auto' }, quest: null, raids: null, update: { step: 'idle' }, keys: {}, lan: { on: false, clients: 0 }, overlay: { big: false, edit: false }, peek: { on: false }, friends: { step: 'none', list: [], colors: COLORS }, screens: { n: 1, apart: false }, blind: null, toast: null, data: { at: 0, busy: false }, scan: null };
 const gone = () => (book.data.gone ? { n: book.data.gone.list.length, t: book.data.gone.t } : null), past = (c, end) => (c.t1 || end) < book.data.from;
 S.quest = qs(); S.raids = book.data.list; S.gone = gone();
-let win = null; const lan = new Lan({ serve, state: () => pub(S), act: (t, d) => (['map', 'pick', 'visit', 'end', 'shut', 'obj', 'target', 'skip'].includes(t) ? act(t, d) : null) });
+let win = null; const lan = new Lan({ serve, state: () => pub(S), act: (t, d) => (['map', 'pick', 'visit', 'end', 'shut', 'obj', 'target', 'skip', 'mine'].includes(t) ? act(t, d) : null) });
 const pub = (s) => { const o = { ...s }; if (o.settings) o.settings = { ...o.settings, lan: { ...o.settings.lan, key: undefined }, friend: undefined }; return o; }; // 휴대폰에는 열쇠와 친구 코드를 보내지 않는다
 function set(p) { Object.assign(S, p); win?.send('patch', { ...p, now: Date.now() }); lan.send({ ...pub(p), now: Date.now() }); }
 const toast = (text, kind = 'info', ms = 6000, more) => set({ toast: { text, kind, id: Date.now(), ms, ...more } });
@@ -66,9 +66,9 @@ const RES = { survived: '생존', dead: '사망', mia: '실종', left: '이탈',
 function goMap(k) { if (k && S.map !== k) set({ map: k, pos: null, est: null, trail: [] }); }
 function sided(map, p, sec) { if (!S.raid || from || S.raid.side === 'scav') return; from = startSide(map, p, sec); if (from) set({ raid: { ...S.raid, from, fromKo: sideName(map, from) } }); } // 어느 쪽에서 출발했는지
 function position(p) {
-  const map = S.raid?.map || S.map; if (!map) return; if (p.src !== 'demo') sided(map, p, S.raid?.t0 ? ((p.t || Date.now()) - S.raid.t0) / 1000 : 0); const pos = { x: p.x, y: p.y, z: p.z, yaw: p.yaw ?? S.pos?.yaw ?? 0, t: p.t || Date.now(), map, src: p.src || 'shot' };
+  const map = S.raid?.map || S.map; if (!map) return; if (p.src !== 'demo') sided(map, p, S.raid?.t0 ? ((p.t || Date.now()) - S.raid.t0) / 1000 : 0); const pos = { x: p.x, y: p.y, z: p.z, yaw: p.yaw ?? (p.src === 'hand' && S.est?.good ? S.est.yaw : S.pos?.yaw) ?? 0, t: p.t || Date.now(), map, src: p.src || 'shot' };
   const T = S.trail, k = T.length - seg; if (seg) { const e = T.at(-1), dx = pos.x - e[0], dz = pos.z - e[1]; for (let i = 0; i < seg; i++) { const q = T[k + i], a = (i + 1) / seg; q[0] += dx * a; q[1] += dz * a; } } seg = 0; // 짐작하며 온 길을 정확한 자리에 맞춰 편다
-  const l = T.at(-1); if (!l || Math.hypot(l[0] - pos.x, l[1] - pos.z) > 2) T.push([pos.x, pos.z, pos.y]); while (T.length > 600) T.shift(); set({ pos, trail: T }); if (p.src !== 'demo') { chase.fix({ ...pos, yaw: p.yaw ?? null }); friends.here({ x: pos.x, z: pos.z, y: pos.y, yaw: p.yaw ?? null, r: 2, level: null, t: pos.t, est: false }); } if (pos.src === 'shot' && !cfg.data.told.pos) saveCfg({ told: { pos: true } });
+  const l = T.at(-1); if (!l || Math.hypot(l[0] - pos.x, l[1] - pos.z) > 2) T.push([pos.x, pos.z, pos.y]); while (T.length > 600) T.shift(); set({ pos, trail: T }); if (p.src !== 'demo') { chase.fix({ ...pos, yaw: p.yaw ?? null, r: p.r }); friends.here({ x: pos.x, z: pos.z, y: pos.y, yaw: p.yaw ?? null, r: p.r || 2, level: null, t: pos.t, est: false }); } if (pos.src === 'shot' && !cfg.data.told.pos) saveCfg({ told: { pos: true } });
 }
 
 // 친구와 위치 나누기: 같은 코드를 넣은 사람끼리, 같은 판(게임 기록의 판 번호가 같을 때)에서만
@@ -95,11 +95,11 @@ chase.on('est', (e) => { if (!e) { seg = 0; if (S.est) set({ est: null }); retur
 // 게임 프레임 지킴이: 가만히 서 있는 동안 잠깐씩 쉬어 보며 이 프로그램이 게임 프레임을 얼마나 떨어뜨리는지 잰다. 재는 동안 지도도 같이 그리거나 같이 쉰다
 const pace = new Pace(cfg.data.follow.pace, VERSION, ENV.NAVI_PACE ? +ENV.NAVI_PACE : undefined); set({ pace: 0, fps: pace.last, ease: pace.lv }); pace.on('mode', (m) => { set({ pace: m }); watch(); }); pace.on('know', (k) => { cfg.data.follow.pace = k; cfg.save(); set({ fps: k.last, ease: k.lv }); });
 pace.on('ease', (l) => { toast(`게임 프레임이 ${Math.round(l.d)} 떨어져서, 레이드 중에는 지도를 덜 자주 그리도록 바꿨습니다.`, 'info', 9000); note('게임 프레임', JSON.stringify(l)); });
-let cost = null; chase.on('watch', (on) => { sight.falls = 0; on ? pace.begin(chase.cur.map) : pace.end(); watch(); }); sight.on('look', (m) => chase.look(m.look)); sight.on('saw', ({ saw: r }) => { if (r.cost) { cost = r.cost; if (ENV.NAVI_DEBUG) note('화면 보기에 쓴 CPU', r.cost.join('% · 1초에 '), '장'); } if (!cfg.data.follow.film) pace.feed(r); delete r.f; delete r.at; delete r.hz; chase.see(r); });
+let cost = null, costs = []; chase.on('watch', (on) => { if (costs.length) { const m = (i) => Math.round(costs.reduce((a, c) => a + c[i], 0) / costs.length); note('화면 보기 평균', `CPU 한 개의 ${m(0)}%, 1초에 ${m(1)}장 재고 ${m(2)}장 베낌, 꺼내기까지 ${m(3)} ms`); costs = []; } sight.falls = 0; on ? pace.begin(chase.cur.map) : pace.end(); watch(); }); sight.on('look', (m) => chase.look(m.look)); sight.on('saw', ({ saw: r }) => { if (r.cost) { cost = r.cost; costs.push(r.cost); if (ENV.NAVI_DEBUG) note('화면 보기에 쓴 CPU', JSON.stringify(r.cost)); } if (!cfg.data.follow.film) pace.feed(r); delete r.f; delete r.at; delete r.hz; chase.see(r); });
 sight.on('film', (m) => win.overlay.webContents.send('film', m)); ipcMain.on('filmed', (_, r) => chase.film(r)); chase.on('filmed', () => { saveCfg({ follow: { film: false } }); win.overlay.webContents.send('film', null); watch(); note('시험 영상을 남김'); });
 function watch() {
   if (!chase.cur || !cfg.data.follow.on) return sight.set({ watch: null }); const mask = [[0.42, 0.5, 1, 1]]; // 총이 가리는 자리
-  if (cfg.data.overlay.on) { const o = win.overlay.getBounds(), a = gameDisplay().bounds; mask.push([(o.x - a.x) / a.width, (o.y - a.y) / a.height, (o.x + o.width - a.x) / a.width, (o.y + o.height - a.y) / a.height]); } sight.set({ watch: { fov: S.game.fov || 60, mask, film: !!cfg.data.follow.film, first: chase.cur.first, step: pace.step } });
+  if (cfg.data.overlay.on) { const o = win.overlay.getBounds(), a = gameDisplay().bounds; mask.push([(o.x - a.x) / a.width, (o.y - a.y) / a.height, (o.x + o.width - a.x) / a.width, (o.y + o.height - a.y) / a.height]); } sight.set({ watch: { fov: S.game.fov || 60, mask, film: !!cfg.data.follow.film, first: chase.cur.first, step: pace.step, copy: pace.copy } });
 }
 
 // 탈출구 목록 읽기: 레이드가 시작되고 몇 분 동안만 화면 오른쪽 위를 1초에 한 번 본다. 읽고 나면 그만둔다.
@@ -186,6 +186,7 @@ async function act(type, d = {}) {
     case 'folder': { const r = await dialog.showOpenDialog(win.main, { title: d.what === 'logs' ? '타르코프가 깔린 폴더(또는 Logs 폴더)를 골라 주세요' : '스크린샷 폴더를 골라 주세요', properties: ['openDirectory'] }); if (r.canceled) return null; saveCfg({ [d.what]: r.filePaths[0] }); await locate(); return r.filePaths[0]; }
     case 'open': { const p = { shots: S.game.shots, logs: S.game.logs, data: DATA }[d.what]; if (p) shell.openPath(p); return !!p; }
     case 'link': { const u = String(d.url || ''); if (/^https:\/\/(github\.com|tarkov\.dev|reemr\.se|(www\.)?re3mr\.com|escapefromtarkov\.fandom\.com|creativecommons\.org)\//.test(u)) shell.openExternal(u); return true; }
+    case 'mine': if (S.raid?.state !== 'in' || d.map !== S.raid.map || ![d.x, d.y, d.z].every(Number.isFinite)) return false; position({ x: d.x, y: d.y, z: d.z, yaw: null, r: 4, src: 'hand' }); return true; // 지도에서 '내가 여기 있음'을 누름
     case 'demo': position({ ...d, src: 'demo' }); return true;
     case 'see': { const r = await sight.show(); note('화면 확인', r.error || `${r.from.w}×${r.from.h}`); return r.error ? { error: r.error } : { w: r.w, h: r.h, data: r.data }; } // 내비가 보는 화면 한 장. 보여 주기만 하고 남기지 않는다
     case 'info': return { data: DATA, front: front.ready, frontError: front.error || null, game: gameWin()?.rect || null, runtime: BOOT.runtime || 0, electron: process.versions.electron, gpu: app.getGPUFeatureStatus(), shotDirs: dirs(), eye: cost, usage: app.getAppMetrics().map((m) => `${m.type} ${m.cpu.percentCPUUsage.toFixed(1)}% ${Math.round(m.memory.workingSetSize / 1024)}MB`) };

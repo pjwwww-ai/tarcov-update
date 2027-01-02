@@ -38,3 +38,8 @@ test('인터체인지: 매장을 걸을 때는 아래 지하 주차장의 벽에
   const F = new Follow({ file }), G = await F.grid('interchange'); assert.deepEqual(G.levels, [1, 2]); assert.deepEqual([22.9, 20.3, 28.7, 38.2, null].map((y) => F.level(G, { y })), [1, 1, 2, 2, 1]);
   const x = 20, z = -130; assert.equal(G.at(x, z, G.lay(1)), 5); assert.equal(G.at(x, z, G.lay(2)), 40); assert.equal(G.at(112, -160, G.lay(1)), G.at(112, -160, G.lay(2))); const C = await F.grid('customs'); assert.equal(C.top, undefined); assert.equal(F.level(C, { y: 99 }), 1);
 });
+
+test('지도에서 내 자리를 손으로 짚으면 그 둘레로 모이고, 보던 쪽은 그대로 둔다', async () => {
+  let t = 1e12, est = null; const F = new Follow({ file, now: () => t }); F.on('est', (e) => (est = e)); await F.begin('손', 'customs'); F.fix({ x: 200, y: 2, z: 125, yaw: 200, t }); for (let i = 0; i < 40; i++) { t += 100; F.see({ dt: 0.1, dyaw: 0, sure: 1, see: true, dir: 0, v: 2, move: 5, n: 40, c: 0.9 }); }
+  const yaw = est.yaw, runs = F.know.runs || 0; F.fix({ x: est.x + 6, y: 2, z: est.z - 5, yaw: null, r: 4, t }); const p = F.cur.T.get(); assert.ok(Math.hypot(p.x - est.x, p.z - est.z) < 2.5 && p.r > 3 && p.r < 9, JSON.stringify(p)); assert.ok(Math.abs(((p.yaw - yaw + 540) % 360) - 180) < 20, `${yaw} → ${p.yaw}`); assert.equal(F.know.runs || 0, runs, '손으로 짚은 것으로는 걸음을 배우지 않는다'); F.stop();
+});

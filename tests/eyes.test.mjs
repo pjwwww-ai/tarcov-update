@@ -18,3 +18,8 @@ test('시작 화면: 화면이 멈춰 있어도 판이 시작되면 바로 한 �
   const { s, got } = start(t, { still: true }); s.set({ on: true, game: GAME, watch: { fov: 54, mask: [], film: false, first: null } }); await until(() => got.ready.length); await wait(1200); assert.equal(got.look.length, 0, '시작하지 않은 판은 보지 않는다'); const n = got.ready.length;
   s.set({ watch: { fov: 54, mask: [], film: false, first: '판1' } }); await until(() => got.look.length); assert.equal(got.look[0].length, 36 * 16 * 6); await wait(1600); assert.equal(got.ready.length, n + 1, '한 번만 다시 연다');
 });
+
+test('그래픽 카드가 바빠 그림이 0.1초 늦게 나와도 1초에 20번 재고, 휙 돌면 더 자주 본다', async (t) => {
+  const go = async (turn) => { const { s, got } = start(t, { turn, late: 95 }); s.set({ on: true, game: GAME, watch: { fov: 54, mask: [], film: false } }); await until(() => got.saw.length > 14); got.saw.length = 0; const a = Date.now(); await wait(1500); const A = got.saw.slice(), sec = A.reduce((n, r) => n + r.dt, 0); s.close(); return { deg: A.reduce((n, r) => n + r.dyaw + (r.fix || 0), 0) / sec, most: Math.max(...A.map((r) => r.dt)), lost: A.filter((r) => r.lost).length, n: A.length, sec, real: (Date.now() - a) / 1000 }; };
+  const slow = await go(20), fast = await go(420); assert.ok(Math.abs(slow.deg - 20) < 3 && !slow.lost, JSON.stringify(slow)); assert.ok(Math.abs(fast.deg - 420) < 12 && !fast.lost, JSON.stringify(fast)); assert.ok(slow.sec > 1.2 && slow.sec < 1.9, '밀리지 않음');
+});

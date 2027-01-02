@@ -2,14 +2,15 @@
 // 게임 프레임 지킴이: 이 프로그램 때문에 게임 프레임이 얼마나 떨어지는지 스스로 재고, 많이 떨어지면 덜 자주 보고 덜 자주 그린다.
 // 레이드 중 가만히 서 있는 동안 1초 남짓씩 번갈아 '하던 대로'와 '거의 쉬기'를 하고, 그때마다 게임이 화면에 내보낸 장수를 견준다. 장수는 화면 복제를 쓰는 동안 윈도우가 세어 주는 것이라 따로 드는 힘이 없다.
 const { EventEmitter } = require('events');
-// 화면을 보는 사이, 지도를 그리는 사이(ms). 뒤로 갈수록 가볍다. 드물게 보면 고개를 휙 돌릴 때 방향을 놓치기 쉬우므로 그리는 것부터 줄인다
-const LEVELS = [{ step: 50, draw: 33 }, { step: 50, draw: 80 }, { step: 50, draw: 160 }, { step: 50, draw: 330 }, { step: 75, draw: 500 }];
+// 화면을 재는 사이, 지도를 그리는 사이(ms). copy: 그림을 그래픽 카드 안에 베껴 두는 사이. 베껴 두기만 하고 대개 버리지만, 고개를 휙 돌린 것을 알면 그 앞 장들까지 되짚어 본다. 뒤로 갈수록 가볍다. 드물게 보면 고개를 휙 돌릴 때 방향을 놓치기 쉬우므로 그리는 것부터 줄인다
+const LEVELS = [{ step: 50, draw: 33, copy: 16 }, { step: 50, draw: 80, copy: 16 }, { step: 50, draw: 160, copy: 16 }, { step: 50, draw: 330, copy: 25 }, { step: 75, draw: 500, copy: 37 }];
 const REST = 300, EDGE = 200, SPAN = 1000, FIRST = 60e3, GAP = 8000, DROP = 5; // 쉴 때 보는 사이, 바꾼 뒤 버리는 앞부분, 한 번 재는 길이, 판이 시작하고 기다리는 시간, 잰 뒤 쉬는 시간(ms), 이만큼 넘게 떨어지면 가볍게(프레임)
 const r1 = (v) => Math.round(v * 10) / 10;
 
 class Pace extends EventEmitter {
   // know: 지난번까지 잰 것 { lv, last, v }. 프로그램이 새 버전이면 더 가벼워졌을 수 있으니 처음 단계부터 다시 잰다
   constructor(know, v, first = FIRST) { super(); this.first = first; this.v = v; this.lv = know?.v === v ? Math.min(LEVELS.length - 1, know.lv || 0) : 0; this.last = know?.last || null; this.live = false; this.mode = 0; }
+  get copy() { return this.mode === 2 ? REST : LEVELS[this.lv].copy; }
   get step() { return this.mode === 2 ? REST : LEVELS[this.lv].step; }
   // 판이 시작하고 끝남
   begin(map) { this.end(); Object.assign(this, { live: true, map, still: 0, next: null, f: null, R: [], S: [], P: null, hz: 0, done: false }); }
