@@ -1,5 +1,5 @@
 // 진짜 윈도우에서: 예전 버전 설치 -> 켜기 -> 새 버전을 저절로 받음 -> 다시 시작 -> 새 버전으로 켜졌는지
-import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import { spawn, execFileSync } from 'node:child_process';
+import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import { spawn, execFileSync } from 'node:child_process'; import { FakeGame } from '../fake/game.mjs';
 const from = process.argv[2] || 'v1.0.0', root = path.resolve(import.meta.dirname, '../..'), want = JSON.parse(JSON.parse(fs.readFileSync(path.join(root, 'latest.json'), 'utf8'))['내용']).version, t0 = Date.now(); let bad = 0;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms)), say = (...a) => console.log(`${((Date.now() - t0) / 1000).toFixed(1).padStart(6)}s ${a.join(' ')}`), ok = (n, v, more = '') => { if (!v) bad++; say(v ? '통과' : '실패', n, more); return v; };
 const until = async (f, ms, step = 400) => { const e = Date.now() + ms; let v; while (Date.now() < e) { try { v = await f(); if (v) return v; } catch {} await wait(step); } return v; };
@@ -7,7 +7,9 @@ const evalIn = async (x) => { const l = await (await fetch('http://127.0.0.1:944
 const S = (k) => evalIn(`JSON.parse(JSON.stringify(window.app.S.${k} ?? null))`), dir = path.join(process.env.LOCALAPPDATA, 'TarkovNavi'), exe = path.join(dir, 'TarkovNavi.exe'), setup = path.join(os.tmpdir(), 'setup.exe');
 try {
   const r = await fetch(`https://github.com/pjwwww-ai/tarcov-update/releases/download/${from}/tarkov-navi-setup.exe`); fs.writeFileSync(setup, Buffer.from(await r.arrayBuffer())); ok('예전 설치 파일 받기', r.ok, `${from} ${fs.statSync(setup).size}`);
-  execFileSync(setup, ['/S'], { timeout: 240000 }); ok('설치', fs.existsSync(exe)); spawn(exe, ['--hidden', '--remote-debugging-port=9444', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'], { stdio: 'ignore', detached: true }).unref();
+  execFileSync(setup, ['/S'], { timeout: 240000 }); ok('설치', fs.existsSync(exe)); // 지난 판이 끝난 채로 남은 게임 기록까지 있는, 쓰던 컴퓨터처럼
+  const env = { ...process.env }; if (process.argv[3] === 'used') { const base = fs.mkdtempSync(path.join(os.tmpdir(), 'used-')), logs = path.join(base, 'Escape from Tarkov', 'Logs'); fs.mkdirSync(logs, { recursive: true }); const g = new FakeGame(logs, path.join(base, 'Screenshots'), new Date(Date.now() - 36e5)); g.open(); g.hostLoad('shopping_mall', 'shopping_mall'); g.host('Interchange'); g.hostStart(); g.pass(6e5); g.hostEnd(); g.profile(); g.closeResult(); env.NAVI_LOGS = logs; }
+  spawn(exe, ['--hidden', '--remote-debugging-port=9444', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'], { env, stdio: 'ignore', detached: true }).unref();
   ok('켜짐', await until(() => S('ver'), 60000), await S('ver')); let u, tick = 0;
   await until(async () => { u = await S('update'); if (['ready', 'latest'].includes(u?.step) && u.version === want) return true; if (tick++ % 50 === 49 || u?.step === 'error') { say('지금', JSON.stringify(u)); await wait(3000); await evalIn("navi.act('update', { cmd: 'check' })"); } return false; }, 420000);
   say('업데이트 상태', JSON.stringify(u)); ok('새 버전을 알아챔', u?.version === want, want);

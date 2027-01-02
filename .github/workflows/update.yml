@@ -9,9 +9,12 @@ jobs:
   update:
     runs-on: windows-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix: { from: ["v1.0.0", "v1.11.1 used"] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - name: 처음 버전에서 새 버전으로
-        run: node tests/win/update.mjs v1.0.0
+        run: node tests/win/update.mjs ${{ matrix.from }}
