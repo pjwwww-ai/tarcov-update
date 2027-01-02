@@ -45,6 +45,7 @@ async function once(id) {
 async function look() {
   const t = dup.next(want.watch ? 12 : 4), T = now(); if (t == null) none++; else fails = 0;
   if (t == null && !W?.Q.length && T - born > 700 && (['list', 'page'].some((k) => want[k] && !C[k]?.got) || (want.watch?.first && first.id !== want.watch.first && none > 20))) { moved = true; return; } // 화면이 멈춰 있으면 새 장이 오지 않는다. 볼 자리가 새로 생겼거나 막 시작한 판이면 다시 열어 지금 화면을 받는다
+  if (t == null && first.hold && none > 6 && T > first.next && want.watch?.first === first.id && W && !W.Q.length) glimpse(first.hold, null, T);
   if (!want.watch && W) { dup.toss(W.s); W = null; }
   if (t != null) for (const k of ['list', 'page']) if (want[k]) { const c = crop(k); dup.keep(c.s); c.got = true; }
   if (t != null && want.watch) {
@@ -65,8 +66,8 @@ function see(Y, t) {
   const gap = last == null ? STEP : t - last; last = t; clock += none1 >= 3 && gap > 200 ? STEP : Math.max(5, Math.min(1500, gap)); n++; if (want.watch.film) say({ film: Buffer.from(Y), t: Date.now(), w: W.w, h: ROWS });
   const r = eye.feed(Y, W.w, clock), T = now(); if (want.watch.first) glimpse(Y, r, T); if (!r) return; delete r.e; delete r.g; if (T - t0 > 10e3) { const c = used(); r.cost = [Math.round((c - cpu) / (T - t0)) / 10, Math.round((n * 1e4) / (T - t0)) / 10, Math.round((copies * 1e3) / (T - t0)), Math.round(late / Math.max(1, n))]; t0 = T; cpu = c; n = copies = late = 0; } r.f = dup.frames; r.at = t; r.hz = dup.rate; say({ saw: r }); // cost: CPU 한 개의 몇 %, 1초에 잰 장 수, 1초에 베껴 둔 장 수, 베끼고 나서 꺼내기까지 걸린 시간(ms)
 }
-// 시작 화면: 판이 막 시작됐을 때만 0.6초에 한 번, 스물여섯 번까지 아주 작은 무늬로 줄여 넘긴다. 화면이 확 바뀐 순간의 장은 건너뛴다
-let first = { n: 0 }; function glimpse(Y, r, T) { const { first: id, fov, mask } = want.watch; if (first.id !== id) first = { id, n: 0, next: 0 }; if (first.n >= 26 || T < first.next || (r ? r.lost : first.n)) return; const o = sketch(Y, W.w, ROWS, fov, [...mask, LOW, LIST]); first.next = T + (o ? 600 : 200); if (o) { first.n++; say({ look: Buffer.from(o.buffer) }); } }
+// 시작 화면: 판이 막 시작됐을 때만 0.6초에 한 번, 스물여섯 번까지 아주 작은 무늬로 줄여 넘긴다. 화면이 확 바뀐 순간의 장은 건너뛴다. 그 뒤로 화면이 멈춰 있어 새 장이 오지 않으면 마지막 장을 쓴다
+let first = { n: 0 }; function glimpse(Y, r, T) { const { first: id, fov, mask } = want.watch; if (first.id !== id) first = { id, n: 0, next: 0 }; first.hold = first.n || Y === first.hold ? null : Buffer.from(Y); if (first.n >= 26 || T < first.next || (r ? r.lost : first.n)) return; const o = sketch(Y, W.w, ROWS, fov, [...mask, LOW, LIST]); first.next = T + (o ? 600 : 200); if (o) { first.hold = null; first.n++; say({ look: Buffer.from(o.buffer) }); } }
 // 탈출구 목록: 1초에 한 번, 글줄이 여러 개 떠 있을 만한 그림일 때만 넘긴다. 놓칠 수 있으니 가끔은 그냥 넘겨 본다. 읽는 동안에는 기다린다. 그림을 꺼내는 동안에도 따라가기는 멈추지 않는다
 async function rows(c, T) {
   if (!c.pend) { if (!c.got || T < c.next || (c.wait && T - c.wait < 20e3)) return; c.next = T + 900; dup.pull(c.s); c.pend = T; } const { w, h } = c.s, r = dup.read(c.s); if (!r) { if (T - c.pend > 1500) throw new Error('그림을 꺼내지 못함'); return; } c.pend = 0; const b = lines(r.data, w, h, r.step), sure = b >= 2; if (!sure && T < c.spare) return;

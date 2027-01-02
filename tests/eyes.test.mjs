@@ -23,3 +23,7 @@ test('그래픽 카드가 바빠 그림이 0.1초 늦게 나와도 1초에 20번
   const go = async (turn) => { const { s, got } = start(t, { turn, late: 95 }); s.set({ on: true, game: GAME, watch: { fov: 54, mask: [], film: false } }); await until(() => got.saw.length > 14); got.saw.length = 0; const a = Date.now(); await wait(1500); const A = got.saw.slice(), sec = A.reduce((n, r) => n + r.dt, 0); s.close(); return { deg: A.reduce((n, r) => n + r.dyaw + (r.fix || 0), 0) / sec, most: Math.max(...A.map((r) => r.dt)), lost: A.filter((r) => r.lost).length, n: A.length, sec, real: (Date.now() - a) / 1000 }; };
   const slow = await go(20), fast = await go(420); assert.ok(Math.abs(slow.deg - 20) < 3 && !slow.lost, JSON.stringify(slow)); assert.ok(Math.abs(fast.deg - 420) < 12 && !fast.lost, JSON.stringify(fast)); assert.ok(slow.sec > 1.2 && slow.sec < 1.9, '밀리지 않음');
 });
+
+test('막 시작한 판에서 화면이 확 바뀐 뒤 그대로 멈춰 있어도 시작 화면을 넘긴다', async (t) => {
+  const { s, got } = start(t, { turn: 20, cut: 2.2 }); s.set({ on: true, game: GAME, watch: { fov: 54, mask: [], film: false, first: '판2' } }); await until(() => got.ready.length); await wait(1500); assert.equal(got.look.length, 0, '깜깜한 화면은 넘기지 않는다'); await wait(1800); assert.ok(got.saw.some((r) => r.lost), '화면이 바뀐 것을 봄'); assert.ok(got.look.length >= 1);
+});
